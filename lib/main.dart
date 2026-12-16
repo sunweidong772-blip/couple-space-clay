@@ -4200,6 +4200,642 @@ class _BindPageState extends State<BindPage> {
                 ),
               ] else ...[
                 clayCard(
+                  color: pinkSoft,
+                  child: Column(
+                    children: [
+                      const StickerIcon('hearts', size: 72),
+                      const SizedBox(height: 8),
+                      Text('已与 ${s.displayTa} 绑定',
+                          style: const TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.w900,
+                              color: ink)),
+                      const SizedBox(height: 4),
+                      Text('情侣码 ${s.coupleCode} · ${s.partnerOnline ? '对方在线' : '等对方打开 App'}',
+                          style: const TextStyle(color: subInk)),
+                      const SizedBox(height: 4),
+                      Text('对方 WiFi：${s.partnerWifiLabel}',
+                          style: const TextStyle(color: subInk)),
+                      Text(
+                          '我是${s.myGenderLabel} · Ta 是${s.partnerGenderLabel}${s.partnerCallMe.isNotEmpty ? ' · Ta 称呼你为「${s.partnerCallMe}」' : ''}',
+                          style: const TextStyle(color: subInk)),
+                      const SizedBox(height: 6),
+                      const Text('一起看片、报备、定位都会用这个码自动配对，不用再输房间码',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: subInk, fontSize: 12)),
+                      const SizedBox(height: 14),
+                      CuteButton(
+                        secondary: true,
+                        onPressed: () => _confirmUnbind(context, s),
+                        child: const Text('解除绑定'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 14),
+              clayCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('我们的名字、身份与称呼',
+                        style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: ink)),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                            child: TextField(
+                                controller: _meCtrl,
+                                decoration: cuteInput('我的名字'))),
+                        const SizedBox(width: 10),
+                        Expanded(
+                            child: TextField(
+                                controller: _taCtrl,
+                                decoration: cuteInput('Ta 的名字'))),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    const Text('我的身份',
+                        style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: ink)),
+                    const SizedBox(height: 8),
+                    GenderPicker(
+                        value: _gender,
+                        onChanged: (v) => setState(() => _gender = v)),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                            child: TextField(
+                                controller: _taCallCtrl,
+                                maxLength: 12,
+                                decoration: cuteInput('我对 Ta 的称呼'))),
+                        const SizedBox(width: 10),
+                        Expanded(
+                            child: TextField(
+                                controller: _myCallCtrl,
+                                maxLength: 12,
+                                decoration: cuteInput('希望 Ta 称呼我'))),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: _phoneCtrl,
+                      keyboardType: TextInputType.phone,
+                      decoration: cuteInput('Ta 的手机号（紧急联系一键拨打）'),
+                    ),
+                    const SizedBox(height: 12),
+                    CuteButton(
+                      onPressed: () {
+                        if (_meCtrl.text.trim().isEmpty) {
+                          toast(context, '先填你的名字');
+                          return;
+                        }
+                        s.update(() {
+                          s.me = _meCtrl.text.trim();
+                          s.ta = _taCtrl.text.trim();
+                          s.myGender = _gender;
+                          s.taCall = _taCallCtrl.text.trim();
+                          s.myCall = _myCallCtrl.text.trim();
+                          s.partnerPhone = _phoneCtrl.text.trim();
+                        });
+                        if (s.bound) {
+                          s.publishProfile();
+                          s.publishAvatar();
+                          s.publishTodoState();
+                          SyncService.I.publishStatus();
+                        }
+                        toast(context, '已保存');
+                      },
+                      icon: 'heart',
+                      child: const Text('保存'),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              const Text(
+                '权限同意（双方都同意才生效）',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: ink),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                '打开开关会给对方发请求，对方弹窗同意后才生效；任何一方关掉立即失效。',
+                style: TextStyle(color: subInk, fontSize: 12, height: 1.5),
+              ),
+              const SizedBox(height: 10),
+              CuteGroup(
+                children: [
+                  for (final k in Store.consentKeys)
+                    CuteListTile(
+                      title: Text(k),
+                      subtitle: Text(s.consentLabel(k)),
+                      trailing: CuteSwitch(
+                        value: s.toggles[k] ?? false,
+                        onChanged: (v) {
+                          s.setConsent(k, v);
+                          toast(
+                              context,
+                              v
+                                  ? (s.bound
+                                      ? '已发送请求，等对方同意'
+                                      : '已记录你的同意，绑定后对方确认才生效')
+                                  : '已关闭，立即失效并同步给对方');
+                        },
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              CuteButton(
+                onPressed: () => push(context, const AuthPage()),
+                icon: 'lock',
+                child: const Text('去授权中心开系统权限'),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                '定位、报备都需双方主动授权，随时可关。配对码别告诉外人。',
+                style: TextStyle(color: subInk, fontSize: 12, height: 1.5),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+// ---------- 授权中心 ----------
+
+class AuthPage extends StatefulWidget {
+  const AuthPage({super.key});
+  @override
+  State<AuthPage> createState() => _AuthPageState();
+}
+
+class _AuthPageState extends State<AuthPage> {
+  String _loc = '未检查';
+  String _noti = '未检查';
+
+  @override
+  void initState() {
+    super.initState();
+    _check();
+  }
+
+  Future<void> _check() async {
+    try {
+      final loc = await Permission.locationWhenInUse.status;
+      final noti = await Permission.notification.status;
+      if (!mounted) return;
+      setState(() {
+        _loc = loc.isGranted ? '已开启' : '未开启';
+        _noti = noti.isGranted ? '已开启' : '未开启';
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _openSettings(String action, String fallback) async {
+    if (kIsWeb) {
+      toast(context, '网页版没有系统授权页，请在安卓 App 里开启');
+      return;
+    }
+    try {
+      await AndroidIntent(action: action).launch();
+    } catch (_) {
+      toast(context, fallback);
+    }
+  }
+
+  Widget _row(String title, String desc, String status, VoidCallback onTap) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: clayCard(
+          onTap: onTap,
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title,
+                        style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: ink)),
+                    const SizedBox(height: 3),
+                    Text(desc,
+                        style: const TextStyle(color: subInk, fontSize: 12, height: 1.4)),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              CuteTag(Text(status)),
+            ],
+          ),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Store.I;
+    return SubPage(
+      title: '授权中心',
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const Text(
+            '系统授权在各自手机上开启；双人权限还要双方都同意才生效，在「双人绑定」页开关管理。',
+            style: TextStyle(color: subInk, height: 1.5),
+          ),
+          const SizedBox(height: 14),
+          ListenableBuilder(
+            listenable: Store.I,
+            builder: (context, _) => clayCard(
+              color: greenSoft,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('双人权限同意状态',
+                      style: TextStyle(
+                          fontSize: 16,
+                          height: 1.3,
+                          fontWeight: FontWeight.w900,
+                          color: ink)),
+                  const SizedBox(height: 8),
+                  for (final k in Store.consentKeys)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Row(
+                        children: [
+                          Expanded(child: Text(k)),
+                          Text(Store.I.consentLabel(k),
+                              style: const TextStyle(
+                                  color: subInk, fontSize: 12, height: 1.3)),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          _row('定位共享', '开启后双方位置、距离与轨迹点实时同步。', _loc,
+              () async {
+            final st = await Permission.locationWhenInUse.request();
+            await _check();
+            if (st.isGranted) await s.refreshMyStatus();
+          }),
+          _row(
+              'WiFi 名称',
+              '安卓规定读 WiFi 名要定位权限。当前本机 WiFi：${s.myWifi.isEmpty ? '未读到（开定位后刷新）' : s.myWifi}；对方 WiFi：${s.partnerWifiLabel}',
+              s.myWifi.isEmpty ? '待读取' : '已读取', () async {
+            await Permission.locationWhenInUse.request();
+            await s.refreshMyStatus();
+            await _check();
+            if (mounted) setState(() {});
+          }),
+          _row('步数', '读取本机计步传感器，同意自动报备后同步给对方。当前 ${s.mySteps ?? '--'} 步。',
+              s.mySteps != null ? '已读取' : '待授权', () async {
+            await s.requestStepsPermission();
+            await _check();
+            if (mounted) setState(() {});
+          }),
+          _row('通知', '报备、权限请求、紧急联系靠通知提醒。', _noti, () async {
+            await Permission.notification.request();
+            await _check();
+          }),
+        ],
+      ),
+    );
+  }
+}
+
+// ---------- 我的 ----------
+
+// ---------- 邮箱账号 (Supabase Auth, 验证码模式) ----------
+class AccountPage extends StatefulWidget {
+  const AccountPage({super.key, this.firstFlow = false});
+  final bool firstFlow; // 首次流程: 登录成功直接进首页
+  @override
+  State<AccountPage> createState() => _AccountPageState();
+}
+
+class _AccountPageState extends State<AccountPage> {
+  final _emailCtrl = TextEditingController();
+  final _codeCtrl = TextEditingController();
+  final _passCtrl = TextEditingController();
+  String _mode = 'login'; // login / register / reset
+  final _meCtrl = TextEditingController();
+  final _taCallCtrl = TextEditingController();
+  final _myCallCtrl = TextEditingController();
+  String _gender = 'secret';
+
+  @override
+  void initState() {
+    super.initState();
+    _meCtrl.text = Store.I.me;
+    _taCallCtrl.text = Store.I.taCall;
+    _myCallCtrl.text = Store.I.myCall;
+    _gender = Store.I.myGender;
+  }
+  bool _codeSent = false;
+  bool _busy = false;
+  int _cooldown = 0;
+  Timer? _timer;
+
+  @override
+  void dispose() {
+    _emailCtrl.dispose();
+    _codeCtrl.dispose();
+    _passCtrl.dispose();
+    _meCtrl.dispose();
+    _taCallCtrl.dispose();
+    _myCallCtrl.dispose();
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  SupabaseClient? get _sb {
+    try {
+      return Supabase.instance.client;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String _err(Object e) {
+    final m = e.toString();
+    if (m.contains('expired') || m.contains('invalid')) {
+      return '验证码不对或已过期，重新发一个';
+    }
+    if (m.contains('rate limit') || m.contains('over_email') ||
+        m.contains('security purposes')) {
+      return '发太频繁，稍等一会儿再试';
+    }
+    return '失败了，检查网络再试';
+  }
+
+  void _startCooldown() {
+    _cooldown = 60;
+    _timer?.cancel();
+    _timer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) { t.cancel(); return; }
+      setState(() => _cooldown--);
+      if (_cooldown <= 0) t.cancel();
+    });
+  }
+
+  Future<bool?> _emailRegistered(String email) async {
+    final sb = _sb;
+    if (sb == null) return null;
+    try {
+      final r = await sb.rpc('email_registered', params: {'p_email': email});
+      return r == true;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _sendCode() async {
+    final sb = _sb;
+    if (sb == null) { toast(context, '账号服务没连上，检查网络'); return; }
+    final email = _emailCtrl.text.trim();
+    if (!email.contains('@')) { toast(context, '先填对邮箱'); return; }
+    setState(() => _busy = true);
+    try {
+      final registered = await _emailRegistered(email);
+      if (!mounted) return;
+      if (_mode == 'register' && registered == true) {
+        toast(context, '这个邮箱已注册，直接登录');
+        setState(() => _mode = 'login');
+        return;
+      }
+      if (_mode == 'reset' && registered == false) {
+        toast(context, '这个邮箱还没注册，先注册');
+        setState(() => _mode = 'register');
+        return;
+      }
+      await sb.auth.signInWithOtp(email: email,
+          shouldCreateUser: _mode == 'register');
+      if (!mounted) return;
+      setState(() => _codeSent = true);
+      _startCooldown();
+      toast(context, '验证码已发到邮箱，填 6 位数字');
+    } catch (e) {
+      if (mounted) toast(context, _err(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _verifyAndSetPassword() async {
+    final sb = _sb;
+    if (sb == null) { toast(context, '账号服务没连上，检查网络'); return; }
+    final email = _emailCtrl.text.trim();
+    final code = _codeCtrl.text.trim();
+    final pass = _passCtrl.text;
+    if (!email.contains('@')) { toast(context, '先填对邮箱'); return; }
+    if (code.length != 6) { toast(context, '填邮箱里的 6 位验证码'); return; }
+    if (pass.length < 6) { toast(context, '密码至少 6 位'); return; }
+    setState(() => _busy = true);
+    try {
+      await sb.auth.verifyOTP(email: email, token: code, type: OtpType.email);
+      await sb.auth.updateUser(UserAttributes(password: pass));
+      if (!mounted) return;
+      toast(context, _mode == 'register' ? '注册成功，欢迎来到 Aimely' : '密码已重置并登录');
+      if (widget.firstFlow) Navigator.of(context).pop();
+    } catch (e) {
+      if (mounted) toast(context, _err(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _login() async {
+    final sb = _sb;
+    if (sb == null) { toast(context, '账号服务没连上，检查网络'); return; }
+    final email = _emailCtrl.text.trim();
+    if (!email.contains('@')) { toast(context, '先填对邮箱'); return; }
+    if (_passCtrl.text.isEmpty) { toast(context, '填密码'); return; }
+    setState(() => _busy = true);
+    try {
+      await sb.auth.signInWithPassword(email: email, password: _passCtrl.text);
+      if (!mounted) return;
+      toast(context, '登录成功');
+      if (widget.firstFlow) Navigator.of(context).pop();
+    } catch (e) {
+      if (mounted) {
+        final m = e.toString();
+        toast(context, m.contains('Invalid login')
+            ? '邮箱或密码不对；没设过密码点忘记密码'
+            : _err(e));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SubPage(
+      title: '账号与登录',
+      child: ListenableBuilder(
+        listenable: Store.I,
+        builder: (context, _) {
+          final s = Store.I;
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              clayCard(
+                child: Row(children: [
+                  GestureDetector(
+                    onTap: () => pickAndSetAvatar(context),
+                    child: CuteAvatar(
+                        name: s.me.isEmpty ? '我' : s.me,
+                        blue: true,
+                        imageBytes: s.myAvatarBytes),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(s.displayMe,
+                            style: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w900,
+                                color: ink)),
+                        const Text('点头像更换，下方改昵称、身份与称呼',
+                            style: TextStyle(color: subInk, fontSize: 12)),
+                      ],
+                    ),
+                  ),
+                  CuteButton(
+                    secondary: true,
+                    onPressed: () => pickAndSetAvatar(context),
+                    child: const Text('换头像'),
+                  ),
+                ]),
+              ),
+              const SizedBox(height: 14),
+              clayCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('昵称、身份与称呼',
+                        style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w900,
+                            color: ink)),
+                    const SizedBox(height: 12),
+                    TextField(
+                        controller: _meCtrl,
+                        maxLength: 12,
+                        decoration: cuteInput('我的昵称')),
+                    const SizedBox(height: 6),
+                    const Text('我的身份',
+                        style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: ink)),
+                    const SizedBox(height: 8),
+                    GenderPicker(
+                        value: _gender,
+                        onChanged: (v) => setState(() => _gender = v)),
+                    const SizedBox(height: 12),
+                    Row(children: [
+                      Expanded(
+                          child: TextField(
+                              controller: _taCallCtrl,
+                              maxLength: 12,
+                              decoration: cuteInput('我对 Ta 的称呼'))),
+                      const SizedBox(width: 10),
+                      Expanded(
+                          child: TextField(
+                              controller: _myCallCtrl,
+                              maxLength: 12,
+                              decoration: cuteInput('希望 Ta 称呼我'))),
+                    ]),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: CuteButton(
+                        onPressed: () {
+                          if (_meCtrl.text.trim().isEmpty) {
+                            toast(context, '先填你的昵称');
+                            return;
+                          }
+                          s.update(() {
+                            s.me = _meCtrl.text.trim();
+                            s.myGender = _gender;
+                            s.taCall = _taCallCtrl.text.trim();
+                            s.myCall = _myCallCtrl.text.trim();
+                          });
+                          if (s.bound) {
+                            s.publishProfile();
+                            SyncService.I.publishStatus();
+                          }
+                          toast(context, '已保存');
+                        },
+                        icon: 'heart',
+                        child: const Text('保存资料'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              if (s.loggedIn) ...[
+                clayCard(
+                  color: greenSoft,
+                  child: Column(
+                    children: [
+                      const StickerIcon('hearts', size: 72),
+                      const SizedBox(height: 8),
+                      Text(s.accountEmail,
+                          style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w900,
+                              color: ink)),
+                      const SizedBox(height: 4),
+                      Text(
+                          '情侣码 ${s.coupleCode.isEmpty ? '未绑定' : s.coupleCode} · 我是${s.myGenderLabel} · 对 Ta 的称呼「${s.displayTa}」',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: subInk)),
+                      const SizedBox(height: 6),
+                      const Text('这些资料已跟账号绑定，换手机登录自动恢复',
+                          style: TextStyle(color: subInk, fontSize: 12)),
+                      const SizedBox(height: 14),
+                      if (widget.firstFlow) ...[
+                        SizedBox(
+                          width: double.infinity,
+                          child: CuteButton(
+                            onPressed: () => Navigator.of(context).pop(),
+                            icon: 'heart',
+                            child: const Text('进入我们的空间'),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                      ],
+                      CuteButton(
+                        secondary: true,
+                        onPressed: () async {
+                          await _sb?.auth.signOut();
+                          if (context.mounted) toast(context, '已退出登录');
+                        },
+                        child: const Text('退出登录'),
+                      ),
+                    ],
+                  ),
+                ),
+              ] else ...[
+                clayCard(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -4217,15 +4853,14 @@ class _BindPageState extends State<BindPage> {
                             ),
                           ),
                       ]),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 10),
                       Text(
                           _mode == 'login'
-                              ? '用邮箱和密码登录。'
+                              ? '邮箱 + 密码登录，情侣码、身份与称呼跟账号绑定，换手机不丢。'
                               : _mode == 'register'
-                                  ? '填邮箱收验证码，验证后设置密码完成注册。'
-                                  : '填邮箱收验证码，验证后设置新密码。',
-                          style: const TextStyle(
-                              color: subInk, fontSize: 12, height: 1.5)),
+                                  ? '邮箱收验证码，验证后设置密码完成注册。'
+                                  : '邮箱收验证码，验证后设置新密码。',
+                          style: const TextStyle(color: subInk, fontSize: 12, height: 1.5)),
                       const SizedBox(height: 14),
                       TextField(
                         controller: _emailCtrl,
@@ -4235,12 +4870,14 @@ class _BindPageState extends State<BindPage> {
                       if (_mode != 'login') ...[
                         const SizedBox(height: 10),
                         Row(children: [
-                          Expanded(child: TextField(
-                            controller: _codeCtrl,
-                            keyboardType: TextInputType.number,
-                            maxLength: 6,
-                            decoration: cuteInput('6 位验证码'),
-                          )),
+                          Expanded(
+                            child: TextField(
+                              controller: _codeCtrl,
+                              keyboardType: TextInputType.number,
+                              maxLength: 6,
+                              decoration: cuteInput('6 位验证码'),
+                            ),
+                          ),
                           const SizedBox(width: 10),
                           CuteButton(
                             secondary: true,
@@ -4276,20 +4913,26 @@ class _BindPageState extends State<BindPage> {
                         ),
                       ),
                       if (_mode == 'login')
-                        Center(child: TextButton(
-                          onPressed: () => setState(() {
-                            _mode = 'reset';
-                            _codeSent = false;
-                          }),
-                          child: const Text('忘记密码？用邮箱验证码重置',
-                              style: TextStyle(color: subInk)),
-                        )),
-                      if (widget.firstFlow)
-                        Center(child: TextButton(
-                          onPressed: () => Navigator.of(context).pop(),
-                          child: const Text('暂不登录，先逛逛',
-                              style: TextStyle(color: subInk)),
-                        )),
+                        Center(
+                          child: TextButton(
+                            onPressed: () => setState(() {
+                              _mode = 'reset';
+                              _codeSent = false;
+                            }),
+                            child: const Text('忘记密码',
+                                style: TextStyle(color: subInk)),
+                          ),
+                        ),
+                      if (widget.firstFlow) ...[
+                        const SizedBox(height: 10),
+                        Center(
+                          child: TextButton(
+                            onPressed: () => Navigator.of(context).pop(),
+                            child: const Text('暂不登录，先逛逛',
+                                style: TextStyle(color: subInk)),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -5644,7 +6287,7 @@ class _MemberPageState extends State<MemberPage> {
       return;
     }
     if (!Store.I.loggedIn) {
-      _payDialog('兑换码', '请先到「我的 → 账号与登录」用邮箱验证码登录，再回来兑换。');
+      _payDialog('兑换码', '请先到「我的 → 账号与登录」登录，再回来兑换。');
       return;
     }
     if (!Store.I.bound) {
