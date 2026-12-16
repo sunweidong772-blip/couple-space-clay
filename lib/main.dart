@@ -159,6 +159,20 @@ class Store extends ChangeNotifier {
   bool get hasStartDay => startDay != null;
   // 配对码: myCode 随机生成发给另一半; coupleCode 是绑定后双方共用的频道码
   String myCode = '';
+  int myCodeAt = 0; // 配对码生成时间(ms), 24小时过期
+  bool get myCodeExpired =>
+      myCodeAt > 0 &&
+      DateTime.now().millisecondsSinceEpoch - myCodeAt >
+          const Duration(hours: 24).inMilliseconds;
+  String get myCodeExpiryLabel {
+    if (myCodeAt == 0) return '配对码 24 小时内有效';
+    final left = const Duration(hours: 24).inMilliseconds -
+        (DateTime.now().millisecondsSinceEpoch - myCodeAt);
+    if (left <= 0) return '配对码已过期，点「重新生成」换一个';
+    final h = left ~/ 3600000;
+    final m = (left % 3600000) ~/ 60000;
+    return '配对码还剩 $h 小时 $m 分钟有效';
+  }
   String coupleCode = '';
   // 绑定确认: 点「发给 Ta」/输入对方码都只是等待确认(pendingBind),
   // 收到对方在情侣码频道里的消息(对方输入码并打开 App)才算已绑定。
@@ -629,9 +643,13 @@ class Store extends ChangeNotifier {
       }
     } catch (_) {}
     myCode = p.getString('myCode') ?? '';
+    myCodeAt = p.getInt('myCodeAt') ?? 0;
     if (myCode.isEmpty) {
       myCode = _randomCode();
+      myCodeAt = DateTime.now().millisecondsSinceEpoch;
       await p.setString('myCode', myCode);
+    await p.setInt('myCodeAt', myCodeAt);
+      await p.setInt('myCodeAt', myCodeAt);
     }
     coupleCode = p.getString('coupleCode') ?? '';
     // 旧版点「发给 Ta」就把 coupleCode 设成自己的码假装已绑定:
@@ -924,6 +942,7 @@ class Store extends ChangeNotifier {
   // ---- 服务端校验 (配对码登记 / 积分会员记账) ----
   String _serverErr(Object e) {
     final m = e.toString();
+    if (m.contains('CODE_EXPIRED')) return '这个配对码已过期，让 Ta 重新生成一个';
     if (m.contains('CODE_NOT_FOUND')) return '这个配对码不存在，检查一下再输';
     if (m.contains('CODE_IS_MINE')) return '这是你自己的配对码，要输 Ta 的哦';
     if (m.contains('ALREADY_BOUND')) return '已经绑定过了，不能重复绑定';
@@ -958,6 +977,8 @@ class Store extends ChangeNotifier {
     if (sb == null || sb.auth.currentUser == null) return '先登录，配对码才能登记';
     try {
       await sb.rpc('register_pair_code', params: {'p_code': myCode});
+      myCodeAt = DateTime.now().millisecondsSinceEpoch;
+      save();
       return null;
     } catch (e) {
       return _serverErr(e);
@@ -1099,9 +1120,13 @@ class Store extends ChangeNotifier {
         coupleCode = '';
         partnerConfirmed = false;
         myCode = _randomCode();
+        myCodeAt = DateTime.now().millisecondsSinceEpoch;
       });
     } else {
-      update(() => myCode = _randomCode());
+      update(() {
+        myCode = _randomCode();
+        myCodeAt = DateTime.now().millisecondsSinceEpoch;
+      });
     }
   }
 
@@ -4182,8 +4207,10 @@ class _BindPageState extends State<BindPage> {
                         ),
                       ),
                       const SizedBox(height: 6),
-                      const Text('把这个 6 位码发给另一半，对方输入即可绑定',
-                          style: TextStyle(color: subInk)),
+                      Text('把这个 6 位码发给另一半，对方输入即可绑定\n${s.myCodeExpiryLabel}',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                              color: s.myCodeExpired ? pink : subInk)),
                       const SizedBox(height: 14),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
@@ -4198,7 +4225,7 @@ class _BindPageState extends State<BindPage> {
                               }
                             },
                             icon: 'dice',
-                            child: const Text('换一个'),
+                            child: Text(s.myCodeExpired ? '重新生成' : '换一个'),
                           ),
                           const SizedBox(width: 10),
                           CuteButton(

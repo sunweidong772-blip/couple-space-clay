@@ -82,7 +82,8 @@ begin
     delete from public.pair_codes where user_id = uid;
   end if;
   insert into public.pair_codes(code, user_id) values (p_code, uid)
-    on conflict (code) do update set updated_at = now();
+    on conflict (code) do update
+      set updated_at = now(), created_at = now();
   perform public._assets(uid);
   return jsonb_build_object('ok', true, 'code', p_code);
 end $$;
@@ -94,6 +95,11 @@ begin
   if uid is null then raise exception 'NOT_LOGGED_IN'; end if;
   select * into target from public.pair_codes where code = p_code for update;
   if target.code is null then raise exception 'CODE_NOT_FOUND'; end if;
+  if target.bound_user_id is null
+     and target.created_at < now() - interval '24 hours' then
+    delete from public.pair_codes where code = p_code;
+    raise exception 'CODE_EXPIRED';
+  end if;
   if target.user_id = uid then raise exception 'CODE_IS_MINE'; end if;
   if target.bound_user_id is not null and target.bound_user_id <> uid then
     raise exception 'ALREADY_BOUND';
