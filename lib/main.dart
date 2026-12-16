@@ -1678,9 +1678,9 @@ class LocationPage extends StatelessWidget {
                   style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: ink),
                 ),
                 const SizedBox(height: 6),
-                const Text(
+                Text(
                   '电量 ${Store.I.partnerBattery ?? '--'}%${Store.I.partnerCharging ? ' 充电中' : ''} · WiFi：${Store.I.partnerWifiLabel}',
-                  style: TextStyle(color: subInk),
+                  style: const TextStyle(color: subInk),
                 ),
                 const SizedBox(height: 14),
                 Row(
