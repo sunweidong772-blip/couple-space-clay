@@ -450,6 +450,18 @@ class Store extends ChangeNotifier {
         _settleCheckinRewards();
         save();
         break;
+      case 'member':
+        // 小程序收款成功后经情侣码 MQTT 同步（retain，离线重连也能收到）
+        final plan = m['plan'] as String? ?? '';
+        final until = DateTime.tryParse(m['memberUntil'] as String? ?? '');
+        if (plan.isNotEmpty && until != null && until.isAfter(DateTime.now())) {
+          memberPlan = plan;
+          memberUntil = until;
+          timeline.add(ChatItem('会员开通成功 · $memberLabel',
+              mine: false, time: _hhmm(DateTime.now()), isReport: true));
+          save();
+        }
+        break;
       case 'tool_request':
         _showToolRequest(displayName, m['tool'] as String? ?? '');
         break;
@@ -3432,26 +3444,52 @@ class _MemberPageState extends State<MemberPage> {
     'year': ('年卡', '¥98', '365天 · 约¥8.2/月'),
   };
 
-  void _pay(String channel) {
+  Future<void> _pay(String channel) async {
     final plan = _plans[_plan]!;
-    final orderNo =
-        'XF${DateTime.now().millisecondsSinceEpoch}${Random().nextInt(9000) + 1000}';
+    if (channel != '微信') {
+      _payDialog(
+        '支付宝暂不可用',
+        '当前只支持微信支付：点「微信支付开通」会拉起微信收款小程序付款，'
+        '付完切回 App，会员自动同步到你们的情侣空间。\n\n'
+        '支付宝通道暂未开通，不会扣款、不会开通会员。',
+      );
+      return;
+    }
+    // 明文 URL Scheme 拉起收款小程序（免微信开放平台移动应用认证）：
+    // 前提是收款小程序已正式发布，且已在 MP 平台声明明文 Scheme
+    // 拉起页面 pages/order/order。query 里带情侣码与套餐，订单页自动预填。
+    final query = Uri.encodeQueryComponent(
+        'coupleCode=${Store.I.syncCode}&plan=$_plan');
+    final uri = Uri.parse(
+        'weixin://dl/business/?appid=wxdeba6931130eaed3'
+        '&path=pages/order/order&query=$query');
+    var launched = false;
+    try {
+      launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      launched = false;
+    }
+    if (!launched && mounted) {
+      _payDialog(
+        '微信支付 · ${plan.$1} ${plan.$2}',
+        '没能拉起微信收款小程序。\n\n'
+        '请确认：①本机已安装微信；②收款小程序已正式发布并声明明文 '
+        'Scheme 拉起（发布前此按钮不会生效）。\n\n'
+        '本次没有扣款，也没有开通会员。',
+      );
+    }
+  }
+
+  void _payDialog(String title, String body) {
     showDialog<void>(
       context: context,
       builder: (dctx) => AlertDialog(
         backgroundColor: const Color(0xFFFFF9FB),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(32)),
-        title: Text('$channel支付 · ${plan.$1} ${plan.$2}',
+        title: Text(title,
             style: const TextStyle(fontWeight: FontWeight.w900, color: ink)),
-        content: Text(
-          '订单号：$orderNo\n\n'
-          '支付通道尚未接通，暂不能收款，也不会开通会员。\n'
-          '接通需要：①微信开放平台注册移动应用并绑定商户号、开通App支付场景'
-          '（小程序经营场景不能直接给App收款）；②服务端下单签名与支付回调验真；'
-          '③回调确认到账后自动开通会员。\n'
-          '支付宝同理需开放平台应用与App支付签约。',
-          style: const TextStyle(color: subInk, height: 1.55),
-        ),
+        content: Text(body,
+            style: const TextStyle(color: subInk, height: 1.55)),
         actions: [
           CuteButton(
               secondary: true,
@@ -3540,13 +3578,15 @@ class _MemberPageState extends State<MemberPage> {
             SizedBox(width: double.infinity, child: CuteButton(
               secondary: true,
               onPressed: () => _pay('支付宝'),
-              child: const Text('支付宝开通'),
+              child: const Text('支付宝开通（暂不可用）'),
             )),
             const SizedBox(height: 14),
             const Text(
-              '收款说明：会员费经微信/支付宝商户号结算到经营者结算账户（费率以签约类目为准）。'
-              '当前商户号若只有小程序经营场景，不能直接用于App收款，需新增App支付场景并绑定移动应用；'
-              'App支付场景开通后长期有效。支付成功以服务端回调验真为准，未接通前不会扣款、不会开通。'
+              '收款说明：点「微信支付开通」会拉起微信收款小程序，在小程序里完成微信支付，'
+              '会员费经微信支付商户号结算到经营者结算账户（费率以签约类目为准）。'
+              '情侣码与所选套餐会自动带过去，付完切回 App，会员自动同步到你们的情侣空间；'
+              '开通以服务端支付回调验真为准。收款小程序正式发布后此按钮才生效，'
+              '未发布前点击不会扣款、不会开通。支付宝通道暂未开通。'
               '价格为当前定价方案，正式售卖前可在后台调整。',
               style: TextStyle(color: subInk, fontSize: 12, height: 1.6),
             ),
