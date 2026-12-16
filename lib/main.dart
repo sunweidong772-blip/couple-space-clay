@@ -6,19 +6,25 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:android_intent_plus/android_intent.dart';
 import 'package:battery_plus/battery_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:image/image.dart' as img;
+import 'package:image_picker/image_picker.dart';
 import 'package:network_info_plus/network_info_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'photo_store.dart';
 import 'sticker.dart';
 import 'sync.dart';
 import 'update.dart';
@@ -121,19 +127,28 @@ class Store extends ChangeNotifier {
   DateTime? startDay;
   bool loaded = false;
   String get displayMe => me.isEmpty ? '我' : me;
-  String get displayTa => taCall.isNotEmpty ? taCall : (ta.isEmpty ? '另一半' : ta);
+  // 未绑定时绝不显示旧数据里的对方名字/称呼, 绑定确认后才显示
+  String get displayTa => !bound
+      ? '另一半'
+      : (taCall.isNotEmpty ? taCall : (ta.isEmpty ? '另一半' : ta));
+  bool get showDays => bound && hasStartDay;
   bool get hasStartDay => startDay != null;
   // 配对码: myCode 随机生成发给另一半; coupleCode 是绑定后双方共用的频道码
   String myCode = '';
   String coupleCode = '';
-  bool get bound => coupleCode.isNotEmpty;
-  String get syncCode => bound ? coupleCode : myCode;
+  // 绑定确认: 点「发给 Ta」/输入对方码都只是等待确认(pendingBind),
+  // 收到对方在情侣码频道里的消息(对方输入码并打开 App)才算已绑定。
+  bool partnerConfirmed = false;
+  bool get bound => coupleCode.isNotEmpty && partnerConfirmed;
+  bool get pendingBind => coupleCode.isNotEmpty && !partnerConfirmed;
+  String get syncCode => coupleCode.isNotEmpty ? coupleCode : myCode;
   String partnerPhone = '';
   // 邮箱账号 (Supabase Auth); 情侣码/身份/称呼存账号 metadata 跟账号走
   String accountEmail = '';
   bool get loggedIn => accountEmail.isNotEmpty;
   Timer? _accountSyncTimer;
   bool _welcomeEmailChecking = false;
+  String _welcomeEmailSentFor = ''; // 本地标记(按邮箱): 欢迎邮件只触发一次
   // 对方同步过来的真实状态 (绑定+对方开着 App 时更新)
   String partnerWifi = '';
   int? partnerBattery;
@@ -145,7 +160,7 @@ class Store extends ChangeNotifier {
   final List<ChatItem> timeline = [];
 
   String get partnerWifiLabel =>
-      partnerWifi.isNotEmpty ? partnerWifi : (bound ? '等待对方同步' : '绑定后显示');
+      bound && partnerWifi.isNotEmpty ? partnerWifi : (bound ? '等待对方同步' : '绑定后显示');
   double? get distanceKm {
     if (myLat == null || partnerLat == null) return null;
     return Geolocator.distanceBetween(myLat!, myLng!, partnerLat!, partnerLng!) / 1000;
@@ -162,6 +177,8 @@ class Store extends ChangeNotifier {
   // ---- 会员 / 365双人打卡 / 积分 / 广告预留 ----
   int points = 0;
   int makeupCards = 0;
+  int lotteryTickets = 0; // 积分兑换的抽奖资格
+  int monthCardQuals = 0; // 积分兑换的会员月卡资格(运营核对后发兑换码)
   String memberPlan = ''; // ''=免费版; month/quarter/year (仅服务端支付回调验真后写入)
   DateTime? memberUntil;
   bool get isMember =>
@@ -243,18 +260,53 @@ class Store extends ChangeNotifier {
     notifyListeners(); save();
     return '补签成功';
   }
-  /// 520积分兑换: 先兑会员权益资格/抽奖资格, 不承诺现金 (奖池规则见活动页)
-  String redeem520() {
-    if (coupleStreak < 365 && coupleCheckinDays < 365) {
-      return '还没满365天, 不能兑换';
+  /// 积分兑换中心: 50分=补签卡1张(立即到账) / 200分=抽奖资格1次 /
+  /// 520分=会员月卡资格1个(运营核对后发兑换码)。积分不是现金。
+  String exchangePoints(String kind) {
+    switch (kind) {
+      case 'makeup':
+        if (points < 50) return '积分不够50';
+        points -= 50;
+        makeupCards++;
+        notifyListeners(); save();
+        return '兑换成功, 补签卡 +1 (现有 $makeupCards 张)';
+      case 'lottery':
+        if (points < 200) return '积分不够200';
+        points -= 200;
+        lotteryTickets++;
+        notifyListeners(); save();
+        return '兑换成功, 抽奖资格 +1 (现有 $lotteryTickets 次, 活动开启后使用)';
+      case 'month':
+        if (points < 520) return '积分不够520';
+        points -= 520;
+        monthCardQuals++;
+        notifyListeners(); save();
+        return '已登记月卡资格, 运营核对后发会员兑换码到官方群/邮箱';
+      default:
+        return '未知兑换项';
     }
-    if (points < 520) return '积分不够520';
-    if (claimedMilestones.contains('redeem520')) return '已经兑换过啦';
-    points -= 520;
-    claimedMilestones.add('redeem520');
-    notifyListeners(); save();
-    return '已登记520兑换资格, 运营核对后发放会员/抽奖资格';
   }
+
+  // ---- 头像 / 情侣相册 / 100件小事 ----
+  String myAvatarB64 = ''; // 我的头像缩略图(jpeg base64), 同步给对方
+  String partnerAvatarB64 = ''; // 对方头像缩略图
+  Uint8List? get myAvatarBytes => _decodeB64(myAvatarB64);
+  Uint8List? get partnerAvatarBytes =>
+      bound ? _decodeB64(partnerAvatarB64) : null;
+  static Uint8List? _decodeB64(String v) {
+    if (v.isEmpty) return null;
+    try {
+      return base64Decode(v);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  final List<AlbumPhoto> album = [];
+  final Set<String> deletedPhotoIds = {};
+  final Set<String> todoDone = {}; // 预置 p0..p99 + 自定义 id
+  final Set<String> todoDeleted = {}; // 删掉的预置/自定义 id
+  final List<TodoCustom> todoCustom = [];
 
   final List<String> messages = [];
   String? todayDish;
@@ -304,6 +356,12 @@ class Store extends ChangeNotifier {
       await p.setString('myCode', myCode);
     }
     coupleCode = p.getString('coupleCode') ?? '';
+    // 旧版点「发给 Ta」就把 coupleCode 设成自己的码假装已绑定:
+    // 迁移时 coupleCode==myCode 的一律先算等待确认, 对方下次打开 App
+    // 在频道里出现即自动确认; 输入过对方码的(coupleCode!=myCode)算已确认。
+    partnerConfirmed = p.getBool('partnerConfirmed') ??
+        (coupleCode.isNotEmpty && coupleCode != myCode);
+    _welcomeEmailSentFor = p.getString('welcomeEmailSentFor') ?? '';
     partnerPhone = p.getString('partnerPhone') ?? '';
     myGender = p.getString('myGender') ?? 'secret';
     partnerGender = p.getString('partnerGender') ?? '';
@@ -313,6 +371,8 @@ class Store extends ChangeNotifier {
     checked.addAll(p.getStringList('checked') ?? []);
     points = p.getInt('points') ?? 0;
     makeupCards = p.getInt('makeupCards') ?? 0;
+    lotteryTickets = p.getInt('lotteryTickets') ?? 0;
+    monthCardQuals = p.getInt('monthCardQuals') ?? 0;
     memberPlan = p.getString('memberPlan') ?? '';
     final mu = p.getString('memberUntil');
     memberUntil = mu == null ? null : DateTime.tryParse(mu);
@@ -320,6 +380,18 @@ class Store extends ChangeNotifier {
     partnerCheckins.addAll(p.getStringList('partnerCheckins') ?? []);
     claimedMilestones.addAll(p.getStringList('claimedMilestones') ?? []);
     todayDish = p.getString('dish');
+    myAvatarB64 = p.getString('myAvatarB64') ?? '';
+    partnerAvatarB64 = p.getString('partnerAvatarB64') ?? '';
+    todoDone.addAll(p.getStringList('todoDone') ?? []);
+    todoDeleted.addAll(p.getStringList('todoDeleted') ?? []);
+    try {
+      final raw = p.getString('todoCustom');
+      if (raw != null) {
+        todoCustom.addAll((jsonDecode(raw) as List)
+            .map((e) => TodoCustom.fromJson(e as Map<String, dynamic>)));
+      }
+    } catch (_) {}
+    _loadAlbum();
     for (final k in toggles.keys.toList()) {
       toggles[k] = p.getBool('tg_$k') ?? toggles[k]!;
     }
@@ -343,6 +415,8 @@ class Store extends ChangeNotifier {
         'timeline', jsonEncode(timeline.map((e) => e.toJson()).toList()));
     await p.setString('myCode', myCode);
     await p.setString('coupleCode', coupleCode);
+    await p.setBool('partnerConfirmed', partnerConfirmed);
+    await p.setString('welcomeEmailSentFor', _welcomeEmailSentFor);
     await p.setString('partnerPhone', partnerPhone);
     await p.setString('myGender', myGender);
     await p.setString('partnerGender', partnerGender);
@@ -352,6 +426,8 @@ class Store extends ChangeNotifier {
     await p.setStringList('checked', checked.toList());
     await p.setInt('points', points);
     await p.setInt('makeupCards', makeupCards);
+    await p.setInt('lotteryTickets', lotteryTickets);
+    await p.setInt('monthCardQuals', monthCardQuals);
     await p.setString('memberPlan', memberPlan);
     if (memberUntil != null) {
       await p.setString('memberUntil', memberUntil!.toIso8601String());
@@ -362,6 +438,12 @@ class Store extends ChangeNotifier {
     await p.setStringList('partnerCheckins', partnerCheckins.toList());
     await p.setStringList('claimedMilestones', claimedMilestones.toList());
     if (todayDish != null) await p.setString('dish', todayDish!);
+    await p.setString('myAvatarB64', myAvatarB64);
+    await p.setString('partnerAvatarB64', partnerAvatarB64);
+    await p.setStringList('todoDone', todoDone.toList());
+    await p.setStringList('todoDeleted', todoDeleted.toList());
+    await p.setString(
+        'todoCustom', jsonEncode(todoCustom.map((e) => e.toJson()).toList()));
     for (final e in toggles.entries) {
       await p.setBool('tg_${e.key}', e.value);
     }
@@ -384,22 +466,29 @@ class Store extends ChangeNotifier {
       accountEmail = data.session?.user.email ?? '';
       if (data.session != null) {
         _restoreFromAccount(data.session!.user);
-        _maybeSendWelcomeEmail(data.session!.user);
+        // 只在刚登录成功时触发欢迎邮件; 会话恢复/刷新 token 不重复触发
+        if (data.event == AuthChangeEvent.signedIn) {
+          _maybeSendWelcomeEmail(data.session!.user);
+        }
       }
       notifyListeners();
     });
     final u = sb.auth.currentUser;
     if (u != null) {
+      // 已登录会话恢复: 只恢复资料, 不发欢迎邮件
       _restoreFromAccount(u);
-      _maybeSendWelcomeEmail(u);
     }
   }
 
   /// 首次登录成功后发一封注册欢迎邮件 (只发一次, metadata 标记)
   /// 服务端也会查标记并写回; 这里成功后再写一次兜底。失败静默, 下次登录重试。
   Future<void> _maybeSendWelcomeEmail(User u) async {
-    if (_welcomeEmailChecking) return;
-    if (u.userMetadata?['welcomeEmailSent'] == true) return;
+    if (_welcomeEmailChecking || _welcomeEmailSentFor == u.email) return;
+    if (u.userMetadata?['welcomeEmailSent'] == true) {
+      _welcomeEmailSentFor = u.email ?? '';
+      save();
+      return;
+    }
     final sb = _sb;
     if (sb == null) return;
     _welcomeEmailChecking = true;
@@ -407,8 +496,19 @@ class Store extends ChangeNotifier {
       final res = await sb.functions.invoke('welcome-email');
       final data = res.data;
       if (data is Map && data['ok'] == true) {
+        // 本地先标记, 之后任何登录恢复都不再触发
+        _welcomeEmailSentFor = u.email ?? '';
+        save();
         try {
+          // 带齐资料字段一起写, 避免 updateUser 覆盖掉其它 metadata
           await sb.auth.updateUser(UserAttributes(data: {
+            'me': me,
+            'myGender': myGender,
+            'taCall': taCall,
+            'myCall': myCall,
+            'myCode': myCode,
+            'coupleCode': coupleCode,
+            'partnerConfirmed': partnerConfirmed,
             'welcomeEmailSent': true,
           }));
         } catch (_) {}
@@ -433,9 +533,19 @@ class Store extends ChangeNotifier {
     setStr('taCall', (v) => taCall = v);
     setStr('myCall', (v) => myCall = v);
     setStr('myCode', (v) => myCode = v);
+    if (m['welcomeEmailSent'] == true &&
+        _welcomeEmailSentFor != (u.email ?? '')) {
+      _welcomeEmailSentFor = u.email ?? '';
+      changed = true;
+    }
     final cc = (m['coupleCode'] as String?)?.trim() ?? '';
     if (cc.isNotEmpty && cc != coupleCode) {
       coupleCode = cc;
+      partnerConfirmed = m['partnerConfirmed'] == true;
+      changed = true;
+    } else if (cc.isNotEmpty && m['partnerConfirmed'] == true &&
+        !partnerConfirmed) {
+      partnerConfirmed = true;
       changed = true;
     }
     if (changed) {
@@ -460,27 +570,59 @@ class Store extends ChangeNotifier {
           'myCall': myCall,
           'myCode': myCode,
           'coupleCode': coupleCode,
+          'partnerConfirmed': partnerConfirmed,
+          if (_welcomeEmailSentFor.isNotEmpty) 'welcomeEmailSent': true,
         }));
       } catch (_) {}
     });
   }
 
-  void regenerateMyCode() => update(() => myCode = _randomCode());
-
-  /// 我生成码发给 Ta: 用我的码作共用频道, 等 Ta 输入同一码进来
-  void bindWithMyCode() {
-    update(() => coupleCode = myCode);
-    _startSync();
-    refreshMyStatus(report: true);
+  void regenerateMyCode() {
+    if (pendingBind && coupleCode == myCode) {
+      SyncService.I.stop();
+      update(() {
+        coupleCode = '';
+        partnerConfirmed = false;
+        myCode = _randomCode();
+      });
+    } else {
+      update(() => myCode = _randomCode());
+    }
   }
 
-  /// 输入 Ta 发来的 6 位配对码绑定
+  /// 取消等待绑定确认
+  void cancelPendingBind() {
+    SyncService.I.stop();
+    update(() {
+      coupleCode = '';
+      partnerConfirmed = false;
+      partnerOnline = false;
+    });
+  }
+
+  /// 我生成码发给 Ta: 只是进入等待确认, 对方输入码并打开 App 后
+  /// 在频道里出现, _onPartner 收到对方消息才算绑定成功。
+  void bindWithMyCode() {
+    update(() {
+      coupleCode = myCode;
+      partnerConfirmed = false;
+    });
+    _startSync();
+    refreshMyStatus();
+  }
+
+  /// 输入 Ta 发来的 6 位配对码: 同样等对方在频道里回应才算绑定成功,
+  /// 输错码/对方没打开 App 时只显示等待确认, 不假装已绑定。
   bool bindWithCode(String code) {
     final c = code.replaceAll(RegExp(r'\s+'), '');
     if (!RegExp(r'^\d{6}$').hasMatch(c)) return false;
-    update(() => coupleCode = c);
+    update(() {
+      coupleCode = c;
+      partnerConfirmed = false;
+    });
     _startSync();
-    refreshMyStatus(report: true);
+    publishProfile();
+    refreshMyStatus();
     return true;
   }
 
@@ -488,6 +630,8 @@ class Store extends ChangeNotifier {
     SyncService.I.stop();
     update(() {
       coupleCode = '';
+      partnerConfirmed = false;
+      ta = '';
       partnerOnline = false;
       partnerWifi = '';
       partnerBattery = null;
@@ -516,13 +660,13 @@ class Store extends ChangeNotifier {
 
   /// 身份/称呼变更后经情侣码同步给对方
   void publishProfile() {
-    if (!bound) return;
+    if (coupleCode.isEmpty) return;
     SyncService.I.me = displayMe;
     SyncService.I.publishProfile(myGender, myCall, taCall);
   }
 
   void _startSync() {
-    if (!bound) return;
+    if (coupleCode.isEmpty) return;
     SyncService.I.statusProvider = () => {
           'gender': myGender,
           'callName': myCall,
@@ -550,6 +694,17 @@ class Store extends ChangeNotifier {
 
   void _onPartner(Map<String, dynamic> m) {
     partnerOnline = true;
+    // 对方真的在频道里出现 = 输入了配对码并打开了 App, 这才算绑定成功。
+    // member 是服务端 retain 同步, 不算对方确认。
+    if (!partnerConfirmed && coupleCode.isNotEmpty &&
+        m['type'] != 'member') {
+      partnerConfirmed = true;
+      final n = (m['name'] as String?)?.trim() ?? '';
+      timeline.add(ChatItem(
+          '绑定成功${n.isNotEmpty ? '，你和 $n' : ''}的小空间开通啦',
+          mine: false, time: _hhmm(DateTime.now()), isReport: true));
+      save();
+    }
     final name = (m['name'] as String?)?.trim() ?? '';
     if (name.isNotEmpty && name != ta) {
       ta = name;
@@ -568,6 +723,12 @@ class Store extends ChangeNotifier {
     }
     if (profileChanged) save();
     final displayName = name.isEmpty ? displayTa : name;
+    if (m['type'] == 'hello') {
+      // 对方上线: 回头像、相册清单、100件小事状态, 让对方补齐
+      publishAvatar();
+      _publishAlbumIds();
+      publishTodoState();
+    }
     switch (m['type']) {
       case 'status':
       case 'hello':
@@ -625,6 +786,47 @@ class Store extends ChangeNotifier {
               mine: false, time: _hhmm(DateTime.now()), isReport: true));
           save();
         }
+        break;
+      case 'avatar':
+        final d = m['data'] as String? ?? '';
+        if (d.isNotEmpty && d != partnerAvatarB64) {
+          partnerAvatarB64 = d;
+          save();
+        }
+        break;
+      case 'photo':
+        final pj = m['photo'];
+        if (pj is Map<String, dynamic>) _onAlbumPhoto(pj);
+        break;
+      case 'photo_delete':
+        final pid = m['id'] as String? ?? '';
+        if (pid.isNotEmpty) {
+          album.removeWhere((e) => e.id == pid);
+          deletedPhotoIds.add(pid);
+          deletePhotoBytes(pid);
+          _saveAlbum();
+        }
+        break;
+      case 'album_ids':
+        final ids = (m['ids'] as List? ?? []).map((e) => e.toString());
+        final want = ids
+            .where((id) =>
+                !deletedPhotoIds.contains(id) &&
+                !album.any((e) => e.id == id))
+            .toList();
+        if (want.isNotEmpty) {
+          SyncService.I.publish({'type': 'album_want', 'ids': want});
+        }
+        break;
+      case 'album_want':
+        final wantIds =
+            (m['ids'] as List? ?? []).map((e) => e.toString()).toSet();
+        for (final photo in album.where((e) => e.mine && wantIds.contains(e.id))) {
+          SyncService.I.publish({'type': 'photo', 'photo': photo.toJson()});
+        }
+        break;
+      case 'todo_state':
+        _onTodoState(m);
         break;
       case 'tool_request':
         _showToolRequest(displayName, m['tool'] as String? ?? '');
@@ -701,9 +903,178 @@ class Store extends ChangeNotifier {
       }
     } catch (_) {}
     notifyListeners();
-    if (bound) SyncService.I.publishStatus();
+    if (coupleCode.isNotEmpty) SyncService.I.publishStatus();
     if (report && bound) {
       SyncService.I.publishReport('$displayMe 打开了 Aimely');
+    }
+  }
+
+
+  // ---------- 头像 ----------
+  /// 设置我的头像(裁剪后的 jpeg 字节): 本地存 + 同步缩略图给对方
+  void setMyAvatar(Uint8List jpegBytes) {
+    myAvatarB64 = base64Encode(jpegBytes);
+    notifyListeners();
+    save();
+    publishAvatar();
+  }
+
+  void publishAvatar() {
+    if (coupleCode.isEmpty || myAvatarB64.isEmpty) return;
+    SyncService.I.publish({'type': 'avatar', 'data': myAvatarB64});
+  }
+
+  // ---------- 情侣相册 ----------
+  Future<void> _loadAlbum() async {
+    try {
+      final raw = await readAlbumMeta();
+      if (raw == null) return;
+      final j = jsonDecode(raw) as Map<String, dynamic>;
+      album
+        ..clear()
+        ..addAll((j['photos'] as List? ?? [])
+            .map((e) => AlbumPhoto.fromJson(e as Map<String, dynamic>)));
+      deletedPhotoIds
+        ..clear()
+        ..addAll((j['deleted'] as List? ?? []).map((e) => e.toString()));
+      album.sort((a, b) => b.ts.compareTo(a.ts));
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> _saveAlbum() async {
+    try {
+      await saveAlbumMeta(jsonEncode({
+        'photos': album.map((e) => e.toJson()).toList(),
+        'deleted': deletedPhotoIds.toList(),
+      }));
+    } catch (_) {}
+  }
+
+  /// 上传照片: 原图(压缩后)存本机, 缩略图经情侣码同步给对方
+  Future<String> addAlbumPhoto(Uint8List picked, String caption) async {
+    final decoded = img.decodeImage(picked);
+    if (decoded == null) return '这张图读不出来，换一张试试';
+    final full = decoded.width > 1600
+        ? img.copyResize(decoded, width: 1600)
+        : decoded;
+    final fullBytes = Uint8List.fromList(img.encodeJpg(full, quality: 82));
+    final thumbImg = img.copyResize(decoded,
+        width: decoded.width >= decoded.height ? 360 : null,
+        height: decoded.height > decoded.width ? 360 : null);
+    final thumbB64 =
+        base64Encode(img.encodeJpg(thumbImg, quality: 68));
+    final id =
+        'ph${DateTime.now().millisecondsSinceEpoch}${Random().nextInt(9999)}';
+    await savePhotoBytes(id, fullBytes);
+    final photo = AlbumPhoto(
+      id: id,
+      ts: DateTime.now().millisecondsSinceEpoch,
+      owner: displayMe,
+      mine: true,
+      caption: caption.trim(),
+      thumbB64: thumbB64,
+    );
+    album.insert(0, photo);
+    notifyListeners();
+    await _saveAlbum();
+    SyncService.I.publish({'type': 'photo', 'photo': photo.toJson()});
+    return '照片已上传，对方打开 App 就能看到';
+  }
+
+  Future<void> deleteAlbumPhoto(AlbumPhoto photo) async {
+    album.removeWhere((e) => e.id == photo.id);
+    deletedPhotoIds.add(photo.id);
+    notifyListeners();
+    await deletePhotoBytes(photo.id);
+    await _saveAlbum();
+    SyncService.I.publish({'type': 'photo_delete', 'id': photo.id});
+  }
+
+  void _onAlbumPhoto(Map<String, dynamic> j) {
+    final photo = AlbumPhoto.fromJson(j);
+    if (photo.id.isEmpty || deletedPhotoIds.contains(photo.id)) return;
+    if (album.any((e) => e.id == photo.id)) return;
+    album.insert(0, photo.copyWith(mine: false));
+    album.sort((a, b) => b.ts.compareTo(a.ts));
+    notifyListeners();
+    _saveAlbum();
+  }
+
+  /// 对方上线时交换相册清单: 只补对方缺的缩略图, 不重复发大包
+  void _publishAlbumIds() {
+    if (!bound) return;
+    SyncService.I.publish({
+      'type': 'album_ids',
+      'ids': album.where((e) => e.mine).map((e) => e.id).toList(),
+    });
+  }
+
+  // ---------- 100件小事 ----------
+  int get todoTotal =>
+      presetTodos.length -
+      todoDeleted.where((e) => e.startsWith('p')).length +
+      todoCustom.where((e) => !todoDeleted.contains(e.id)).length;
+  int get todoDoneCount => todoDone
+      .where((e) => !todoDeleted.contains(e))
+      .length
+      .clamp(0, todoTotal);
+
+  void toggleTodo(String id, bool done) {
+    done ? todoDone.add(id) : todoDone.remove(id);
+    notifyListeners();
+    save();
+    publishTodoState();
+  }
+
+  void addTodoCustom(String text) {
+    final t = text.trim();
+    if (t.isEmpty) return;
+    todoCustom.add(TodoCustom(
+        id: 'c${DateTime.now().millisecondsSinceEpoch}${Random().nextInt(999)}',
+        text: t,
+        ts: DateTime.now().millisecondsSinceEpoch));
+    notifyListeners();
+    save();
+    publishTodoState();
+  }
+
+  void deleteTodo(String id) {
+    todoDeleted.add(id);
+    todoDone.remove(id);
+    notifyListeners();
+    save();
+    publishTodoState();
+  }
+
+  void publishTodoState() {
+    if (coupleCode.isEmpty) return;
+    SyncService.I.publish({
+      'type': 'todo_state',
+      'done': todoDone.toList(),
+      'deleted': todoDeleted.toList(),
+      'custom': todoCustom.map((e) => e.toJson()).toList(),
+    });
+  }
+
+  void _onTodoState(Map<String, dynamic> m) {
+    var changed = false;
+    for (final e in (m['done'] as List? ?? [])) {
+      if (todoDone.add(e.toString())) changed = true;
+    }
+    for (final e in (m['deleted'] as List? ?? [])) {
+      if (todoDeleted.add(e.toString())) changed = true;
+    }
+    for (final e in (m['custom'] as List? ?? [])) {
+      final c = TodoCustom.fromJson(e as Map<String, dynamic>);
+      if (c.id.isNotEmpty && !todoCustom.any((x) => x.id == c.id)) {
+        todoCustom.add(c);
+        changed = true;
+      }
+    }
+    if (changed) {
+      notifyListeners();
+      save();
     }
   }
 
@@ -730,6 +1101,174 @@ class ChatItem {
         isReport: j['isReport'] == true,
       );
 }
+
+
+/// 情侣相册照片: 原图存本机, thumbB64 缩略图同步给对方
+class AlbumPhoto {
+  const AlbumPhoto({
+    required this.id,
+    required this.ts,
+    required this.owner,
+    required this.mine,
+    required this.caption,
+    required this.thumbB64,
+  });
+  final String id;
+  final int ts;
+  final String owner;
+  final bool mine;
+  final String caption;
+  final String thumbB64;
+  Uint8List? get thumbBytes {
+    try {
+      return base64Decode(thumbB64);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  AlbumPhoto copyWith({bool? mine}) => AlbumPhoto(
+        id: id,
+        ts: ts,
+        owner: owner,
+        mine: mine ?? this.mine,
+        caption: caption,
+        thumbB64: thumbB64,
+      );
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'ts': ts,
+        'owner': owner,
+        'mine': mine,
+        'caption': caption,
+        'thumbB64': thumbB64,
+      };
+  factory AlbumPhoto.fromJson(Map<String, dynamic> j) => AlbumPhoto(
+        id: j['id'] as String? ?? '',
+        ts: (j['ts'] as num?)?.toInt() ?? 0,
+        owner: j['owner'] as String? ?? '',
+        mine: j['mine'] == true,
+        caption: j['caption'] as String? ?? '',
+        thumbB64: j['thumbB64'] as String? ?? '',
+      );
+}
+
+class TodoCustom {
+  const TodoCustom({required this.id, required this.text, required this.ts});
+  final String id;
+  final String text;
+  final int ts;
+  Map<String, dynamic> toJson() => {'id': id, 'text': text, 'ts': ts};
+  factory TodoCustom.fromJson(Map<String, dynamic> j) => TodoCustom(
+        id: j['id'] as String? ?? '',
+        text: j['text'] as String? ?? '',
+        ts: (j['ts'] as num?)?.toInt() ?? 0,
+      );
+}
+
+/// 一起做的事情: 预置 100 件小事, 可增删打卡, 双人同步
+const presetTodos = <String>[
+  '一起看一次日出',
+  '一起看一次日落',
+  '牵手散步一小时',
+  '一起做一顿饭',
+  '为对方做早餐',
+  '一起吃火锅',
+  '一起吃路边摊',
+  '给对方剥一次虾',
+  '一起喝同一杯奶茶',
+  '一起逛菜市场',
+  '一起去超市采购',
+  '一起看一场电影',
+  '一起追完一部剧',
+  '一起听一首老歌',
+  '为对方唱一首歌',
+  '一起拍一组合照',
+  '拍一张搞怪自拍',
+  '一起去公园野餐',
+  '一起放风筝',
+  '一起看星星',
+  '一起淋一场小雨',
+  '一起踩落叶',
+  '一起堆雪人',
+  '一起打雪仗',
+  '一起去海边',
+  '一起爬一座山',
+  '一起骑单车兜风',
+  '一起坐一次摩天轮',
+  '一起去游乐园',
+  '一起抓娃娃',
+  '一起玩一次桌游',
+  '一起拼一幅拼图',
+  '一起搭积木',
+  '一起画一幅画',
+  '互写一封信',
+  '写一张小纸条藏起来',
+  '一起记一次日记',
+  '一起列愿望清单',
+  '一起存一笔小钱',
+  '给对方一个惊喜',
+  '记住对方的生日并庆祝',
+  '一起过一个纪念日',
+  '一起跨年倒数',
+  '一起看烟花',
+  '一起包饺子',
+  '一起做蛋糕',
+  '一起煮一碗面',
+  '一起吃冰淇淋',
+  '一起喝热可可',
+  '一起去咖啡馆发呆',
+  '一起去书店',
+  '互送一本书',
+  '一起读同一本书',
+  '一起学一句话方言',
+  '一起学做一道新菜',
+  '教对方一个小技能',
+  '一起运动半小时',
+  '一起跑步',
+  '一起做瑜伽',
+  '一起跳一支舞',
+  '给对方按摩肩膀',
+  '给对方吹头发',
+  '一起敷面膜',
+  '一起泡脚',
+  '一起早睡一次',
+  '一起赖床到中午',
+  '互道晚安一百天',
+  '一起看月亮',
+  '一起种一盆植物',
+  '一起养一盆多肉',
+  '一起喂流浪猫',
+  '一起去动物园',
+  '一起去博物馆',
+  '一起去看展览',
+  '一起坐火车旅行',
+  '一起去一个新城市',
+  '一起住民宿',
+  '一起看一次演唱会',
+  '一起去夜市',
+  '一起吃夜宵',
+  '一起喝一杯小酒',
+  '一起聊聊小时候',
+  '聊聊彼此的梦想',
+  '一起规划一次旅行',
+  '一起拍旅行vlog',
+  '做一本相册',
+  '一起整理照片',
+  '换一次情侣头像',
+  '用一次情侣壁纸',
+  '一起戴情侣手链',
+  '互送一个小礼物',
+  '一起去寺庙祈福',
+  '一起放孔明灯',
+  '一起看樱花',
+  '一起赏秋叶',
+  '一起在雪地写名字',
+  '一起拥抱一分钟',
+  '在对方耳边说喜欢',
+  '一起完成365天打卡',
+  '一起变老',
+];
 
 class Shell extends StatefulWidget {
   const Shell({super.key});
@@ -783,7 +1322,13 @@ class _ShellState extends State<Shell> {
     return ListenableBuilder(
       listenable: Store.I,
       builder: (context, _) {
-        if (!preview && Store.I.loaded && Store.I.me.isEmpty) {
+        if (!preview && Store.I.loaded && Store.I.me.isEmpty &&
+            !Store.I.loggedIn) {
+          return const OnboardingPage();
+        }
+        if (!preview && Store.I.loaded && Store.I.me.isEmpty &&
+            Store.I.loggedIn) {
+          // 已登录但资料还没恢复/没填名字: 先补名字身份, 不用再登录
           return const OnboardingPage();
         }
         return _shellBody(context);
@@ -1104,14 +1649,33 @@ class _OnboardingPageState extends State<OnboardingPage> {
             padding: const EdgeInsets.all(20),
             children: [
               const SizedBox(height: 40),
-              const Center(child: StickerIcon('hearts', size: 110)),
+              Center(
+                child: GestureDetector(
+                  onTap: () => pickAndSetAvatar(context),
+                  child: ListenableBuilder(
+                    listenable: Store.I,
+                    builder: (context, _) => Column(
+                      children: [
+                        CuteAvatar(
+                            name: Store.I.me.isEmpty ? '我' : Store.I.me,
+                            size: 96,
+                            blue: true,
+                            imageBytes: Store.I.myAvatarBytes),
+                        const SizedBox(height: 8),
+                        const Text('点这里选头像（可选）',
+                            style: TextStyle(color: subInk, fontSize: 12)),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
               const SizedBox(height: 18),
               const Text('欢迎来到 Aimely',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                       fontSize: 27, fontWeight: FontWeight.w900, color: ink)),
               const SizedBox(height: 8),
-              const Text('先填你的名字，再用随机配对码绑定另一半。\n绑定前不会有任何对方的数据。',
+              const Text('先填名字和身份，再用邮箱验证码注册登录，\n然后用随机配对码绑定另一半。绑定前不会有任何对方的数据。',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: subInk, height: 1.6)),
               const SizedBox(height: 28),
@@ -1187,9 +1751,17 @@ class _OnboardingPageState extends State<OnboardingPage> {
                             Store.I.myCall = _myCallCtrl.text.trim();
                             Store.I.startDay = _startDay;
                           });
+                          // 选完身份称呼直接进邮箱验证码注册登录, 再进首页;
+                          // 已登录的跳过这一步直接进首页。
+                          if (!Store.I.loggedIn) {
+                            push(context,
+                                const AccountPage(firstFlow: true));
+                          }
                         },
                         icon: 'heart',
-                        child: const Text('进入我们的空间'),
+                        child: Text(Store.I.loggedIn
+                            ? '进入我们的空间'
+                            : '下一步：邮箱注册登录'),
                       ),
                     ),
                   ],
@@ -1221,7 +1793,7 @@ class HomePage extends StatelessWidget {
                 '我们的空间',
                 s.distanceKm != null
                     ? '相距 ${s.distanceKm!.toStringAsFixed(0)} km'
-                    : (s.bound ? '已绑定 · 等待双方定位同步' : '还没绑定另一半，去双人绑定')),
+                    : (s.bound ? '已绑定 · 等待双方定位同步' : (s.pendingBind ? '等待对方输入配对码确认绑定' : '还没绑定另一半，去双人绑定'))),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Column(
@@ -1229,7 +1801,11 @@ class HomePage extends StatelessWidget {
                   // 纪念日 + 对方状态
                   clayCard(
                     color: pinkSoft,
-                    onTap: () => push(context, const AnniversaryPage()),
+                    onTap: () => push(
+                        context,
+                        s.bound
+                            ? const AnniversaryPage()
+                            : const BindPage()),
                     child: Row(
                       children: [
                         const StickerIcon('heart', size: 62),
@@ -1241,10 +1817,12 @@ class HomePage extends StatelessWidget {
                               Text(
                                 s.bound
                                     ? '${s.displayMe} 和 ${s.displayTa} 在一起'
-                                    : '还没绑定另一半',
+                                    : (s.pendingBind
+                                        ? '等待对方确认绑定'
+                                        : '还没绑定另一半'),
                                 style: const TextStyle(color: subInk),
                               ),
-                              if (s.hasStartDay)
+                              if (s.showDays)
                                 Row(
                                   crossAxisAlignment: CrossAxisAlignment.end,
                                   children: [
@@ -1273,10 +1851,15 @@ class HomePage extends StatelessWidget {
                                   ],
                                 )
                               else
-                                const Padding(
-                                  padding: EdgeInsets.only(top: 6),
-                                  child: Text('点这里设置在一起的日子',
-                                      style: TextStyle(
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 6),
+                                  child: Text(
+                                      !s.bound
+                                          ? (s.pendingBind
+                                              ? '对方输入配对码并打开 App 后自动绑定'
+                                              : '点这里去双人绑定，绑定后显示在一起天数')
+                                          : '点这里设置在一起的日子',
+                                      style: const TextStyle(
                                           fontSize: 17,
                                           fontWeight: FontWeight.w800,
                                           color: ink)),
@@ -1296,14 +1879,18 @@ class HomePage extends StatelessWidget {
                       children: [
                         Row(
                           children: [
-                            CuteAvatar(name: s.ta.isEmpty ? '?' : s.ta),
+                            CuteAvatar(
+                                name: s.bound && s.ta.isNotEmpty
+                                    ? s.ta
+                                    : '?',
+                                imageBytes: s.partnerAvatarBytes),
                             const SizedBox(width: 12),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    s.displayTa,
+                                    s.bound ? s.displayTa : '对方未绑定',
                                     style: const TextStyle(
                                       fontSize: 17,
                                       fontWeight: FontWeight.w700,
@@ -1311,28 +1898,32 @@ class HomePage extends StatelessWidget {
                                     ),
                                   ),
                                   Text(
-                                    s.partnerOnline
+                                    s.bound && s.partnerOnline
                                         ? '刚刚打开了 Aimely'
-                                        : (s.bound ? '对方暂时不在线' : '绑定后这里显示对方状态'),
+                                        : (s.bound
+                                            ? '对方暂时不在线'
+                                            : (s.pendingBind
+                                                ? '等待对方输入配对码确认'
+                                                : '绑定后这里显示对方状态')),
                                     style: const TextStyle(color: subInk, fontSize: 12),
                                   ),
                                 ],
                               ),
                             ),
-                            CuteTag(Text(s.partnerOnline ? '在线' : '离线')),
+                            CuteTag(Text(!s.bound ? '未绑定' : (s.partnerOnline ? '在线' : '离线'))),
                           ],
                         ),
                         const SizedBox(height: 16),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceAround,
                           children: [
-                            const _Stat(Icons.directions_walk, '--', '今日步数'),
+                            const _Stat(Icons.directions_walk, '--', '步数·即将上线'),
                             _Stat(Icons.battery_charging_full,
-                                s.partnerBattery != null ? '${s.partnerBattery}%' : '--',
-                                s.partnerCharging ? '充电中' : '对方电量'),
+                                s.bound && s.partnerBattery != null ? '${s.partnerBattery}%' : '--',
+                                s.bound && s.partnerCharging ? '充电中' : '对方电量'),
                             // 通用 WiFi: 标题 WiFi, 下面是对方正在连接的 WiFi 名
                             _Stat(Icons.wifi, 'WiFi', s.partnerWifiLabel),
-                            const _Stat(Icons.wb_sunny_outlined, '--', '对方天气'),
+                            const _Stat(Icons.wb_sunny_outlined, '--', '天气·即将上线'),
                           ],
                         ),
                       ],
@@ -1350,20 +1941,28 @@ class HomePage extends StatelessWidget {
                     children: [
                       _Entry(Icons.location_on_outlined, '实时定位', pinkSoft, pink,
                           () => push(context, const LocationPage())),
-                      _Entry(Icons.route_outlined, '定位轨迹', blueSoft, blue,
+                      _Entry(Icons.route_outlined, '轨迹·即将上线', blueSoft, blue,
                           () => push(context, const TrackPage())),
                       _Entry(Icons.restaurant_outlined, '今天吃什么', yellowSoft, yellow,
                           () => push(context, const FoodPage())),
                       _Entry(Icons.favorite_border, '心动日常', pinkSoft, pink,
                           () => push(context, const DailyPage())),
-                      _Entry(Icons.phone_android_outlined, 'Ta 的手机', purpleSoft, purple,
+                      _Entry(Icons.phone_android_outlined, 'Ta手机·待上线', purpleSoft, purple,
                           () => push(context, const StatsPage())),
-                      _Entry(Icons.lock_outline, '锁屏状态', blueSoft, blue,
+                      _Entry(Icons.lock_outline, '锁屏·即将上线', blueSoft, blue,
                           () => push(context, const LockPage())),
                       _Entry(Icons.build_outlined, '情侣工具', greenSoft, green,
                           () => push(context, const ToolsPage())),
                       _Entry(Icons.link, '双人绑定', yellowSoft, yellow,
                           () => push(context, const BindPage())),
+                      _Entry(Icons.photo_library_outlined, '情侣相册', pinkSoft, pink,
+                          () => push(context, const AlbumPage())),
+                      _Entry(Icons.checklist_outlined, '100件小事', greenSoft, green,
+                          () => push(context, const TodoPage())),
+                      _Entry(Icons.celebration_outlined, '365打卡', yellowSoft, yellow,
+                          () => push(context, const CheckinPage())),
+                      _Entry(Icons.star_outline, '会员中心', purpleSoft, purple,
+                          () => push(context, const MemberPage())),
                     ],
                   ),
                   const SizedBox(height: 14),
@@ -1715,6 +2314,24 @@ class DiscoverPage extends StatelessWidget {
               ),
               _bigEntry(
                 context,
+                Icons.photo_library_outlined,
+                '情侣相册',
+                '上传合照 · 双人可见',
+                pinkSoft,
+                pink,
+                () => push(context, const AlbumPage()),
+              ),
+              _bigEntry(
+                context,
+                Icons.checklist_outlined,
+                '一起做的事情',
+                '100件小事 · 打卡进度双人同步',
+                greenSoft,
+                green,
+                () => push(context, const TodoPage()),
+              ),
+              _bigEntry(
+                context,
                 Icons.celebration_outlined,
                 '情侣纪念日',
                 '在一起天数 · 重要日子倒数',
@@ -1726,7 +2343,7 @@ class DiscoverPage extends StatelessWidget {
                 context,
                 Icons.build_outlined,
                 '情侣工具',
-                '锁机 · 截屏 · 语音 · 一起看片',
+                '一起看片可用 · 锁机截屏语音即将上线',
                 greenSoft,
                 green,
                 () => push(context, const ToolsPage()),
@@ -1734,8 +2351,8 @@ class DiscoverPage extends StatelessWidget {
               _bigEntry(
                 context,
                 Icons.route_outlined,
-                '定位轨迹',
-                '停留地点 · 轨迹回放 · 到达提醒',
+                '定位轨迹 · 即将上线',
+                '停留地点 · 轨迹回放（后端接入后开放）',
                 blueSoft,
                 blue,
                 () => push(context, const TrackPage()),
@@ -1972,7 +2589,7 @@ class _DailyPageState extends State<DailyPage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            Store.I.hasStartDay
+                            Store.I.showDays
                                 ? '在一起 ${Store.I.days} 天'
                                 : '心动日常',
                             style: const TextStyle(
@@ -2106,7 +2723,7 @@ class AnniversaryPage extends StatelessWidget {
                           : '还没绑定另一半',
                       style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: ink),
                     ),
-                    if (s.hasStartDay) ...[
+                    if (s.showDays) ...[
                       CountUp(
                         s.days,
                         suffix: ' 天',
@@ -2144,7 +2761,7 @@ class AnniversaryPage extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 14),
-              if (s.hasStartDay)
+              if (s.showDays)
                 CuteGroup(
                   children: [
                     CuteListTile(
@@ -2351,7 +2968,7 @@ class LocationPage extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           const Text(
-            '说明：绑定后双方在授权中心开启定位，位置经情侣码频道实时同步；地图底图为示意。',
+            '说明：绑定后双方在授权中心开启定位，位置与距离经情侣码频道实时同步；地图底图为示意（真实地图与轨迹回放即将上线），点「去找 Ta」用系统地图导航。',
             style: TextStyle(color: subInk, fontSize: 12),
           ),
         ],
@@ -2380,8 +2997,10 @@ class TrackPage extends StatelessWidget {
                   children: [
                     const StickerIcon('route', size: 84),
                     const SizedBox(height: 12),
+                    const CuteTag(Text('即将上线')),
+                    const SizedBox(height: 10),
                     Text(
-                      s.bound ? '暂无轨迹记录' : '还没绑定另一半',
+                      s.bound ? '定位轨迹即将上线' : '还没绑定另一半',
                       style: const TextStyle(
                           fontSize: 19,
                           fontWeight: FontWeight.w900,
@@ -2389,7 +3008,7 @@ class TrackPage extends StatelessWidget {
                     ),
                     const SizedBox(height: 8),
                     const Text(
-                      '绑定并开启定位后，对方的停留地点和轨迹会同步到这里。\n现在没有任何记录，不会显示假轨迹。',
+                      '轨迹存储后端还没接入，接入后对方的停留地点和轨迹会同步到这里。\n现在没有任何记录，不会显示假轨迹。实时位置可在「实时定位」看。',
                       textAlign: TextAlign.center,
                       style: TextStyle(color: subInk, height: 1.6),
                     ),
@@ -2424,7 +3043,7 @@ class TrackPage extends StatelessWidget {
                         children: [
                           Text('今日运动', style: TextStyle(fontWeight: FontWeight.w800, color: ink, fontSize: 16)),
                           SizedBox(height: 4),
-                          Text('暂无运动数据', style: TextStyle(color: subInk)),
+                          Text('步数统计即将上线，暂无运动数据', style: TextStyle(color: subInk)),
                         ],
                       ),
                     ),
@@ -2471,8 +3090,10 @@ class StatsPage extends StatelessWidget {
                   children: [
                     const StickerIcon('phone', size: 84),
                     const SizedBox(height: 12),
+                    const CuteTag(Text('即将上线')),
+                    const SizedBox(height: 10),
                     Text(
-                      s.bound ? '暂无 App 使用数据' : '还没绑定另一半',
+                      s.bound ? 'App 使用统计即将上线' : '还没绑定另一半',
                       style: const TextStyle(
                           fontSize: 19,
                           fontWeight: FontWeight.w900,
@@ -2480,7 +3101,7 @@ class StatsPage extends StatelessWidget {
                     ),
                     const SizedBox(height: 8),
                     const Text(
-                      '对方在自己手机的授权中心开启「使用情况访问」并同步后，\n这里才会显示真实的 App 使用统计。现在不显示示例数据。',
+                      'App 使用统计的采集与同步后端还没接入，接入后对方开启「使用情况访问」这里才会显示真实数据。现在不显示示例数据；对方电量和 WiFi 已可同步，见下方。',
                       textAlign: TextAlign.center,
                       style: TextStyle(color: subInk, height: 1.6),
                     ),
@@ -2549,29 +3170,6 @@ class ToolsPage extends StatefulWidget {
 }
 
 class _ToolsPageState extends State<ToolsPage> {
-  bool sharing = false;
-  int shareSecs = 0;
-  Timer? _timer;
-
-  void _toggleShare() {
-    setState(() {
-      sharing = !sharing;
-      if (!sharing) shareSecs = 0;
-    });
-    _timer?.cancel();
-    if (sharing) {
-      _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-        if (mounted) setState(() => shareSecs++);
-      });
-    }
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
-
   Future<void> _confirm(
     String title,
     String body,
@@ -2608,20 +3206,8 @@ class _ToolsPageState extends State<ToolsPage> {
     if (r == true && mounted) done();
   }
 
-  void _sendTool(String tool, String label) {
-    if (!Store.I.bound) {
-      toast(context, '先绑定另一半，绑定后请求自动发到对方手机');
-      push(context, const BindPage());
-      return;
-    }
-    SyncService.I.publishToolRequest(tool);
-    toast(context, '$label 请求已发送，等对方同意');
-  }
-
   @override
   Widget build(BuildContext context) {
-    final mm = (shareSecs ~/ 60).toString().padLeft(2, '0');
-    final ss = (shareSecs % 60).toString().padLeft(2, '0');
     return SubPage(
       title: '情侣工具',
       child: ListView(
@@ -2629,45 +3215,27 @@ class _ToolsPageState extends State<ToolsPage> {
         children: [
           _tool(
             Icons.lock_outline,
-            '一键锁机',
-            '让 Ta 放下手机休息一会儿',
+            '一键锁机 · 即将上线',
+            '系统级锁机接入后开放，现在还不能用',
             yellowSoft,
             yellow,
-            () => _confirm(
-              '一键锁机',
-              '请求会实时发到对方手机，对方同意且已开启设备管理员授权后锁定。',
-              '发送请求',
-              () => _sendTool('lock', '锁机'),
-            ),
+            () => toast(context, '一键锁机即将上线，接入设备管理员授权后开放'),
           ),
           _tool(
             Icons.screenshot_monitor_outlined,
-            '实时截屏',
-            '看 Ta 现在的屏幕（需对方授权）',
+            '实时截屏 · 即将上线',
+            '截屏传图接入后开放，现在还不能用',
             purpleSoft,
             purple,
-            () => _confirm(
-              '实时截屏',
-              '请求会实时发到对方手机，对方同意后还需在系统录屏弹窗里确认。',
-              '发送请求',
-              () => _sendTool('screenshot', '截屏'),
-            ),
+            () => toast(context, '实时截屏即将上线，接入系统录屏授权后开放'),
           ),
           _tool(
             Icons.mic_none_outlined,
-            '实时语音',
-            '不用打字，按住就聊',
+            '实时语音 · 即将上线',
+            '实时通话接入后开放，现在还不能用',
             greenSoft,
             green,
-            () async {
-              final st = await Permission.microphone.request();
-              if (!context.mounted) return;
-              if (!st.isGranted) {
-                toast(context, '先允许麦克风权限才能语音');
-                return;
-              }
-              _sendTool('voice', '语音');
-            },
+            () => toast(context, '实时语音即将上线，接入通话通道后开放'),
           ),
           _tool(
             Icons.movie_outlined,
@@ -2695,17 +3263,17 @@ class _ToolsPageState extends State<ToolsPage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        '屏幕共享',
+                        '屏幕共享 · 即将上线',
                         style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: ink),
                       ),
                       Text(
-                        sharing ? '共享中 $mm:$ss' : '把你的屏幕分享给 Ta',
+                        '屏幕共享接入后开放，现在还不能用',
                         style: const TextStyle(color: subInk, fontSize: 12),
                       ),
                     ],
                   ),
                 ),
-                CuteSwitch(value: sharing, onChanged: (_) => _toggleShare()),
+                const CuteTag(Text('即将上线')),
               ],
             ),
           ),
@@ -2766,7 +3334,7 @@ class _ToolsPageState extends State<ToolsPage> {
       child: Row(
         children: [
           StickerIcon(
-              title == '一键锁机' ? 'lockYellow' : stickerKindFor(icon),
+              title.startsWith('一键锁机') ? 'lockYellow' : stickerKindFor(icon),
               size: 72),
           const SizedBox(width: 14),
           Expanded(
@@ -2824,7 +3392,7 @@ class LockPage extends StatelessWidget {
                 ),
               ),
               Text(
-                Store.I.hasStartDay
+                Store.I.showDays
                     ? '${now.month}月${now.day}日 · 在一起 ${Store.I.days} 天'
                     : '${now.month}月${now.day}日',
                 style: const TextStyle(color: Colors.white70),
@@ -2841,13 +3409,17 @@ class LockPage extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        CuteAvatar(name: Store.I.ta.isEmpty ? '?' : Store.I.ta),
+                        CuteAvatar(
+                            name: Store.I.bound && Store.I.ta.isNotEmpty
+                                ? Store.I.ta
+                                : '?',
+                            imageBytes: Store.I.partnerAvatarBytes),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Text(
                             Store.I.bound
                                 ? '${Store.I.displayTa}${Store.I.distanceKm != null ? ' · 相距 ${Store.I.distanceKm!.toStringAsFixed(0)} km' : ' · 等待定位同步'}'
-                                : '另一半 · 未绑定',
+                                : '对方未绑定',
                             style: const TextStyle(
                               color: Colors.white,
                               fontWeight: FontWeight.w700,
@@ -2870,8 +3442,10 @@ class LockPage extends StatelessWidget {
                 ),
               ),
               const Spacer(),
+              const CuteTag(Text('即将上线')),
+              const SizedBox(height: 10),
               const Text(
-                '锁屏小组件预览 · 真机需添加桌面/锁屏小组件',
+                '锁屏小组件即将上线 · 现在只是效果预览，还不能添加到锁屏',
                 style: TextStyle(color: Colors.white54, fontSize: 12),
               ),
               const SizedBox(height: 10),
@@ -2948,6 +3522,35 @@ class _BindPageState extends State<BindPage> {
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              if (s.pendingBind) ...[
+                clayCard(
+                  color: blueSoft,
+                  child: Column(
+                    children: [
+                      const StickerIcon('hearts', size: 64),
+                      const SizedBox(height: 8),
+                      const Text('等待对方确认绑定',
+                          style: TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.w900,
+                              color: ink)),
+                      const SizedBox(height: 6),
+                      Text(
+                          '配对码 ${s.coupleCode}。对方在自己的手机输入这个码并打开 Aimely 后，这里自动变成已绑定。在此之前不算绑定成功，也不会显示对方的名字和天数。',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                              color: subInk, height: 1.6)),
+                      const SizedBox(height: 14),
+                      CuteButton(
+                        secondary: true,
+                        onPressed: () => s.cancelPendingBind(),
+                        child: const Text('取消等待'),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+              ],
               if (!s.bound) ...[
                 clayCard(
                   color: yellowSoft,
@@ -2982,7 +3585,8 @@ class _BindPageState extends State<BindPage> {
                           CuteButton(
                             onPressed: () {
                               s.bindWithMyCode();
-                              toast(context, '已用你的配对码等待对方输入绑定');
+                              toast(context,
+                                  '把配对码发给 Ta，对方输入并打开 App 后才算绑定成功');
                             },
                             icon: 'hearts',
                             child: const Text('发给 Ta 并等待'),
@@ -3018,7 +3622,8 @@ class _BindPageState extends State<BindPage> {
                           CuteButton(
                             onPressed: () {
                               if (s.bindWithCode(_codeCtrl.text)) {
-                                toast(context, '绑定成功，一起看片会自动配对');
+                                toast(context,
+                                    '已提交配对码，等待对方打开 App 确认绑定');
                               } else {
                                 toast(context, '配对码是 6 位数字，检查一下');
                               }
@@ -3139,6 +3744,8 @@ class _BindPageState extends State<BindPage> {
                         });
                         if (s.bound) {
                           s.publishProfile();
+                          s.publishAvatar();
+                          s.publishTodoState();
                           SyncService.I.publishStatus();
                         }
                         toast(context, '已保存');
@@ -3157,7 +3764,7 @@ class _BindPageState extends State<BindPage> {
               const SizedBox(height: 10),
               CuteGroup(
                 children: [
-                  for (final k in ['定位共享', '自动报备', 'App 使用记录', '屏幕共享'])
+                  for (final k in ['定位共享', '自动报备'])
                     CuteListTile(
                       title: Text(k),
                       subtitle: Text(s.toggles[k]! ? '已开启' : '已关闭'),
@@ -3165,6 +3772,14 @@ class _BindPageState extends State<BindPage> {
                         value: s.toggles[k]!,
                         onChanged: (v) => s.update(() => s.toggles[k] = v),
                       ),
+                    ),
+                  for (final k in ['App 使用记录', '屏幕共享'])
+                    CuteListTile(
+                      title: Text(k),
+                      subtitle: const Text('即将上线，后端与系统授权接入后开放'),
+                      trailing: const CuteTag(Text('即将上线')),
+                      onTap: () =>
+                          toast(context, '$k 即将上线，现在还不能用'),
                     ),
                 ],
               ),
@@ -3289,17 +3904,17 @@ class _AuthPageState extends State<AuthPage> {
             await _check();
             if (mounted) setState(() {});
           }),
-          _row('App 使用记录', '在系统页给「Aimely」开「使用情况访问」，对方才能看到你的 App 统计。',
-              '去系统开启',
+          _row('App 使用记录（即将上线）', '采集与同步后端接入后开放，届时在系统页给「Aimely」开「使用情况访问」。现在开启也不会同步。',
+              '即将上线',
               () => _openSettings(
                   'android.settings.USAGE_ACCESS_SETTINGS', '请在系统设置里搜「使用情况访问」')),
-          _row('一键锁机', '锁机需设备管理员授权。在系统安全设置里开启后，对方请求经你同意即可锁定。',
-              '去系统开启',
+          _row('一键锁机（即将上线）', '系统级锁机接入后开放，届时需设备管理员授权。现在还不能锁机。',
+              '即将上线',
               () => _openSettings(
                   'android.settings.SECURITY_SETTINGS', '请在系统设置里搜「设备管理员」')),
-          _row('实时截屏', '每次截屏/录屏安卓都会弹系统确认框，无法绕过；对方请求会先发到你手机，你同意后再确认录屏。',
-              '请求制', () => toast(context, '在情侣工具里发送截屏请求，对方同意后确认')),
-          _row('实时语音', '开启麦克风后可在情侣工具里发起语音请求。', _mic, () async {
+          _row('实时截屏（即将上线）', '截屏传图接入后开放；安卓每次录屏都会弹系统确认框，无法绕过。现在还不能截屏。',
+              '即将上线', () => toast(context, '实时截屏即将上线，接入后开放')),
+          _row('实时语音（即将上线）', '实时通话通道接入后开放。现在开启麦克风也不会发起通话。', '即将上线', () async {
             await Permission.microphone.request();
             await _check();
           }),
@@ -3317,7 +3932,8 @@ class _AuthPageState extends State<AuthPage> {
 
 // ---------- 邮箱账号 (Supabase Auth, 验证码模式) ----------
 class AccountPage extends StatefulWidget {
-  const AccountPage({super.key});
+  const AccountPage({super.key, this.firstFlow = false});
+  final bool firstFlow; // 首次流程: 登录成功直接进首页
   @override
   State<AccountPage> createState() => _AccountPageState();
 }
@@ -3399,6 +4015,7 @@ class _AccountPageState extends State<AccountPage> {
           email: email, token: code, type: OtpType.email);
       if (!mounted) return;
       toast(context, '登录成功，情侣码与称呼已跟账号绑定');
+      if (widget.firstFlow) Navigator.of(context).pop();
     } catch (e) {
       if (mounted) toast(context, _err(e));
     } finally {
@@ -3438,6 +4055,17 @@ class _AccountPageState extends State<AccountPage> {
                       const Text('这些资料已跟账号绑定，换手机登录自动恢复',
                           style: TextStyle(color: subInk, fontSize: 12)),
                       const SizedBox(height: 14),
+                      if (widget.firstFlow) ...[
+                        SizedBox(
+                          width: double.infinity,
+                          child: CuteButton(
+                            onPressed: () => Navigator.of(context).pop(),
+                            icon: 'heart',
+                            child: const Text('进入我们的空间'),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                      ],
                       CuteButton(
                         secondary: true,
                         onPressed: () async {
@@ -3500,6 +4128,16 @@ class _AccountPageState extends State<AccountPage> {
                           child: Text(_busy ? '处理中…' : '输码登录 / 注册'),
                         ),
                       ),
+                      if (widget.firstFlow) ...[
+                        const SizedBox(height: 10),
+                        Center(
+                          child: TextButton(
+                            onPressed: () => Navigator.of(context).pop(),
+                            child: const Text('暂不登录，先逛逛',
+                                style: TextStyle(color: subInk)),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -3532,11 +4170,19 @@ class MinePage extends StatelessWidget {
                   clayCard(
                     child: Row(
                       children: [
-                        CuteAvatar(name: s.me.isEmpty ? '我' : s.me, blue: true),
+                        GestureDetector(
+                          onTap: () => pickAndSetAvatar(context),
+                          child: CuteAvatar(
+                              name: s.me.isEmpty ? '我' : s.me,
+                              blue: true,
+                              imageBytes: s.myAvatarBytes),
+                        ),
                         const SizedBox(width: 6),
                         const StickerIcon('heart', size: 26, bare: true),
                         const SizedBox(width: 6),
-                        CuteAvatar(name: s.ta.isEmpty ? '?' : s.ta),
+                        CuteAvatar(
+                            name: s.bound && s.ta.isNotEmpty ? s.ta : '?',
+                            imageBytes: s.partnerAvatarBytes),
                         const SizedBox(width: 14),
                         Expanded(
                           child: Column(
@@ -3554,7 +4200,7 @@ class MinePage extends StatelessWidget {
                               ),
                               Text(
                                 s.bound
-                                    ? '${s.hasStartDay ? '在一起 ${s.days} 天 · ' : ''}情侣码 ${s.coupleCode}'
+                                    ? '${s.showDays ? '在一起 ${s.days} 天 · ' : ''}情侣码 ${s.coupleCode}'
                                     : '未绑定 · 去双人绑定另一半',
                                 style: const TextStyle(color: subInk, fontSize: 12),
                               ),
@@ -3579,6 +4225,28 @@ class MinePage extends StatelessWidget {
                         onTap: () => push(context, const AccountPage()),
                       ),
                       CuteListTile(
+                        leading: const StickerIcon('camera', size: 52),
+                        title: const Text('更换头像'),
+                        subtitle: const Text('选图裁剪，同步给对方'),
+                        trailing: const StickerIcon('chevron', size: 26, bare: true),
+                        onTap: () => pickAndSetAvatar(context),
+                      ),
+                      CuteListTile(
+                        leading: const StickerIcon('camera', size: 52),
+                        title: const Text('情侣相册'),
+                        subtitle: Text('${s.album.length} 张照片 · 双人可见'),
+                        trailing: const StickerIcon('chevron', size: 26, bare: true),
+                        onTap: () => push(context, const AlbumPage()),
+                      ),
+                      CuteListTile(
+                        leading: const StickerIcon('check', size: 52),
+                        title: const Text('一起做的事情'),
+                        subtitle: Text(
+                            '100件小事 · 已完成 ${s.todoDoneCount}/${s.todoTotal}'),
+                        trailing: const StickerIcon('chevron', size: 26, bare: true),
+                        onTap: () => push(context, const TodoPage()),
+                      ),
+                      CuteListTile(
                         leading: const StickerIcon('hearts', size: 52),
                         title: const Text('双人绑定'),
                         subtitle: const Text('随机配对码、绑定状态'),
@@ -3601,15 +4269,15 @@ class MinePage extends StatelessWidget {
                       ),
                       CuteListTile(
                         leading: const StickerIcon('lock', size: 52),
-                        title: const Text('锁屏状态'),
-                        subtitle: const Text('锁屏也能看 Ta'),
+                        title: const Text('锁屏状态 · 即将上线'),
+                        subtitle: const Text('锁屏小组件接入后开放，现在是预览'),
                         trailing: const StickerIcon('chevron', size: 26, bare: true),
                         onTap: () => push(context, const LockPage()),
                       ),
                       CuteListTile(
                         leading: const StickerIcon('phone', size: 52),
-                        title: const Text('Ta 的手机'),
-                        subtitle: const Text('屏幕时间、App 统计'),
+                        title: const Text('Ta 的手机 · 即将上线'),
+                        subtitle: const Text('App 使用统计后端接入后开放'),
                         trailing: const StickerIcon('chevron', size: 26, bare: true),
                         onTap: () => push(context, const StatsPage()),
                       ),
@@ -3637,21 +4305,15 @@ class MinePage extends StatelessWidget {
                       CuteListTile(
                         leading: const StickerIcon('star', size: 52),
                         title: const Text('关于与开源许可'),
-                        subtitle: const Text('手绘贴纸风 · 站酷快乐体 (OFL)'),
+                        subtitle: const Text('Aimely v$appVersion · 主要开源组件'),
                         trailing: const StickerIcon('chevron', size: 26, bare: true),
-                        onTap: () => showLicensePage(
-                          context: context,
-                          applicationName: 'Aimely',
-                          applicationVersion: appVersion,
-                          applicationLegalese:
-                              '全局手绘贴纸风 UI；字体 站酷快乐体 ZCOOL KuaiLe（SIL OFL 1.1）。',
-                        ),
+                        onTap: () => push(context, const AboutPage()),
                       ),
                     ],
                   ),
                   const SizedBox(height: 14),
                   const Text(
-                    '绑定后经情侣码频道同步：一起看片自动配对、对方 WiFi/电量/位置、自动报备、锁机截屏语音请求。App 使用统计与锁机截屏的系统级执行需对方在授权中心开启对应授权。',
+                    '已接入：邮箱验证码登录、会员兑换码、自动检查更新、一起看片同步、聊天与报备、WiFi/电量/位置同步。即将上线：定位轨迹、App 使用统计、锁屏小组件、锁机/截屏/实时语音（需后端与系统级授权，接入后开放，不会假装可用）。',
                     style: TextStyle(color: subInk, fontSize: 12, height: 1.5),
                   ),
                 ],
@@ -3660,6 +4322,639 @@ class MinePage extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+
+// ---------- 头像选择与裁剪 ----------
+
+/// 选图 -> 裁剪 -> 保存为我的头像并同步给对方
+Future<void> pickAndSetAvatar(BuildContext context) async {
+  try {
+    final picked = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 1024,
+      maxHeight: 1024,
+      imageQuality: 88,
+    );
+    if (picked == null || !context.mounted) return;
+    final bytes = await picked.readAsBytes();
+    if (!context.mounted) return;
+    final cropped = await Navigator.of(context).push<Uint8List>(
+      MaterialPageRoute(builder: (_) => AvatarCropPage(bytes: bytes)),
+    );
+    if (cropped == null || !context.mounted) return;
+    Store.I.setMyAvatar(cropped);
+    toast(context,
+        Store.I.bound ? '头像已更换，对方那边也会同步' : '头像已更换，绑定后同步给对方');
+  } catch (_) {
+    if (context.mounted) toast(context, '选图失败，检查相册权限再试');
+  }
+}
+
+class AvatarCropPage extends StatefulWidget {
+  const AvatarCropPage({super.key, required this.bytes});
+  final Uint8List bytes;
+  @override
+  State<AvatarCropPage> createState() => _AvatarCropPageState();
+}
+
+class _AvatarCropPageState extends State<AvatarCropPage> {
+  final _boundaryKey = GlobalKey();
+  bool _busy = false;
+
+  Future<void> _confirm() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final boundary = _boundaryKey.currentContext?.findRenderObject()
+          as RenderRepaintBoundary?;
+      if (boundary == null) throw Exception('no boundary');
+      // 300 逻辑像素的裁剪框按 256/300 比例截取, 得到 256x256 头像
+      final image = await boundary.toImage(pixelRatio: 256 / 300);
+      final byteData =
+          await image.toByteData(format: ui.ImageByteFormat.png);
+      if (byteData == null) throw Exception('encode failed');
+      final png = byteData.buffer.asUint8List();
+      final decoded = img.decodeImage(png);
+      final jpeg = decoded == null
+          ? png
+          : Uint8List.fromList(img.encodeJpg(decoded, quality: 82));
+      if (mounted) Navigator.of(context).pop(jpeg);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _busy = false);
+        toast(context, '裁剪失败，换一张图试试');
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SubPage(
+      title: '裁剪头像',
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const Text('拖动和双指缩放，把脸放到圆圈里',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: subInk)),
+          const SizedBox(height: 16),
+          Center(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(32),
+              child: SizedBox(
+                width: 300,
+                height: 300,
+                child: Stack(
+                  children: [
+                    RepaintBoundary(
+                      key: _boundaryKey,
+                      child: SizedBox(
+                        width: 300,
+                        height: 300,
+                        child: InteractiveViewer(
+                          minScale: 0.5,
+                          maxScale: 4,
+                          child: Image.memory(widget.bytes,
+                              width: 300, height: 300, fit: BoxFit.cover),
+                        ),
+                      ),
+                    ),
+                    IgnorePointer(
+                      child: Center(
+                        child: Container(
+                          width: 260,
+                          height: 260,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                                color: Colors.white, width: 3),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 20),
+          SizedBox(
+            width: double.infinity,
+            child: CuteButton(
+              onPressed: _busy ? null : _confirm,
+              icon: 'check',
+              child: Text(_busy ? '处理中…' : '用这张头像'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ---------- 情侣相册 ----------
+
+class AlbumPage extends StatefulWidget {
+  const AlbumPage({super.key});
+  @override
+  State<AlbumPage> createState() => _AlbumPageState();
+}
+
+class _AlbumPageState extends State<AlbumPage> {
+  bool _busy = false;
+
+  Future<void> _addPhoto() async {
+    if (!Store.I.bound) {
+      toast(context, '先绑定另一半，照片才能双人可见');
+      push(context, const BindPage());
+      return;
+    }
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1920,
+        maxHeight: 1920,
+        imageQuality: 88,
+      );
+      if (picked == null || !mounted) return;
+      final bytes = await picked.readAsBytes();
+      if (!mounted) return;
+      final caption = await showDialog<String>(
+        context: context,
+        builder: (dctx) {
+          final ctrl = TextEditingController();
+          return AlertDialog(
+            backgroundColor: const Color(0xFFFFF9FB),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(32)),
+            title: const Text('给照片写句话',
+                style: TextStyle(fontWeight: FontWeight.w900, color: ink)),
+            content: TextField(
+              controller: ctrl,
+              maxLength: 40,
+              decoration: cuteInput('比如：第一次一起看海（可不填）'),
+            ),
+            actions: [
+              CuteButton(
+                secondary: true,
+                onPressed: () => Navigator.of(dctx).pop(null),
+                child: const Text('取消'),
+              ),
+              CuteButton(
+                onPressed: () => Navigator.of(dctx).pop(ctrl.text),
+                child: const Text('上传'),
+              ),
+            ],
+          );
+        },
+      );
+      if (caption == null || !mounted) return;
+      setState(() => _busy = true);
+      final msg = await Store.I.addAlbumPhoto(bytes, caption);
+      if (mounted) toast(context, msg);
+    } catch (_) {
+      if (mounted) toast(context, '上传失败，检查相册权限再试');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SubPage(
+      title: '情侣相册',
+      child: ListenableBuilder(
+        listenable: Store.I,
+        builder: (context, _) {
+          final s = Store.I;
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              clayCard(
+                color: pinkSoft,
+                child: Row(
+                  children: [
+                    const StickerIcon('camera', size: 58),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                              s.bound
+                                  ? '我们的相册 · ${s.album.length} 张'
+                                  : '绑定后双人可见',
+                              style: const TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w900,
+                                  color: ink)),
+                          const Text(
+                              '原图存自己手机，缩略图同步给对方；对方点开看的是缩略图。',
+                              style:
+                                  TextStyle(color: subInk, fontSize: 12)),
+                        ],
+                      ),
+                    ),
+                    CuteButton(
+                      onPressed: _busy ? null : _addPhoto,
+                      icon: 'add',
+                      child: Text(_busy ? '上传中…' : '上传照片'),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              if (s.album.isEmpty)
+                clayCard(
+                  child: const Column(
+                    children: [
+                      StickerIcon('hearts', size: 84),
+                      SizedBox(height: 12),
+                      Text('相册还是空的',
+                          style: TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.w900,
+                              color: ink)),
+                      SizedBox(height: 8),
+                      Text('绑定另一半后上传第一张合照，\n两个人都能在这里看到。',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: subInk, height: 1.6)),
+                    ],
+                  ),
+                )
+              else
+                GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  gridDelegate:
+                      const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 3,
+                    mainAxisSpacing: 8,
+                    crossAxisSpacing: 8,
+                  ),
+                  itemCount: s.album.length,
+                  itemBuilder: (context, i) {
+                    final photo = s.album[i];
+                    final thumb = photo.thumbBytes;
+                    return GestureDetector(
+                      onTap: () =>
+                          push(context, AlbumViewerPage(photo: photo)),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(20),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            if (thumb != null)
+                              Image.memory(thumb, fit: BoxFit.cover)
+                            else
+                              Container(color: pinkSoft),
+                            if (photo.caption.isNotEmpty)
+                              Positioned(
+                                left: 0,
+                                right: 0,
+                                bottom: 0,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 4),
+                                  color: Colors.black.withValues(alpha: 0.35),
+                                  child: Text(photo.caption,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 11)),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class AlbumViewerPage extends StatefulWidget {
+  const AlbumViewerPage({super.key, required this.photo});
+  final AlbumPhoto photo;
+  @override
+  State<AlbumViewerPage> createState() => _AlbumViewerPageState();
+}
+
+class _AlbumViewerPageState extends State<AlbumViewerPage> {
+  Uint8List? _full;
+
+  @override
+  void initState() {
+    super.initState();
+    readPhotoBytes(widget.photo.id).then((b) {
+      if (mounted && b != null) setState(() => _full = b);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final photo = widget.photo;
+    final date = DateTime.fromMillisecondsSinceEpoch(photo.ts);
+    final bytes = _full ?? photo.thumbBytes;
+    return SubPage(
+      title: '照片',
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(28),
+            child: bytes != null
+                ? Image.memory(bytes, fit: BoxFit.contain)
+                : Container(height: 300, color: pinkSoft),
+          ),
+          const SizedBox(height: 14),
+          if (photo.caption.isNotEmpty)
+            Text(photo.caption,
+                style: const TextStyle(
+                    fontSize: 17, fontWeight: FontWeight.w800, color: ink)),
+          const SizedBox(height: 6),
+          Text(
+              '${photo.mine ? '我' : photo.owner} 上传 · ${date.year}-${date.month}-${date.day}'
+              '${_full == null ? ' · 缩略图（原图在对方手机）' : ''}',
+              style: const TextStyle(color: subInk, fontSize: 12)),
+          const SizedBox(height: 18),
+          CuteButton(
+            secondary: true,
+            onPressed: () async {
+              await Store.I.deleteAlbumPhoto(photo);
+              if (context.mounted) {
+                toast(context, '照片已删除，对方那边也会同步删除');
+                Navigator.of(context).pop();
+              }
+            },
+            child: const Text('删除这张照片'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ---------- 一起做的事情(100件小事) ----------
+
+class TodoPage extends StatefulWidget {
+  const TodoPage({super.key});
+  @override
+  State<TodoPage> createState() => _TodoPageState();
+}
+
+class _TodoPageState extends State<TodoPage> {
+  int _filter = 0; // 0全部 1未完成 2已完成
+  final _addCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _addCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SubPage(
+      title: '一起做的事情',
+      child: ListenableBuilder(
+        listenable: Store.I,
+        builder: (context, _) {
+          final s = Store.I;
+          final items = <(String, String)>[
+            for (var i = 0; i < presetTodos.length; i++)
+              if (!s.todoDeleted.contains('p$i'))
+                ('p$i', presetTodos[i]),
+            for (final c in s.todoCustom)
+              if (!s.todoDeleted.contains(c.id)) (c.id, c.text),
+          ].where((e) {
+            final done = s.todoDone.contains(e.$1);
+            return _filter == 0 || (_filter == 1 && !done) ||
+                (_filter == 2 && done);
+          }).toList();
+          final total = s.todoTotal;
+          final doneCount = s.todoDoneCount;
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              clayCard(
+                color: yellowSoft,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text('100件小事 · 已完成 $doneCount/$total',
+                              style: const TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w900,
+                                  color: ink)),
+                        ),
+                        CuteTag(Text(total == 0
+                            ? '0%'
+                            : '${(doneCount * 100 / total).round()}%')),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    CuteProgressBar(
+                        value: total == 0 ? 0 : doneCount / total,
+                        color: yellow),
+                    const SizedBox(height: 8),
+                    Text(
+                        s.bound
+                            ? '打卡和增删都会同步给对方，两个人一起完成。'
+                            : '未绑定时先自己记，绑定后同步给对方。',
+                        style:
+                            const TextStyle(color: subInk, fontSize: 12)),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _addCtrl,
+                      maxLength: 30,
+                      decoration: cuteInput('自己加一件想一起做的事'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  CuteButton(
+                    onPressed: () {
+                      if (_addCtrl.text.trim().isEmpty) {
+                        toast(context, '先写一件想做的事');
+                        return;
+                      }
+                      s.addTodoCustom(_addCtrl.text);
+                      _addCtrl.clear();
+                      toast(context, '已添加');
+                    },
+                    icon: 'add',
+                    child: const Text('添加'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 10,
+                children: [
+                  for (final (i, label) in [(0, '全部'), (1, '未完成'), (2, '已完成')])
+                    GestureDetector(
+                      onTap: () => setState(() => _filter = i),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 18, vertical: 9),
+                        decoration: BoxDecoration(
+                          color: _filter == i ? pink : Colors.white,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                              color: _filter == i ? pink : pinkSoft,
+                              width: 2),
+                        ),
+                        child: Text(label,
+                            style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                color: _filter == i ? Colors.white : ink)),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              if (items.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.only(top: 24),
+                  child: Text('这里空空的，换个筛选看看',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: subInk)),
+                )
+              else
+                CuteGroup(
+                  children: [
+                    for (final e in items)
+                      CuteListTile(
+                        leading: StickerIcon(
+                            s.todoDone.contains(e.$1) ? 'check' : 'heart',
+                            size: 44),
+                        title: Text(
+                          e.$2,
+                          style: TextStyle(
+                            color: s.todoDone.contains(e.$1)
+                                ? subInk
+                                : ink,
+                            decoration: s.todoDone.contains(e.$1)
+                                ? TextDecoration.lineThrough
+                                : null,
+                          ),
+                        ),
+                        subtitle: Text(
+                            s.todoDone.contains(e.$1) ? '已完成' : '待完成'),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            CuteSwitch(
+                              value: s.todoDone.contains(e.$1),
+                              onChanged: (v) => s.toggleTodo(e.$1, v),
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.delete_outline,
+                                  color: subInk, size: 20),
+                              onPressed: () {
+                                s.deleteTodo(e.$1);
+                                toast(context, '已删除这一件');
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+// ---------- 关于与开源许可(简洁版) ----------
+
+class AboutPage extends StatelessWidget {
+  const AboutPage({super.key});
+
+  static const _components = <(String, String, String)>[
+    ('Flutter / Dart', 'BSD 3-Clause', 'App 框架'),
+    ('Supabase Flutter', 'MIT', '邮箱登录 · 会员兑换 · 欢迎邮件'),
+    ('video_player', 'BSD 3-Clause', '一起看片播放'),
+    ('web_socket_channel', 'BSD 3-Clause', '双人同步通道'),
+    ('http', 'BSD 3-Clause', '检查更新'),
+    ('shared_preferences', 'BSD 3-Clause', '本地保存'),
+    ('geolocator', 'MIT', '定位'),
+    ('battery_plus / network_info_plus', 'BSD 3-Clause', '电量 · WiFi 名称'),
+    ('permission_handler', 'MIT', '系统权限'),
+    ('url_launcher / android_intent_plus', 'BSD 3-Clause / MIT', '打开链接 · 系统设置'),
+    ('image_picker / path_provider', 'Apache 2.0 / BSD 3-Clause', '选图 · 本地存图'),
+    ('image', 'MIT', '照片压缩与缩略图'),
+    ('站酷快乐体 ZCOOL KuaiLe', 'SIL OFL 1.1', '字体'),
+    ('Noto Sans SC', 'SIL OFL 1.1', '字体'),
+    ('Blender Foundation 开源电影', 'CC-BY', '一起看片预置片源'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return SubPage(
+      title: '关于与开源许可',
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          clayCard(
+            color: pinkSoft,
+            child: const Column(
+              children: [
+                StickerIcon('hearts', size: 72),
+                SizedBox(height: 8),
+                Text('Aimely',
+                    style: TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.w900,
+                        color: ink)),
+                SizedBox(height: 4),
+                Text('版本 v$appVersion · 小方块工作室',
+                    style: TextStyle(color: subInk)),
+                SizedBox(height: 6),
+                Text('手绘贴纸风 UI 为自绘实现。以下为主要开源组件与字体，感谢开源社区。',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: subInk, fontSize: 12, height: 1.6)),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          CuteGroup(
+            children: [
+              for (final c in _components)
+                CuteListTile(
+                  title: Text(c.$1),
+                  subtitle: Text('${c.$3} · ${c.$2}'),
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          const Text(
+            '各组件完整许可文本随其官方仓库与 pub.dev 页面分发；字体许可为 SIL Open Font License 1.1，可免费商用与再分发（不可单独出售字体本身）。',
+            style: TextStyle(color: subInk, fontSize: 12, height: 1.6),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -3792,14 +5087,19 @@ class CheckinPage extends StatelessWidget {
                 const SizedBox(height: 14),
                 Row(children: [
                   Expanded(child: Column(children: [
-                    CuteAvatar(name: s.me.isEmpty ? '我' : s.me, blue: true),
+                    CuteAvatar(
+                        name: s.me.isEmpty ? '我' : s.me,
+                        blue: true,
+                        imageBytes: s.myAvatarBytes),
                     const SizedBox(height: 6),
                     Text(s.checkedToday ? '我已签到' : '我未签到',
                         style: const TextStyle(fontWeight: FontWeight.w800, color: ink)),
                   ])),
                   const StickerIcon('heart', size: 40, bare: true),
                   Expanded(child: Column(children: [
-                    CuteAvatar(name: s.ta.isEmpty ? '?' : s.ta),
+                    CuteAvatar(
+                        name: s.bound && s.ta.isNotEmpty ? s.ta : '?',
+                        imageBytes: s.partnerAvatarBytes),
                     const SizedBox(height: 6),
                     Text(!s.bound ? '未绑定' : (s.partnerCheckedToday ? 'Ta已签到' : 'Ta未签到'),
                         style: const TextStyle(fontWeight: FontWeight.w800, color: ink)),
@@ -3887,17 +5187,34 @@ class CheckinPage extends StatelessWidget {
                   ]),
                 ),
               const SizedBox(height: 8),
-              SizedBox(width: double.infinity, child: CuteButton(
-                onPressed: () => toast(context, s.redeem520()),
-                child: const Text('满365天兑换520积分'),
-              )),
+              const Text('满365天里程碑自动发放 +520 积分，在下面兑换。',
+                  style: TextStyle(color: subInk, fontSize: 12)),
+            ])),
+            const SizedBox(height: 14),
+            clayCard(color: purpleSoft, child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('积分能换什么',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
+              const SizedBox(height: 4),
+              Text('当前 ${s.points} 积分 · 补签卡 ${s.makeupCards} 张 · 抽奖资格 ${s.lotteryTickets} 次 · 月卡资格 ${s.monthCardQuals} 个',
+                  style: const TextStyle(color: subInk, fontSize: 12)),
+              const SizedBox(height: 12),
+              _exchangeRow(context, '补签卡 ×1', '50 积分 · 立即到账，断签时补昨天',
+                  () => toast(context, s.exchangePoints('makeup'))),
+              _exchangeRow(context, '抽奖资格 ×1', '200 积分 · 活动开启后参与抽奖',
+                  () => toast(context, s.exchangePoints('lottery'))),
+              _exchangeRow(context, '会员月卡资格', '520 积分 · 运营核对后发会员兑换码',
+                  () => toast(context, s.exchangePoints('month'))),
+              const SizedBox(height: 4),
+              const Text('积分来源：每日签到 +5（会员 +10），双方齐签 +10（会员 +20），里程碑 7/30/100/365 天分别 +70/+150/+300/+520。积分不是现金，不能提现。',
+                  style: TextStyle(color: subInk, fontSize: 12, height: 1.6)),
             ])),
             const SizedBox(height: 14),
             const AdSlot(placement: '打卡页信息流'),
             const SizedBox(height: 14),
             const Text(
-              '活动规则：双方每天都签到才计连续天数；断签可用补签卡/积分/会员免费补昨天。'
-              '满365天可兑换520积分，用于兑换会员时长或抽奖资格；积分不是现金，不承诺必得现金奖励。'
+              '活动规则：双方每天都签到才计连续天数；断签可用补签卡/50积分/会员免费补昨天。'
+              '积分兑换：50分=补签卡1张，200分=抽奖资格1次，520分=会员月卡资格1个；积分不是现金，不承诺必得现金奖励。'
               '奖池与兑换由广告、会员等运营收入覆盖，具体兑换以运营核对与当期规则为准。'
               '刷签、改系统时间等作弊行为取消资格。',
               style: TextStyle(color: subInk, fontSize: 12, height: 1.6),
@@ -3907,6 +5224,24 @@ class CheckinPage extends StatelessWidget {
       ),
     );
   }
+  Widget _exchangeRow(
+          BuildContext context, String title, String sub, VoidCallback onTap) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Row(children: [
+          Expanded(child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title,
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w900, color: ink)),
+              Text(sub,
+                  style: const TextStyle(color: subInk, fontSize: 12)),
+            ],
+          )),
+          CuteButton(onPressed: onTap, child: const Text('兑换')),
+        ]),
+      );
   Widget _bigNum(String v, String label) => Column(children: [
         Text(v, style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: ink)),
         Text(label, style: const TextStyle(color: subInk, fontSize: 12)),
@@ -4162,6 +5497,22 @@ class _MemberPageState extends State<MemberPage> {
                 ),
               ]),
             ])),
+            const SizedBox(height: 14),
+            clayCard(color: yellowSoft, onTap: () => push(context, const CheckinPage()),
+              child: Row(children: [
+                const StickerIcon('cake', size: 54),
+                const SizedBox(width: 12),
+                Expanded(child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('积分兑换 · 当前 ${s.points} 积分',
+                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
+                    const Text('50分换补签卡 · 200分换抽奖资格 · 520分换会员月卡资格',
+                        style: TextStyle(color: subInk, fontSize: 12)),
+                  ],
+                )),
+                const StickerIcon('chevron', size: 26, bare: true),
+              ])),
             const SizedBox(height: 14),
             const Text(
               '收款说明：点「微信支付开通」会拉起微信收款小程序，在小程序里完成微信支付，'

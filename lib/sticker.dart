@@ -1,6 +1,7 @@
 // 手绘贴纸风全局 UI: 粗描边+实心填色+小脸腮红的贴纸图标,
 // 奶油粉渐变底+云朵色块, 大圆角白描边卡片, 粉色药丸标签, 胶囊导航。
 import 'dart:math';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 const cuteInk = Color(0xFF5B4350);
@@ -333,10 +334,11 @@ class _RingPainter extends CustomPainter {
 
 /// 粉色渐变头像 + 在线绿点
 class CuteAvatar extends StatelessWidget {
-  const CuteAvatar({super.key, required this.name, this.size = 50, this.blue = false});
+  const CuteAvatar({super.key, required this.name, this.size = 50, this.blue = false, this.imageBytes});
   final String name;
   final double size;
   final bool blue;
+  final Uint8List? imageBytes; // 自定义头像(缩略图字节), 有则优先显示
   @override
   Widget build(BuildContext context) => Stack(
         clipBehavior: Clip.none,
@@ -362,11 +364,15 @@ class CuteAvatar extends StatelessWidget {
               ],
             ),
             alignment: Alignment.center,
-            child: Text(name.isEmpty ? '?' : name.characters.first,
-                style: TextStyle(
-                    color: Colors.white,
-                    fontSize: size * 0.42,
-                    fontWeight: FontWeight.w900)),
+            child: imageBytes != null && imageBytes!.isNotEmpty
+                ? ClipOval(
+                    child: Image.memory(imageBytes!,
+                        width: size, height: size, fit: BoxFit.cover))
+                : Text(name.isEmpty ? '?' : name.characters.first,
+                    style: TextStyle(
+                        color: Colors.white,
+                        fontSize: size * 0.42,
+                        fontWeight: FontWeight.w900)),
           ),
           Positioned(
             right: 1,

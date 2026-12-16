@@ -5,8 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 
-const appVersion = '1.5.3';
-const appBuild = 13;
+const appVersion = '1.5.4';
+const appBuild = 14;
 const _versionUrl =
     'https://raw.githubusercontent.com/sunweidong772-blip/couple-space-clay/main/version.json';
 

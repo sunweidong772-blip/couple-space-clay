@@ -1,9 +1,15 @@
 // Aimely 注册成功欢迎邮件
-// App 首次登录成功后调用（带用户 JWT）。只发一次：
-// 1) 先查 user_metadata.welcomeEmailSent，已发直接返回；
-// 2) 用 QQ SMTP 发欢迎邮件；
-// 3) 用 service role 把 welcomeEmailSent 写回 metadata。
+// App 首次登录成功后调用（带用户 JWT）。只发一次，三重防重：
+// 1) App 本地按邮箱标记 + 只在 signedIn 事件触发（会话恢复不触发）；
+// 2) 本函数先查 user_metadata.welcomeEmailSent，已发直接返回；
+// 3) 发送前先写占位标记（带随机 claim token），等一小会儿再回读确认
+// 占位还是自己的才发送——并发调用只有一个能拿到占位。
 // 收件邮箱只取 JWT 对应账号的邮箱，不信任请求体，避免被当群发中继滥用。
+//
+// 主题乱码修复：不再用 denomailer（它把含空格的中文主题编成非法
+// encoded-word，QQ 邮箱显示 =?utf-8?Q?... 原始串）。这里自写最小
+// SMTP 客户端，主题按 RFC 2047 用 UTF-8 Base64 encoded-word 分段编码，
+// 正文 text/html 均 base64，QQ 邮箱可正确显示中文主题。
 //
 // 需要的环境变量（Supabase secrets，不要写进代码）：
 // SMTP_USER 发件 QQ 邮箱
@@ -13,7 +19,6 @@
 // SUPABASE_URL / SUPABASE_ANON_KEY / SUPABASE_SERVICE_ROLE_KEY 由平台自动注入。
 
 import { createClient} from "jsr:@supabase/supabase-js@2";
-import { SMTPClient} from "https://deno.land/x/denomailer@1.6.0/mod.ts";
 
 const corsHeaders = {
 "Access-Control-Allow-Origin": "*",
@@ -54,7 +59,6 @@ const htmlBody = `<!doctype html>
 <div style="font-size:30px;font-weight:900;letter-spacing:1px;">Aimely <span style="color:#FF6B9D;">💌</span></div>
 <h1 style="font-size:22px;margin:18px 0 10px;">欢迎注册 Aimely～</h1>
 <p style="line-height:1.8;margin:0 0 14px;">你和 Ta 的小空间已经准备好了：绑定情侣码，就能一起报备日常、点菜、记纪念日、打卡攒积分啦。</p>
-
 <div style="background:#FFE3EC;border-radius:20px;padding:18px 20px;margin:18px 0;">
 <div style="font-weight:900;font-size:17px;margin-bottom:8px;">✨ Aimely 会员</div>
 <div style="line-height:1.9;">
@@ -63,7 +67,6 @@ const htmlBody = `<!doctype html>
 在 App「我的 → 会员中心」就能开通。
 </div>
 </div>
-
 <div style="background:#FFF0C9;border-radius:20px;padding:18px 20px;margin:18px 0;">
 <div style="font-weight:900;font-size:17px;margin-bottom:8px;">🐧 官方 QQ 群</div>
 <div style="line-height:1.9;">
@@ -71,11 +74,138 @@ const htmlBody = `<!doctype html>
 来群里反馈问题、提想法，还有新版本抢先体验。
 </div>
 </div>
-
 <p style="line-height:1.8;margin:18px 0 0;">愿你们的每一天，都有人惦记。<br>—— Aimely 小方块团队</p>
 </div>
 </body>
 </html>`;
+
+// ---------- RFC 2047 encoded-word（UTF-8 Base64，分段不切断多字节字） ----------
+function encodeHeaderText(text: string): string {
+if (/^[\x20-\x7E]*$/.test(text)) return text;
+const enc = new TextEncoder();
+const words: string[] = [];
+let chunk = "";
+let chunkBytes = 0;
+for (const ch of text) {
+const n = enc.encode(ch).length;
+if (chunkBytes + n > 45 && chunk) {
+words.push(chunk);
+chunk = "";
+chunkBytes = 0;
+}
+chunk += ch;
+chunkBytes += n;
+}
+if (chunk) words.push(chunk);
+return words
+.map((w) => {
+const bytes = enc.encode(w);
+let bin = "";
+for (const b of bytes) bin += String.fromCharCode(b);
+return `=?UTF-8?B?${btoa(bin)}?=`;
+})
+.join("\r\n ");
+}
+
+function base64Wrap(text: string): string {
+const bytes = new TextEncoder().encode(text);
+let bin = "";
+for (const b of bytes) bin += String.fromCharCode(b);
+return btoa(bin).replace(/(.{76})/g, "$1\r\n");
+}
+
+// ---------- 最小 SMTP 客户端（465 TLS / AUTH LOGIN） ----------
+async function sendMail(opts: {
+host: string;
+port: number;
+user: string;
+pass: string;
+from: string;
+fromName: string;
+to: string;
+}): Promise<void> {
+const boundary = `aimely-${crypto.randomUUID()}`;
+const message = [
+`From: ${encodeHeaderText(opts.fromName)} <${opts.from}>`,
+`To: <${opts.to}>`,
+`Subject: ${encodeHeaderText(subject)}`,
+`Date: ${new Date().toUTCString()}`,
+`Message-ID: <${crypto.randomUUID()}@aimely>`,
+"MIME-Version: 1.0",
+`Content-Type: multipart/alternative; boundary="${boundary}"`,
+"",
+`--${boundary}`,
+'Content-Type: text/plain; charset="utf-8"',
+"Content-Transfer-Encoding: base64",
+"",
+base64Wrap(textBody),
+`--${boundary}`,
+'Content-Type: text/html; charset="utf-8"',
+"Content-Transfer-Encoding: base64",
+"",
+base64Wrap(htmlBody),
+`--${boundary}--`,
+"",
+].join("\r\n");
+
+const conn = await Deno.connectTls({
+hostname: opts.host,
+port: opts.port,
+});
+const reader = conn.readable.getReader();
+const writer = conn.writable.getWriter();
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+let buf = "";
+
+async function readReply(): Promise<number> {
+while (true) {
+const lines = buf.split("\r\n");
+// 最后一行可能不完整，留待下次
+for (let i = 0; i < lines.length - 1; i++) {
+const m = lines[i].match(/^(\d{3})([ -])/);
+if (m && m[2] === " ") {
+buf = lines.slice(i + 1).join("\r\n");
+return Number(m[1]);
+}
+}
+const { value, done} = await reader.read();
+if (done) throw new Error("smtp connection closed");
+buf += dec.decode(value, { stream: true});
+}
+}
+async function cmd(line: string, expect: number): Promise<void> {
+await writer.write(enc.encode(line + "\r\n"));
+const code = await readReply();
+if (code!== expect) throw new Error(`smtp ${line.split(" ")[0]} -> ${code}`);
+}
+
+try {
+if ((await readReply())!== 220) throw new Error("smtp greeting");
+await cmd("EHLO aimely", 250);
+await cmd("AUTH LOGIN", 334);
+await cmd(btoa(opts.user), 334);
+await cmd(btoa(opts.pass), 235);
+await cmd(`MAIL FROM:<${opts.from}>`, 250);
+await cmd(`RCPT TO:<${opts.to}>`, 250);
+await cmd("DATA", 354);
+// dot-stuffing：行首的. 再加一个.
+const stuffed = message.replace(/^\./gm, "..");
+await writer.write(enc.encode(stuffed + "\r\n.\r\n"));
+if ((await readReply())!== 250) throw new Error("smtp data rejected");
+await cmd("QUIT", 221).catch(() => {});
+} finally {
+try {
+writer.releaseLock();
+} catch (_) { /* ignore */}
+try {
+reader.releaseLock();
+} catch (_) { /* ignore */}
+try {
+conn.close();
+} catch (_) { /* ignore */}
+}
+}
 
 Deno.serve(async (req: Request) => {
 if (req.method === "OPTIONS") {
@@ -111,8 +241,35 @@ if (userError ||!user?.email) {
 return json({ error: "invalid session"}, 401);
 }
 
-// 只发一次
+// 只发一次：已发标记直接返回
 if (user.user_metadata?.welcomeEmailSent === true) {
+return json({ ok: true, alreadySent: true});
+}
+
+const admin = createClient(supabaseUrl, serviceRoleKey);
+const claim = crypto.randomUUID();
+
+// 先占位再发送：写标记 + claim token
+const { error: claimError} = await admin.auth.admin.updateUserById(
+user.id,
+{
+user_metadata: {
+...(user.user_metadata?? {}),
+welcomeEmailSent: true,
+welcomeEmailClaim: claim,
+welcomeEmailSentAt: new Date().toISOString(),
+},
+},
+);
+if (claimError) {
+console.error("claim welcomeEmailSent failed", claimError);
+return json({ error: "claim failed"}, 500);
+}
+
+// 等并发调用的占位落定后回读：占位不是自己的说明别人已在发，放弃
+await new Promise((r) => setTimeout(r, 800));
+const { data: fresh} = await admin.auth.admin.getUserById(user.id);
+if (fresh?.user?.user_metadata?.welcomeEmailClaim!== claim) {
 return json({ ok: true, alreadySent: true});
 }
 
@@ -121,46 +278,30 @@ const smtpPort = Number(Deno.env.get("SMTP_PORT")?? "465");
 const from = Deno.env.get("SMTP_FROM")?? smtpUser;
 const fromName = Deno.env.get("SMTP_FROM_NAME")?? "Aimely";
 
-const client = new SMTPClient({
-connection: {
-hostname: smtpHost,
-port: smtpPort,
-tls: smtpPort === 465,
-auth: { username: smtpUser, password: smtpPass},
-},
-});
-
 try {
-await client.send({
-from: `${fromName} <${from}>`,
+await sendMail({
+host: smtpHost,
+port: smtpPort,
+user: smtpUser,
+pass: smtpPass,
+from,
+fromName,
 to: user.email,
-subject,
-content: textBody,
-html: htmlBody,
 });
 } catch (e) {
 console.error("welcome email send failed", e);
-return json({ error: "send failed"}, 502);
-} finally {
-await client.close().catch(() => {});
-}
-
-// 写回标记（合并保留原 metadata）
-const admin = createClient(supabaseUrl, serviceRoleKey);
-const { error: markError} = await admin.auth.admin.updateUserById(
-user.id,
-{
+// 发送失败回滚占位（仅当占位仍是自己的），下次登录可重试
+const { data: cur} = await admin.auth.admin.getUserById(user.id);
+if (cur?.user?.user_metadata?.welcomeEmailClaim === claim) {
+await admin.auth.admin.updateUserById(user.id, {
 user_metadata: {
-...(user.user_metadata?? {}),
-welcomeEmailSent: true,
-welcomeEmailSentAt: new Date().toISOString(),
+...(cur.user.user_metadata?? {}),
+welcomeEmailSent: false,
+welcomeEmailClaim: null,
 },
-},
-);
-if (markError) {
-// 邮件已发但标记失败：如实返回，App 侧会再写一次标记兜底
-console.error("mark welcomeEmailSent failed", markError);
-return json({ ok: true, sent: true, marked: false});
+}).catch(() => {});
+}
+return json({ error: "send failed"}, 502);
 }
 
 return json({ ok: true, sent: true, marked: true});
