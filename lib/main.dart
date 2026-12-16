@@ -16,6 +16,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:network_info_plus/network_info_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'sticker.dart';
@@ -38,7 +39,18 @@ const green = Color(0xFF3FA97C);
 const blueSoft = Color(0xFFDEEEFF);
 const blue = Color(0xFF4A90D9);
 
-void main() => runApp(const CoupleApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  try {
+    await Supabase.initialize(
+      url: 'https://jduouhfpbcocthcgrvhd.supabase.co',
+      anonKey: 'sb_publishable_8Bfuno5NA5yiZwVbQBU6Hw_3uJ10yg6',
+    );
+  } catch (_) {
+    // 初始化失败不挡本地使用, 账号页会提示重试
+  }
+  runApp(const CoupleApp());
+}
 
 class CoupleApp extends StatelessWidget {
   const CoupleApp({super.key});
@@ -116,6 +128,10 @@ class Store extends ChangeNotifier {
   bool get bound => coupleCode.isNotEmpty;
   String get syncCode => bound ? coupleCode : myCode;
   String partnerPhone = '';
+  // 邮箱账号 (Supabase Auth); 情侣码/身份/称呼存账号 metadata 跟账号走
+  String accountEmail = '';
+  bool get loggedIn => accountEmail.isNotEmpty;
+  Timer? _accountSyncTimer;
   // 对方同步过来的真实状态 (绑定+对方开着 App 时更新)
   String partnerWifi = '';
   int? partnerBattery;
@@ -307,6 +323,7 @@ class Store extends ChangeNotifier {
     }
     loaded = true;
     notifyListeners();
+    _initAuth();
     _startSync();
     refreshMyStatus(report: true);
   }
@@ -346,6 +363,73 @@ class Store extends ChangeNotifier {
     for (final e in toggles.entries) {
       await p.setBool('tg_${e.key}', e.value);
     }
+    _syncToAccount();
+  }
+
+  SupabaseClient? get _sb {
+    try {
+      return Supabase.instance.client;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _initAuth() {
+    final sb = _sb;
+    if (sb == null) return;
+    accountEmail = sb.auth.currentUser?.email ?? '';
+    sb.auth.onAuthStateChange.listen((data) {
+      accountEmail = data.session?.user.email ?? '';
+      if (data.session != null) _restoreFromAccount(data.session!.user);
+      notifyListeners();
+    });
+    final u = sb.auth.currentUser;
+    if (u != null) _restoreFromAccount(u);
+  }
+
+  /// 登录后从账号恢复情侣码与身份称呼 (换手机不丢)
+  void _restoreFromAccount(User u) {
+    final m = u.userMetadata ?? {};
+    var changed = false;
+    void setStr(String key, void Function(String) f) {
+      final v = (m[key] as String?)?.trim() ?? '';
+      if (v.isNotEmpty) { f(v); changed = true; }
+    }
+    setStr('me', (v) => me = v);
+    setStr('myGender', (v) => myGender = v);
+    setStr('taCall', (v) => taCall = v);
+    setStr('myCall', (v) => myCall = v);
+    setStr('myCode', (v) => myCode = v);
+    final cc = (m['coupleCode'] as String?)?.trim() ?? '';
+    if (cc.isNotEmpty && cc != coupleCode) {
+      coupleCode = cc;
+      changed = true;
+    }
+    if (changed) {
+      save();
+      _startSync();
+      publishProfile();
+      notifyListeners();
+    }
+  }
+
+  /// 本地资料变更后同步到账号 metadata (节流, 未登录跳过)
+  void _syncToAccount() {
+    final sb = _sb;
+    if (sb == null || sb.auth.currentUser == null) return;
+    _accountSyncTimer?.cancel();
+    _accountSyncTimer = Timer(const Duration(seconds: 3), () async {
+      try {
+        await sb.auth.updateUser(UserAttributes(data: {
+          'me': me,
+          'myGender': myGender,
+          'taCall': taCall,
+          'myCall': myCall,
+          'myCode': myCode,
+          'coupleCode': coupleCode,
+        }));
+      } catch (_) {}
+    });
   }
 
   void regenerateMyCode() => update(() => myCode = _randomCode());
@@ -3195,6 +3279,206 @@ class _AuthPageState extends State<AuthPage> {
 
 // ---------- 我的 ----------
 
+// ---------- 邮箱账号 (Supabase Auth) ----------
+class AccountPage extends StatefulWidget {
+  const AccountPage({super.key});
+  @override
+  State<AccountPage> createState() => _AccountPageState();
+}
+
+class _AccountPageState extends State<AccountPage> {
+  final _emailCtrl = TextEditingController();
+  final _pwdCtrl = TextEditingController();
+  bool _isRegister = false;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _emailCtrl.dispose();
+    _pwdCtrl.dispose();
+    super.dispose();
+  }
+
+  SupabaseClient? get _sb {
+    try {
+      return Supabase.instance.client;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String _err(Object e) {
+    final m = e.toString();
+    if (m.contains('Invalid login credentials')) return '邮箱或密码不对';
+    if (m.contains('Email not confirmed')) return '邮箱还没确认，去收件箱点确认链接';
+    if (m.contains('already registered')) return '这个邮箱已注册，直接登录';
+    if (m.contains('Password should be')) return '密码至少 6 位';
+    if (m.contains('rate limit') || m.contains('over_email')) {
+      return '邮件发太频繁，稍等几分钟再试';
+    }
+    return '失败了，检查网络再试';
+  }
+
+  Future<void> _submit() async {
+    final sb = _sb;
+    if (sb == null) {
+      toast(context, '账号服务没连上，检查网络');
+      return;
+    }
+    final email = _emailCtrl.text.trim();
+    final pwd = _pwdCtrl.text;
+    if (!email.contains('@') || pwd.length < 6) {
+      toast(context, '填对邮箱，密码至少 6 位');
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      if (_isRegister) {
+        final res = await sb.auth.signUp(email: email, password: pwd);
+        if (!mounted) return;
+        if (res.session == null) {
+          toast(context, '注册成功，去邮箱点确认链接再登录');
+          setState(() => _isRegister = false);
+        } else {
+          toast(context, '注册并登录成功');
+        }
+      } else {
+        await sb.auth.signInWithPassword(email: email, password: pwd);
+        if (!mounted) return;
+        toast(context, '登录成功，情侣码与称呼已跟账号绑定');
+      }
+    } catch (e) {
+      if (mounted) toast(context, _err(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _forgot() async {
+    final sb = _sb;
+    final email = _emailCtrl.text.trim();
+    if (sb == null || !email.contains('@')) {
+      toast(context, '先填你的邮箱');
+      return;
+    }
+    try {
+      await sb.auth.resetPasswordForEmail(email);
+      if (mounted) toast(context, '找回密码邮件已发，去邮箱点链接');
+    } catch (e) {
+      if (mounted) toast(context, _err(e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SubPage(
+      title: '账号与登录',
+      child: ListenableBuilder(
+        listenable: Store.I,
+        builder: (context, _) {
+          final s = Store.I;
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              if (s.loggedIn) ...[
+                clayCard(
+                  color: greenSoft,
+                  child: Column(
+                    children: [
+                      const StickerIcon('hearts', size: 72),
+                      const SizedBox(height: 8),
+                      Text(s.accountEmail,
+                          style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w900,
+                              color: ink)),
+                      const SizedBox(height: 4),
+                      Text(
+                          '情侣码 ${s.coupleCode.isEmpty ? '未绑定' : s.coupleCode} · 我是${s.myGenderLabel} · 对 Ta 的称呼「${s.displayTa}」',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: subInk)),
+                      const SizedBox(height: 6),
+                      const Text('这些资料已跟账号绑定，换手机登录自动恢复',
+                          style: TextStyle(color: subInk, fontSize: 12)),
+                      const SizedBox(height: 14),
+                      CuteButton(
+                        secondary: true,
+                        onPressed: () async {
+                          await _sb?.auth.signOut();
+                          if (context.mounted) toast(context, '已退出登录');
+                        },
+                        child: const Text('退出登录'),
+                      ),
+                    ],
+                  ),
+                ),
+              ] else ...[
+                clayCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(_isRegister ? '邮箱注册' : '邮箱登录',
+                          style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w900,
+                              color: ink)),
+                      const SizedBox(height: 6),
+                      const Text('登录后情侣码、身份与称呼跟账号绑定，换手机不丢。',
+                          style: TextStyle(color: subInk, fontSize: 12, height: 1.5)),
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: _emailCtrl,
+                        keyboardType: TextInputType.emailAddress,
+                        decoration: cuteInput('邮箱'),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _pwdCtrl,
+                        obscureText: true,
+                        decoration: cuteInput('密码（至少 6 位）'),
+                      ),
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        width: double.infinity,
+                        child: CuteButton(
+                          onPressed: _busy ? null : _submit,
+                          icon: 'heart',
+                          child: Text(_busy
+                              ? '处理中…'
+                              : (_isRegister ? '注册' : '登录')),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          GestureDetector(
+                            onTap: () =>
+                                setState(() => _isRegister = !_isRegister),
+                            child: Text(_isRegister ? '已有账号，去登录' : '没有账号，去注册',
+                                style: const TextStyle(
+                                    color: pink, fontWeight: FontWeight.w800)),
+                          ),
+                          GestureDetector(
+                            onTap: _forgot,
+                            child: const Text('忘记密码',
+                                style: TextStyle(
+                                    color: subInk, fontWeight: FontWeight.w800)),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
 class MinePage extends StatelessWidget {
   const MinePage({super.key});
 
@@ -3252,6 +3536,15 @@ class MinePage extends StatelessWidget {
                   const SizedBox(height: 14),
                   CuteGroup(
                     children: [
+                      CuteListTile(
+                        leading: const StickerIcon('star', size: 52),
+                        title: const Text('账号与登录'),
+                        subtitle: Text(s.loggedIn
+                            ? s.accountEmail
+                            : '邮箱注册登录，情侣码跟账号走'),
+                        trailing: const StickerIcon('chevron', size: 26, bare: true),
+                        onTap: () => push(context, const AccountPage()),
+                      ),
                       CuteListTile(
                         leading: const StickerIcon('hearts', size: 52),
                         title: const Text('双人绑定'),
