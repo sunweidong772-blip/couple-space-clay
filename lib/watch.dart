@@ -154,15 +154,15 @@ class _Preset {
 
 const _presets = [
   _Preset('大雄兔 Big Buck Bunny',
-      'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4'),
-  _Preset('大象之梦 Elephants Dream',
-      'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4'),
+      'https://archive.org/download/BigBuckBunny_124/Content/big_buck_bunny_720p_surround.mp4'),
   _Preset('辛特尔 Sintel',
-      'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/Sintel.mp4'),
+      'https://archive.org/download/Sintel/sintel-2048-surround.mp4'),
+  _Preset('大象之梦 Elephants Dream',
+      'https://archive.org/download/ElephantsDream/ed_1024.mp4'),
   _Preset('钢铁之泪 Tears of Steel',
-      'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/TearsOfSteel.mp4'),
-  _Preset('烈焰战车 For Bigger Blazes',
-      'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4'),
+      'https://archive.org/download/Tears-of-Steel/tears_of_steel_720p.mp4'),
+  _Preset('花开延时（短片测试）',
+      'https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4'),
 ];
 
 class _Chat {
