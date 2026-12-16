@@ -5609,9 +5609,9 @@ class _MemberPageState extends State<MemberPage> {
     }
   }
   static const _plans = <String, (String, String, String)>{
-    'month': ('月卡', '¥12', '30天'),
-    'quarter': ('季卡', '¥30', '90天·约10/月'),
-    'year': ('年卡', '¥98', '365天·约8.2/月'),
+    'month': ('Aimely Plus', '¥12', '月卡·30天'),
+    'quarter': ('Aimely 心动季', '¥30', '季卡·90天·约10/月'),
+    'year': ('Aimely 四季', '¥98', '年卡·365天·约8.2/月'),
   };
 
   // 支付宝 App 支付可配置接入骨架：签约通过后构建时注入
