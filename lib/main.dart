@@ -35,9 +35,8 @@ import 'watch.dart';
 
 final navKey = GlobalKey<NavigatorState>();
 
-const aimelyHomeUrl =
-    'https://sunweidong772-blip.github.io/couple-space-clay/';
-// 邀请只发产品主页短链, 不露 GitHub 用户名; 主页有下载按钮
+const aimelyHomeUrl = 'https://is.gd/PTjksJ';
+// 邀请与 App 内只发短链, 不露 GitHub 用户名; 短链跳转产品主页
 const aimelyDownloadUrl = aimelyHomeUrl;
 
 const cream = Color(0xFFFFF6F8);
@@ -4015,6 +4014,19 @@ class AccountPage extends StatefulWidget {
 class _AccountPageState extends State<AccountPage> {
   final _emailCtrl = TextEditingController();
   final _codeCtrl = TextEditingController();
+  final _meCtrl = TextEditingController();
+  final _taCallCtrl = TextEditingController();
+  final _myCallCtrl = TextEditingController();
+  String _gender = 'secret';
+
+  @override
+  void initState() {
+    super.initState();
+    _meCtrl.text = Store.I.me;
+    _taCallCtrl.text = Store.I.taCall;
+    _myCallCtrl.text = Store.I.myCall;
+    _gender = Store.I.myGender;
+  }
   bool _codeSent = false;
   bool _busy = false;
   int _cooldown = 0;
@@ -4024,6 +4036,9 @@ class _AccountPageState extends State<AccountPage> {
   void dispose() {
     _emailCtrl.dispose();
     _codeCtrl.dispose();
+    _meCtrl.dispose();
+    _taCallCtrl.dispose();
+    _myCallCtrl.dispose();
     _timer?.cancel();
     super.dispose();
   }
@@ -4127,7 +4142,7 @@ class _AccountPageState extends State<AccountPage> {
                                 fontSize: 17,
                                 fontWeight: FontWeight.w900,
                                 color: ink)),
-                        const Text('点头像更换 · 昵称在双人绑定页改',
+                        const Text('点头像更换，下方改昵称、身份与称呼',
                             style: TextStyle(color: subInk, fontSize: 12)),
                       ],
                     ),
@@ -4138,6 +4153,73 @@ class _AccountPageState extends State<AccountPage> {
                     child: const Text('换头像'),
                   ),
                 ]),
+              ),
+              const SizedBox(height: 14),
+              clayCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('昵称、身份与称呼',
+                        style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w900,
+                            color: ink)),
+                    const SizedBox(height: 12),
+                    TextField(
+                        controller: _meCtrl,
+                        maxLength: 12,
+                        decoration: cuteInput('我的昵称')),
+                    const SizedBox(height: 6),
+                    const Text('我的身份',
+                        style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: ink)),
+                    const SizedBox(height: 8),
+                    GenderPicker(
+                        value: _gender,
+                        onChanged: (v) => setState(() => _gender = v)),
+                    const SizedBox(height: 12),
+                    Row(children: [
+                      Expanded(
+                          child: TextField(
+                              controller: _taCallCtrl,
+                              maxLength: 12,
+                              decoration: cuteInput('我对 Ta 的称呼'))),
+                      const SizedBox(width: 10),
+                      Expanded(
+                          child: TextField(
+                              controller: _myCallCtrl,
+                              maxLength: 12,
+                              decoration: cuteInput('希望 Ta 称呼我'))),
+                    ]),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: CuteButton(
+                        onPressed: () {
+                          if (_meCtrl.text.trim().isEmpty) {
+                            toast(context, '先填你的昵称');
+                            return;
+                          }
+                          s.update(() {
+                            s.me = _meCtrl.text.trim();
+                            s.myGender = _gender;
+                            s.taCall = _taCallCtrl.text.trim();
+                            s.myCall = _myCallCtrl.text.trim();
+                          });
+                          if (s.bound) {
+                            s.publishProfile();
+                            SyncService.I.publishStatus();
+                          }
+                          toast(context, '已保存');
+                        },
+                        icon: 'heart',
+                        child: const Text('保存资料'),
+                      ),
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(height: 14),
               if (s.loggedIn) ...[
