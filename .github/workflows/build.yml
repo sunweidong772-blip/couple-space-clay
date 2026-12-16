@@ -17,7 +17,7 @@ jobs:
           rm -rf lib
           cp -r /tmp/libbak lib
           cp /tmp/pubspec.bak pubspec.yaml
-          sed -i 's/android:label="couple_space"/android:label="情侣空间"/' android/app/src/main/AndroidManifest.xml || true
+          sed -i 's/android:label="couple_space"/android:label="Aimely"/' android/app/src/main/AndroidManifest.xml || true
           python3 - <<'PYEOF'
           p='android/app/src/main/AndroidManifest.xml';s=open(p).read()
           perms=['INTERNET','ACCESS_NETWORK_STATE','ACCESS_WIFI_STATE','ACCESS_FINE_LOCATION','ACCESS_COARSE_LOCATION','RECORD_AUDIO','POST_NOTIFICATIONS','PACKAGE_USAGE_STATS']
