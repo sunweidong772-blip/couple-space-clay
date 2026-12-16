@@ -273,6 +273,10 @@ class Store extends ChangeNotifier {
   final List<Map<String, dynamic>> diary = [];
   final List<Map<String, dynamic>> wishes = [];
   String petName = '小爱心';
+  String jarGoalName = '一起去旅行';
+  int jarTarget = 5200;
+  int jarSaved = 0;
+  final Set<String> jarDays = {};
   int petExp = 0;
   int get petLevel => petExp ~/ 100 + 1;
   static String dayKey(DateTime d) =>
@@ -420,6 +424,27 @@ class Store extends ChangeNotifier {
     if (bound) {
       SyncService.I.publish({'type': 'pet', 'name': petName, 'exp': petExp});
     }
+  }
+
+  void publishJar() {
+    if (bound) {
+      SyncService.I.publish({'type': 'jar', 'goal': jarGoalName,
+        'target': jarTarget, 'saved': jarSaved, 'days': jarDays.toList()});
+    }
+  }
+
+  String jarDeposit(int amount) {
+    if (amount <= 0) return '填一个大于 0 的金额';
+    jarSaved += amount;
+    jarDays.add(todayKey);
+    notifyListeners(); save(); publishJar();
+    return '存入 ¥$amount，离目标又近一步';
+  }
+
+  void setJarGoal(String name, int target) {
+    jarGoalName = name;
+    jarTarget = target;
+    notifyListeners(); save(); publishJar();
   }
 
   String claimTask(String id, int reward) {
@@ -630,6 +655,10 @@ class Store extends ChangeNotifier {
     } catch (_) {}
     petName = p.getString('petName') ?? '小爱心';
     petExp = p.getInt('petExp') ?? 0;
+    jarGoalName = p.getString('jarGoalName') ?? '一起去旅行';
+    jarTarget = p.getInt('jarTarget') ?? 5200;
+    jarSaved = p.getInt('jarSaved') ?? 0;
+    jarDays.addAll(p.getStringList('jarDays') ?? []);
     todayDish = p.getString('dish');
     myVote = p.getString('myVote') ?? '';
     myVoteDay = p.getString('myVoteDay') ?? '';
@@ -717,6 +746,10 @@ class Store extends ChangeNotifier {
     await p.setString('wishes', jsonEncode(wishes));
     await p.setString('petName', petName);
     await p.setInt('petExp', petExp);
+    await p.setString('jarGoalName', jarGoalName);
+    await p.setInt('jarTarget', jarTarget);
+    await p.setInt('jarSaved', jarSaved);
+    await p.setStringList('jarDays', jarDays.toList());
     if (todayDish != null) await p.setString('dish', todayDish!);
     await p.setString('myVote', myVote);
     await p.setString('myVoteDay', myVoteDay);
@@ -1314,6 +1347,15 @@ class Store extends ChangeNotifier {
         }
         if (m['name'] is String && (m['name'] as String).isNotEmpty) {
           petName = m['name'] as String;
+        }
+        save();
+        break;
+      case 'jar':
+        if (m['saved'] is num) jarSaved = (m['saved'] as num).toInt();
+        if (m['target'] is num) jarTarget = (m['target'] as num).toInt();
+        if (m['goal'] is String) jarGoalName = m['goal'] as String;
+        if (m['days'] is List) {
+          jarDays.addAll((m['days'] as List).map((e) => e.toString()));
         }
         save();
         break;
@@ -2623,6 +2665,8 @@ class HomePage extends StatelessWidget {
                           () => push(context, const PetPage())),
                       _Entry(Icons.volunteer_activism_outlined, '和好按钮', purpleSoft, purple,
                           () => push(context, const ReconcilePage())),
+                      _Entry(Icons.savings_outlined, '存钱罐', yellowSoft, yellow,
+                          () => push(context, const JarPage())),
                     ],
                   ),
                   const SizedBox(height: 14),
@@ -6128,6 +6172,108 @@ class _PetPageState extends State<PetPage> {
             },
             child: const Text('改名字'),
           ),
+        ]);
+      },
+    ));
+  }
+}
+
+class JarPage extends StatefulWidget {
+  const JarPage({super.key});
+  @override
+  State<JarPage> createState() => _JarPageState();
+}
+
+class _JarPageState extends State<JarPage> {
+  final _amountCtrl = TextEditingController();
+  @override
+  void dispose() { _amountCtrl.dispose(); super.dispose(); }
+  @override
+  Widget build(BuildContext context) {
+    return SubPage(title: '情侣存钱罐', child: ListenableBuilder(
+      listenable: Store.I,
+      builder: (context, _) {
+        final s = Store.I;
+        final ratio = s.jarTarget > 0 ? s.jarSaved / s.jarTarget : 0.0;
+        return ListView(padding: const EdgeInsets.all(16), children: [
+          clayCard(color: yellowSoft, child: Column(children: [
+            const StickerIcon('cake', size: 84),
+            const SizedBox(height: 10),
+            Text(s.jarGoalName,
+                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: ink)),
+            const SizedBox(height: 6),
+            Text('已存 ¥${s.jarSaved} / 目标 ¥${s.jarTarget}',
+                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
+            const SizedBox(height: 12),
+            CuteProgressBar(value: ratio.clamp(0, 1).toDouble()),
+            const SizedBox(height: 8),
+            Text('完成 ${(ratio * 100).clamp(0, 100).toStringAsFixed(0)}% · 已打卡存入 ${s.jarDays.length} 天${s.jarDays.contains(s.todayKey) ? ' · 今天已存' : ''}',
+                style: const TextStyle(color: subInk, fontSize: 12)),
+            const SizedBox(height: 8),
+            const Text('只记账，不碰真钱。钱还是放在你们自己的账户里，这里一起看着目标慢慢变满。',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: subInk, fontSize: 12, height: 1.6)),
+          ])),
+          const SizedBox(height: 14),
+          clayCard(child: Column(children: [
+            Row(children: [
+              Expanded(child: TextField(controller: _amountCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: cuteInput('今天存多少（元）'))),
+              const SizedBox(width: 10),
+              CuteButton(onPressed: () {
+                final v = int.tryParse(_amountCtrl.text.trim()) ?? 0;
+                toast(context, s.jarDeposit(v));
+                if (v > 0) _amountCtrl.clear();
+              }, child: const Text('存入打卡')),
+            ]),
+            const SizedBox(height: 12),
+            Row(children: [
+              for (final v in [5, 10, 20, 52])
+                Expanded(child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 3),
+                  child: CuteButton(secondary: true,
+                      onPressed: () => toast(context, s.jarDeposit(v)),
+                      child: Text('¥$v')),
+                )),
+            ]),
+          ])),
+          const SizedBox(height: 14),
+          CuteButton(secondary: true, onPressed: () async {
+            final nameCtrl = TextEditingController(text: s.jarGoalName);
+            final targetCtrl = TextEditingController(text: '${s.jarTarget}');
+            final ok = await showDialog<bool>(
+              context: context,
+              builder: (dctx) => AlertDialog(
+                backgroundColor: const Color(0xFFFFF9FB),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(32)),
+                title: const Text('设置存钱目标',
+                    style: TextStyle(fontWeight: FontWeight.w900, color: ink)),
+                content: Column(mainAxisSize: MainAxisSize.min, children: [
+                  TextField(controller: nameCtrl, maxLength: 20,
+                      decoration: cuteInput('目标，比如一起去旅行')),
+                  const SizedBox(height: 10),
+                  TextField(controller: targetCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: cuteInput('目标金额（元）')),
+                ]),
+                actions: [
+                  CuteButton(secondary: true,
+                      onPressed: () => Navigator.of(dctx).pop(false),
+                      child: const Text('取消')),
+                  CuteButton(onPressed: () => Navigator.of(dctx).pop(true),
+                      child: const Text('保存')),
+                ],
+              ),
+            );
+            if (ok == true) {
+              final t = int.tryParse(targetCtrl.text.trim()) ?? 0;
+              if (nameCtrl.text.trim().isNotEmpty && t > 0) {
+                s.setJarGoal(nameCtrl.text.trim(), t);
+                if (context.mounted) toast(context, '目标设好啦');
+              }
+            }
+          }, child: const Text('设置目标')),
         ]);
       },
     ));
