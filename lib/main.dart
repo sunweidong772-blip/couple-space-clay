@@ -253,11 +253,11 @@ class Store extends ChangeNotifier {
   }
 
   final Set<String> checked = {};
-  // ---- Aimely 心动会员 / 365双人打卡 / 积分 ----
+  // ---- Aimely Plus / 365双人打卡 / 积分 ----
   int points = 0;
   int makeupCards = 0;
   int lotteryTickets = 0; // 积分兑换的抽奖资格
-  int monthCardQuals = 0; // 积分兑换的心动会员月卡资格(运营核对后发兑换码)
+  int monthCardQuals = 0; // 积分兑换的Aimely Plus 月卡资格(运营核对后发兑换码)
   String memberPlan = ''; // ''=免费版; month/quarter/year (仅服务端支付回调验真后写入)
   DateTime? memberUntil;
   bool get isMember =>
@@ -265,7 +265,7 @@ class Store extends ChangeNotifier {
       memberUntil != null &&
       memberUntil!.isAfter(DateTime.now());
   String get memberLabel => isMember
-      ? 'Aimely 心动会员${{'month':'月卡','quarter':'季卡','year':'年卡'}[memberPlan] ?? ''} · 至 ${memberUntil!.year}-${memberUntil!.month}-${memberUntil!.day}'
+      ? 'Aimely Plus${{'month':'月卡','quarter':'季卡','year':'年卡'}[memberPlan] ?? ''} · 至 ${memberUntil!.year}-${memberUntil!.month}-${memberUntil!.day}'
       : '普通用户';
   final Set<String> myCheckins = {};
   final Set<String> partnerCheckins = {};
@@ -324,7 +324,7 @@ class Store extends ChangeNotifier {
     }
     return null;
   }
-  /// 补签昨天: 心动会员免费 / 补签卡 / 50积分
+  /// 补签昨天: Aimely Plus 免费 / 补签卡 / 50积分
   String makeupYesterday() {
     final y = dayKey(DateTime.now().subtract(const Duration(days: 1)));
     if (myCheckins.contains(y)) return '昨天已经签过啦';
@@ -340,7 +340,7 @@ class Store extends ChangeNotifier {
     return '补签成功';
   }
   /// 积分兑换中心: 50分=补签卡1张(立即到账) / 200分=抽奖资格1次 /
-  /// 520分=心动会员月卡资格1个(运营核对后发兑换码)。积分不是现金。
+  /// 520分=Aimely Plus 月卡资格1个(运营核对后发兑换码)。积分不是现金。
   String exchangePoints(String kind) {
     switch (kind) {
       case 'makeup':
@@ -360,7 +360,7 @@ class Store extends ChangeNotifier {
         points -= 520;
         monthCardQuals++;
         notifyListeners(); save();
-        return '已登记月卡资格, 运营核对后发心动会员兑换码到官方群/邮箱';
+        return '已登记月卡资格, 运营核对后发Aimely Plus 兑换码到官方群/邮箱';
       default:
         return '未知兑换项';
     }
@@ -411,11 +411,11 @@ class Store extends ChangeNotifier {
     switch (index) {
       case 0:
         _grantMemberDays(1);
-        msg = '抽中 Aimely 心动会员1天，已开通，两个人一起生效';
+        msg = '抽中 Aimely Plus 1天，已开通，两个人一起生效';
         break;
       case 5:
         _grantMemberDays(3);
-        msg = '抽中 Aimely 心动会员3天，已开通，两个人一起生效';
+        msg = '抽中 Aimely Plus 3天，已开通，两个人一起生效';
         break;
       case 1:
         makeupCards += 1;
@@ -1032,7 +1032,7 @@ class Store extends ChangeNotifier {
         if (plan.isNotEmpty && until != null && until.isAfter(DateTime.now())) {
           memberPlan = plan;
           memberUntil = until;
-          timeline.add(ChatItem('Aimely 心动会员开通成功 · $memberLabel',
+          timeline.add(ChatItem('Aimely Plus 开通成功 · $memberLabel',
               mine: false, time: _hhmm(DateTime.now()), isReport: true));
           save();
         }
@@ -2565,7 +2565,7 @@ class DiscoverPage extends StatelessWidget {
                             Store.I.bound ? Store.I.coupleCode : '',
                       ))),
               _bigEntry(context, Icons.star_outline, '积分抽奖',
-                  '50积分抽心动会员天数、补签卡、积分', purpleSoft, purple,
+                  '50积分抽Aimely Plus 天数、补签卡、积分', purpleSoft, purple,
                   () => push(context, const LotteryPage())),
               _bigEntry(context, Icons.favorite, '情侣纪念日',
                   '在一起天数 · 重要日子倒数', pinkSoft, pink,
@@ -4294,7 +4294,7 @@ class MinePage extends StatelessWidget {
                       ),
                       CuteListTile(
                         leading: const StickerIcon('star', size: 52),
-                        title: const Text('Aimely 心动会员'),
+                        title: const Text('Aimely Plus'),
                         subtitle: Text(s.memberLabel),
                         trailing: const StickerIcon('chevron', size: 26, bare: true),
                         onTap: () => push(context, const MemberPage()),
@@ -4902,12 +4902,12 @@ class _TodoPageState extends State<TodoPage> {
 
 /// 奖品表: (名称, 概率%) 合计100
 const lotteryPrizes = <(String, int)>[
-  ('心动会员1天', 5),
+  ('Aimely Plus 1天', 5),
   ('补签卡1张', 15),
   ('积分20', 25),
   ('谢谢参与', 20),
   ('积分50', 15),
-  ('心动会员3天', 3),
+  ('Aimely Plus 3天', 3),
   ('补签卡2张', 7),
   ('积分100', 10),
 ];
@@ -5087,7 +5087,7 @@ class _LotteryPageState extends State<LotteryPage> {
               ],
               const SizedBox(height: 16),
               const Text(
-                '规则：奖品为心动会员天数、补签卡或积分，抽中立即到账；心动会员天数两个人一起生效并同步给对方。'
+                '规则：奖品为Aimely Plus 天数、补签卡或积分，抽中立即到账；Aimely Plus 天数两个人一起生效并同步给对方。'
                 '积分可通过每日双人打卡获得，抽奖资格可用200积分在打卡页兑换。'
                 '积分与奖品不是现金，不能提现。',
                 style: TextStyle(color: subInk, fontSize: 12, height: 1.6),
@@ -5247,7 +5247,7 @@ class AboutPage extends StatelessWidget {
   }
 }
 
-// ---------- 心动会员 / 365双人打卡 / 支付入口 ----------
+// ---------- Aimely Plus / 365双人打卡 / 支付入口 ----------
 class _CheckinHomeCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
@@ -5294,7 +5294,7 @@ class _MemberHomeCard extends StatelessWidget {
         const SizedBox(width: 12),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(s.isMember ? 'Aimely 心动会员生效中' : '开通 Aimely 心动会员',
+            Text(s.isMember ? 'Aimely Plus 生效中' : '开通 Aimely Plus',
                 style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
             Text('${s.memberLabel} · 补签免费 · 积分双倍',
                 style: const TextStyle(color: subInk, fontSize: 12)),
@@ -5375,7 +5375,7 @@ class CheckinPage extends StatelessWidget {
                       if (!s.bound) { push(context, const BindPage()); return; }
                       toast(context, s.makeupYesterday());
                     },
-                    child: Text(s.isMember ? '补签昨天(心动会员免费)' : '补签昨天(卡/50积分)'),
+                    child: Text(s.isMember ? '补签昨天(Aimely Plus 免费)' : '补签昨天(卡/50积分)'),
                   ),
                 ),
               ]),
@@ -5449,10 +5449,10 @@ class CheckinPage extends StatelessWidget {
                   () => toast(context, s.exchangePoints('makeup'))),
               _exchangeRow(context, '抽奖资格 ×1', '200 积分 · 活动开启后参与抽奖',
                   () => toast(context, s.exchangePoints('lottery'))),
-              _exchangeRow(context, '心动会员月卡资格', '520 积分 · 运营核对后发心动会员兑换码',
+              _exchangeRow(context, 'Aimely Plus 月卡资格', '520 积分 · 运营核对后发Aimely Plus 兑换码',
                   () => toast(context, s.exchangePoints('month'))),
               const SizedBox(height: 4),
-              const Text('积分来源：每日签到 +5（心动会员 +10），双方齐签 +10（心动会员 +20），里程碑 7/30/100/365 天分别 +70/+150/+300/+520。积分不是现金，不能提现。',
+              const Text('积分来源：每日签到 +5（Aimely Plus +10），双方齐签 +10（Aimely Plus +20），里程碑 7/30/100/365 天分别 +70/+150/+300/+520。积分不是现金，不能提现。',
                   style: TextStyle(color: subInk, fontSize: 12, height: 1.6)),
               const SizedBox(height: 12),
               SizedBox(width: double.infinity, child: CuteButton(
@@ -5464,8 +5464,8 @@ class CheckinPage extends StatelessWidget {
             const SizedBox(height: 14),
             const Text(
               '活动规则：双方每天都签到才计连续天数；断签可用补签卡/50积分/会员免费补昨天。'
-              '积分兑换：50分=补签卡1张，200分=抽奖资格1次，520分=心动会员月卡资格1个；积分不是现金，不承诺必得现金奖励。'
-              '奖池与兑换由心动会员等运营收入覆盖，具体兑换以运营核对与当期规则为准。'
+              '积分兑换：50分=补签卡1张，200分=抽奖资格1次，520分=Aimely Plus 月卡资格1个；积分不是现金，不承诺必得现金奖励。'
+              '奖池与兑换由Aimely Plus 等运营收入覆盖，具体兑换以运营核对与当期规则为准。'
               '刷签、改系统时间等作弊行为取消资格。',
               style: TextStyle(color: subInk, fontSize: 12, height: 1.6),
             ),
@@ -5526,7 +5526,7 @@ class _MemberPageState extends State<MemberPage> {
       return;
     }
     if (!Store.I.bound) {
-      _payDialog('兑换码', '请先绑定另一半，心动会员是开通给你们两个人的。');
+      _payDialog('兑换码', '请先绑定另一半，Aimely Plus 是开通给你们两个人的。');
       return;
     }
     setState(() => _redeeming = true);
@@ -5551,7 +5551,7 @@ class _MemberPageState extends State<MemberPage> {
         }
         _redeemCtrl.clear();
         if (mounted) {
-          _payDialog('兑换成功', '${data['message'] ?? '心动会员已开通'}，你们两个人都生效啦。');
+          _payDialog('兑换成功', '${data['message'] ?? 'Aimely Plus 已开通'}，你们两个人都生效啦。');
         }
       } else if (mounted) {
         _payDialog('兑换码', '${data?['message'] ?? '兑换失败，稍后再试'}');
@@ -5582,7 +5582,7 @@ class _MemberPageState extends State<MemberPage> {
         _payDialog(
           '支付宝支付 · ${plan.$1} ${plan.$2}',
           '支付宝App支付签约中，签约通过填入APPID后开通。\n\n'
-          '现在可以先用微信支付开通；本次不会扣款，也不会开通心动会员。',
+          '现在可以先用微信支付开通；本次不会扣款，也不会开通Aimely Plus。',
         );
       } else {
         // 已配置 APPID 与下单接口后, 在此接支付宝 SDK:
@@ -5591,7 +5591,7 @@ class _MemberPageState extends State<MemberPage> {
         _payDialog(
           '支付宝支付 · ${plan.$1} ${plan.$2}',
           '支付宝已配置 APPID，待接入支付宝 SDK 调起支付。\n\n'
-          '本次不会扣款，也不会开通心动会员；现在可以先用微信支付开通。',
+          '本次不会扣款，也不会开通Aimely Plus；现在可以先用微信支付开通。',
         );
       }
       return;
@@ -5616,7 +5616,7 @@ class _MemberPageState extends State<MemberPage> {
         '没能拉起微信收款小程序。\n\n'
         '请确认：①本机已安装微信；②收款小程序已正式发布并声明明文 '
         'Scheme 拉起（发布前此按钮不会生效）。\n\n'
-        '本次没有扣款，也没有开通心动会员。',
+        '本次没有扣款，也没有开通Aimely Plus。',
       );
     }
   }
@@ -5644,7 +5644,7 @@ class _MemberPageState extends State<MemberPage> {
   @override
   Widget build(BuildContext context) {
     return SubPage(
-      title: 'Aimely 心动会员',
+      title: 'Aimely Plus',
       child: ListenableBuilder(
         listenable: Store.I,
         builder: (context, _) {
@@ -5654,7 +5654,7 @@ class _MemberPageState extends State<MemberPage> {
               const StickerIcon('star', size: 62),
               const SizedBox(width: 12),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(s.isMember ? 'Aimely 心动会员生效中' : '免费版',
+                Text(s.isMember ? 'Aimely Plus 生效中' : '免费版',
                     style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: ink)),
                 Text(s.memberLabel, style: const TextStyle(color: subInk)),
                 Text('积分 ${s.points} · 补签卡 ${s.makeupCards}',
@@ -5663,7 +5663,7 @@ class _MemberPageState extends State<MemberPage> {
             ])),
             const SizedBox(height: 14),
             clayCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('普通用户 vs Aimely 心动会员',
+              const Text('普通用户 vs Aimely Plus',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
               const SizedBox(height: 10),
               for (final r in const [
@@ -5685,7 +5685,7 @@ class _MemberPageState extends State<MemberPage> {
                         style: const TextStyle(color: pink, fontSize: 12, fontWeight: FontWeight.w800))),
                   ]),
                 ),
-              const Text('心动会员两个人一起生效，一人开通、双人享受。',
+              const Text('Aimely Plus 两个人一起生效，一人开通、双人享受。',
                   style: TextStyle(color: subInk, fontSize: 12)),
             ])),
             const SizedBox(height: 14),
@@ -5746,7 +5746,7 @@ class _MemberPageState extends State<MemberPage> {
               const Text('兑换码开通',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
               const SizedBox(height: 4),
-              const Text('有兑换码？输进来直接开通心动会员，两个人一起生效。',
+              const Text('有兑换码？输进来直接开通Aimely Plus，两个人一起生效。',
                   style: TextStyle(color: subInk, fontSize: 12)),
               const SizedBox(height: 10),
               Row(children: [
@@ -5777,7 +5777,7 @@ class _MemberPageState extends State<MemberPage> {
                   children: [
                     Text('积分兑换 · 当前 ${s.points} 积分',
                         style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
-                    const Text('50分换补签卡 · 200分换抽奖资格 · 520分换心动会员月卡资格',
+                    const Text('50分换补签卡 · 200分换抽奖资格 · 520分换Aimely Plus 月卡资格',
                         style: TextStyle(color: subInk, fontSize: 12)),
                   ],
                 )),
@@ -5786,8 +5786,8 @@ class _MemberPageState extends State<MemberPage> {
             const SizedBox(height: 14),
             const Text(
               '收款说明：点「微信支付开通」会拉起微信收款小程序，在小程序里完成微信支付，'
-              '心动会员费经微信支付商户号结算到经营者结算账户（费率以签约类目为准）。'
-              '情侣码与所选套餐会自动带过去，付完切回 App，心动会员自动同步到你们的 Aimely；'
+              'Aimely Plus 费经微信支付商户号结算到经营者结算账户（费率以签约类目为准）。'
+              '情侣码与所选套餐会自动带过去，付完切回 App，Aimely Plus 自动同步到你们的 Aimely；'
               '开通以服务端支付回调验真为准。收款小程序正式发布后此按钮才生效，'
               '未发布前点击不会扣款、不会开通。支付宝App支付签约中，签约通过填入APPID后开通。'
               '价格为当前定价方案，正式售卖前可在后台调整。',
