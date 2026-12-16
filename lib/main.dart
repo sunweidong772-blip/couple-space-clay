@@ -130,6 +130,103 @@ class Store extends ChangeNotifier {
     '开屏显示天数': false,
   };
   final Set<String> checked = {};
+  // ---- 会员 / 365双人打卡 / 积分 / 广告预留 ----
+  int points = 0;
+  int makeupCards = 0;
+  String memberPlan = ''; // ''=免费版; month/quarter/year (仅服务端支付回调验真后写入)
+  DateTime? memberUntil;
+  bool get isMember =>
+      memberPlan.isNotEmpty &&
+      memberUntil != null &&
+      memberUntil!.isAfter(DateTime.now());
+  String get memberLabel => isMember
+      ? '${{'month':'月卡','quarter':'季卡','year':'年卡'}[memberPlan] ?? '会员'} · 至 ${memberUntil!.year}-${memberUntil!.month}-${memberUntil!.day}'
+      : '免费版';
+  final Set<String> myCheckins = {};
+  final Set<String> partnerCheckins = {};
+  final Set<String> claimedMilestones = {};
+  static String dayKey(DateTime d) =>
+      '${d.year.toString().padLeft(4,'0')}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
+  String get todayKey => dayKey(DateTime.now());
+  bool get checkedToday => myCheckins.contains(todayKey);
+  bool get partnerCheckedToday => partnerCheckins.contains(todayKey);
+  bool get bothCheckedToday => checkedToday && partnerCheckedToday;
+  /// 双方都签到的连续天数 (今天没齐则从昨天往前数, 不清零展示)
+  int get coupleStreak {
+    var d = DateTime.now();
+    if (!bothCheckedToday) d = d.subtract(const Duration(days: 1));
+    var n = 0;
+    while (myCheckins.contains(dayKey(d)) &&
+        partnerCheckins.contains(dayKey(d))) {
+      n++;
+      d = d.subtract(const Duration(days: 1));
+    }
+    return n;
+  }
+  int get coupleCheckinDays =>
+      myCheckins.intersection(partnerCheckins).length;
+  static const milestones = <int,int>{7:70, 30:150, 100:300, 365:520};
+
+  /// 今日签到: 本地记录 + 经情侣码同步给对方; 双方齐了发积分/里程碑
+  String checkInToday() {
+    if (checkedToday) return '今天已经签到啦';
+    myCheckins.add(todayKey);
+    points += isMember ? 10 : 5;
+    SyncService.I.publishCheckin(todayKey);
+    final msg = _settleCheckinRewards();
+    notifyListeners(); save();
+    return msg ?? '签到成功 +${isMember ? 10 : 5} 积分';
+  }
+  String? _settleCheckinRewards() {
+    if (!bothCheckedToday) return null;
+    // 双方齐签当日额外奖励只发一次 (用里程碑集合记日期)
+    final tag = 'both-$todayKey';
+    var gained = 0;
+    if (!claimedMilestones.contains(tag)) {
+      claimedMilestones.add(tag);
+      gained += isMember ? 20 : 10;
+    }
+    for (final e in milestones.entries) {
+      final k = 'ms-${e.key}';
+      if (coupleStreak >= e.key && !claimedMilestones.contains(k)) {
+        claimedMilestones.add(k);
+        gained += e.value;
+      }
+    }
+    if (gained > 0) {
+      points += gained;
+      return '双方都签到啦 +$gained 积分 · 连续 $coupleStreak 天';
+    }
+    return null;
+  }
+  /// 补签昨天: 会员免费 / 补签卡 / 50积分 (广告补签待广告联盟接入后开放)
+  String makeupYesterday() {
+    final y = dayKey(DateTime.now().subtract(const Duration(days: 1)));
+    if (myCheckins.contains(y)) return '昨天已经签过啦';
+    if (!isMember) {
+      if (makeupCards > 0) { makeupCards--; }
+      else if (points >= 50) { points -= 50; }
+      else return '补签卡和积分都不够 (需50积分)';
+    }
+    myCheckins.add(y);
+    SyncService.I.publishCheckin(y);
+    _settleCheckinRewards();
+    notifyListeners(); save();
+    return '补签成功';
+  }
+  /// 520积分兑换: 先兑会员权益资格/抽奖资格, 不承诺现金 (奖池规则见活动页)
+  String redeem520() {
+    if (coupleStreak < 365 && coupleCheckinDays < 365) {
+      return '还没满365天, 不能兑换';
+    }
+    if (points < 520) return '积分不够520';
+    if (claimedMilestones.contains('redeem520')) return '已经兑换过啦';
+    points -= 520;
+    claimedMilestones.add('redeem520');
+    notifyListeners(); save();
+    return '已登记520兑换资格, 运营核对后发放会员/抽奖资格';
+  }
+
   final List<String> messages = [];
   String? todayDish;
   final Map<String, int> votes = {};
@@ -180,6 +277,14 @@ class Store extends ChangeNotifier {
     coupleCode = p.getString('coupleCode') ?? '';
     partnerPhone = p.getString('partnerPhone') ?? '';
     checked.addAll(p.getStringList('checked') ?? []);
+    points = p.getInt('points') ?? 0;
+    makeupCards = p.getInt('makeupCards') ?? 0;
+    memberPlan = p.getString('memberPlan') ?? '';
+    final mu = p.getString('memberUntil');
+    memberUntil = mu == null ? null : DateTime.tryParse(mu);
+    myCheckins.addAll(p.getStringList('myCheckins') ?? []);
+    partnerCheckins.addAll(p.getStringList('partnerCheckins') ?? []);
+    claimedMilestones.addAll(p.getStringList('claimedMilestones') ?? []);
     todayDish = p.getString('dish');
     for (final k in toggles.keys.toList()) {
       toggles[k] = p.getBool('tg_$k') ?? toggles[k]!;
@@ -205,6 +310,17 @@ class Store extends ChangeNotifier {
     await p.setString('coupleCode', coupleCode);
     await p.setString('partnerPhone', partnerPhone);
     await p.setStringList('checked', checked.toList());
+    await p.setInt('points', points);
+    await p.setInt('makeupCards', makeupCards);
+    await p.setString('memberPlan', memberPlan);
+    if (memberUntil != null) {
+      await p.setString('memberUntil', memberUntil!.toIso8601String());
+    } else {
+      await p.remove('memberUntil');
+    }
+    await p.setStringList('myCheckins', myCheckins.toList());
+    await p.setStringList('partnerCheckins', partnerCheckins.toList());
+    await p.setStringList('claimedMilestones', claimedMilestones.toList());
     if (todayDish != null) await p.setString('dish', todayDish!);
     for (final e in toggles.entries) {
       await p.setBool('tg_${e.key}', e.value);
@@ -241,6 +357,7 @@ class Store extends ChangeNotifier {
       partnerLat = null;
       partnerLng = null;
       timeline.clear();
+      partnerCheckins.clear();
     });
   }
 
@@ -270,8 +387,12 @@ class Store extends ChangeNotifier {
       syncConnected = ok;
       notifyListeners();
     };
+    SyncService.I.checkinProvider = () => myCheckins.toList();
     SyncService.I.onPartner = _onPartner;
     SyncService.I.start(coupleCode, displayMe);
+    if (myCheckins.isNotEmpty) {
+      SyncService.I.publishCheckinState(myCheckins.toList());
+    }
   }
 
   int? _myBattery;
@@ -311,6 +432,23 @@ class Store extends ChangeNotifier {
               ChatItem(t, mine: false, time: _hhmm(DateTime.now())));
           save();
         }
+        break;
+      case 'checkin':
+        final d = m['date'] as String? ?? '';
+        if (d.isNotEmpty && !partnerCheckins.contains(d)) {
+          partnerCheckins.add(d);
+          final msg = _settleCheckinRewards();
+          timeline.add(ChatItem(
+              msg ?? '$displayName 已签到打卡',
+              mine: false, time: _hhmm(DateTime.now()), isReport: true));
+          save();
+        }
+        break;
+      case 'checkin_state':
+        final ds = (m['dates'] as List?)?.map((e) => e.toString()) ?? [];
+        partnerCheckins.addAll(ds);
+        _settleCheckinRewards();
+        save();
         break;
       case 'tool_request':
         _showToolRequest(displayName, m['tool'] as String? ?? '');
@@ -447,6 +585,8 @@ class _ShellState extends State<Shell> {
           'daily': const DailyPage(),
           'anniv': const AnniversaryPage(),
           'track': const TrackPage(),
+          'checkin': const CheckinPage(),
+          'member': const MemberPage(),
           'watch': WatchPage(
               me: Store.I.displayMe, ta: Store.I.displayTa,
               defaultRoom: Store.I.bound ? Store.I.coupleCode : ''),
@@ -985,6 +1125,10 @@ class HomePage extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 14),
+                  _CheckinHomeCard(),
+                  const SizedBox(height: 14),
+                  const AdSlot(placement: '首页信息流'),
+                  const SizedBox(height: 14),
                   // 今日停留: 没有真实同步数据时只显示空状态
                   clayCard(
                     onTap: () => push(context, const TrackPage()),
@@ -1295,6 +1439,15 @@ class DiscoverPage extends StatelessWidget {
               ),
               _bigEntry(
                 context,
+                Icons.celebration_outlined,
+                '365天双人打卡',
+                '双方签到 · 满365天兑520积分',
+                yellowSoft,
+                yellow,
+                () => push(context, const CheckinPage()),
+              ),
+              _bigEntry(
+                context,
                 Icons.favorite_border,
                 '心动日常',
                 '今日打卡 · 恋爱清单 · 双人留言',
@@ -1345,6 +1498,7 @@ class DiscoverPage extends StatelessWidget {
                 blue,
                 () => push(context, const TrackPage()),
               ),
+              const AdSlot(placement: '发现页信息流'),
             ],
           ),
         ),
@@ -2932,6 +3086,8 @@ class MinePage extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 14),
+                  _MemberHomeCard(),
+                  const SizedBox(height: 14),
                   CuteGroup(
                     children: [
                       CuteListTile(
@@ -2940,6 +3096,20 @@ class MinePage extends StatelessWidget {
                         subtitle: const Text('随机配对码、绑定状态'),
                         trailing: const StickerIcon('chevron', size: 26, bare: true),
                         onTap: () => push(context, const BindPage()),
+                      ),
+                      CuteListTile(
+                        leading: const StickerIcon('star', size: 52),
+                        title: const Text('会员中心'),
+                        subtitle: Text(s.memberLabel),
+                        trailing: const StickerIcon('chevron', size: 26, bare: true),
+                        onTap: () => push(context, const MemberPage()),
+                      ),
+                      CuteListTile(
+                        leading: const StickerIcon('check', size: 52),
+                        title: const Text('365天双人打卡'),
+                        subtitle: Text('连续 ${s.coupleStreak} 天 · ${s.points} 积分'),
+                        trailing: const StickerIcon('chevron', size: 26, bare: true),
+                        onTap: () => push(context, const CheckinPage()),
                       ),
                       CuteListTile(
                         leading: const StickerIcon('lock', size: 52),
@@ -2977,7 +3147,7 @@ class MinePage extends StatelessWidget {
                         onTap: () => showLicensePage(
                           context: context,
                           applicationName: '情侣空间',
-                          applicationVersion: '1.4.0',
+                          applicationVersion: '1.5.0',
                           applicationLegalese:
                               '全局手绘贴纸风 UI；字体 站酷快乐体 ZCOOL KuaiLe（SIL OFL 1.1）。',
                         ),
@@ -2995,6 +3165,394 @@ class MinePage extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+// ---------- 广告位预留 / 会员 / 365双人打卡 / 支付入口 ----------
+// 广告: 未接广告联盟前 enabled=false, 只占位不展示假广告、不发假奖励。
+// 接入时填穿山甲/优量汇 AppID 与广告位ID, 激励视频回调验真后才发补签卡/积分。
+class AdConfig {
+  static const bool enabled = false;
+  static const String splashId = ''; // 开屏
+  static const String feedId = ''; // 信息流
+  static const String rewardedId = ''; // 激励视频(补签/抽奖)
+}
+
+class AdSlot extends StatelessWidget {
+  const AdSlot({super.key, required this.placement});
+  final String placement;
+  @override
+  Widget build(BuildContext context) {
+    // 会员免广告
+    if (Store.I.isMember) return const SizedBox.shrink();
+    if (!AdConfig.enabled) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.65),
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: pinkSoft, width: 2),
+        ),
+        child: Row(children: [
+          const CuteTag(Text('广告')),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text('$placement · 广告位预留（未接入广告联盟，不展示）',
+                style: const TextStyle(color: subInk, fontSize: 12)),
+          ),
+        ]),
+      );
+    }
+    return const SizedBox.shrink(); // 接入SDK后在此渲染真实广告
+  }
+}
+
+class _CheckinHomeCard extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final s = Store.I;
+    return clayCard(
+      color: yellowSoft,
+      onTap: () => push(context, const CheckinPage()),
+      child: Row(children: [
+        const StickerIcon('cake', size: 58),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('365天双人打卡',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
+            Text(
+              s.bound
+                  ? '连续 ${s.coupleStreak} 天 · 我${s.checkedToday ? '已签' : '未签'} / Ta${s.partnerCheckedToday ? '已签' : '未签'} · ${s.points}积分'
+                  : '绑定另一半后双方签到，满365天兑520积分',
+              style: const TextStyle(color: subInk, fontSize: 12, height: 1.4),
+            ),
+          ]),
+        ),
+        CuteButton(
+          onPressed: () {
+            if (!s.bound) { push(context, const BindPage()); return; }
+            toast(context, s.checkInToday());
+          },
+          child: Text(s.checkedToday ? '已签到' : '签到'),
+        ),
+      ]),
+    );
+  }
+}
+
+class _MemberHomeCard extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final s = Store.I;
+    return clayCard(
+      color: purpleSoft,
+      onTap: () => push(context, const MemberPage()),
+      child: Row(children: [
+        const StickerIcon('star', size: 58),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(s.isMember ? '会员生效中' : '开通会员',
+                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
+            Text('${s.memberLabel} · 免广告 · 补签免费 · 积分双倍',
+                style: const TextStyle(color: subInk, fontSize: 12)),
+          ]),
+        ),
+        const StickerIcon('chevron', size: 26, bare: true),
+      ]),
+    );
+  }
+}
+
+class CheckinPage extends StatelessWidget {
+  const CheckinPage({super.key});
+  @override
+  Widget build(BuildContext context) {
+    return SubPage(
+      title: '365天双人打卡',
+      child: ListenableBuilder(
+        listenable: Store.I,
+        builder: (context, _) {
+          final s = Store.I;
+          final now = DateTime.now();
+          final first = DateTime(now.year, now.month, 1);
+          final daysInMonth = DateTime(now.year, now.month + 1, 0).day;
+          return ListView(padding: const EdgeInsets.all(16), children: [
+            clayCard(
+              color: pinkSoft,
+              child: Column(children: [
+                Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
+                  _bigNum('${s.coupleStreak}', '连续双人天数'),
+                  _bigNum('${s.coupleCheckinDays}', '累计双人天数'),
+                  _bigNum('${s.points}', '积分'),
+                ]),
+                const SizedBox(height: 14),
+                CuteProgressBar(value: s.coupleStreak / 365),
+                const SizedBox(height: 8),
+                Text('距365天还差 ${365 - s.coupleStreak > 0 ? 365 - s.coupleStreak : 0} 天 · 补签卡 ${s.makeupCards} 张',
+                    style: const TextStyle(color: subInk, fontSize: 12)),
+                const SizedBox(height: 14),
+                Row(children: [
+                  Expanded(child: Column(children: [
+                    CuteAvatar(name: s.me.isEmpty ? '我' : s.me, blue: true),
+                    const SizedBox(height: 6),
+                    Text(s.checkedToday ? '我已签到' : '我未签到',
+                        style: const TextStyle(fontWeight: FontWeight.w800, color: ink)),
+                  ])),
+                  const StickerIcon('heart', size: 40, bare: true),
+                  Expanded(child: Column(children: [
+                    CuteAvatar(name: s.ta.isEmpty ? '?' : s.ta),
+                    const SizedBox(height: 6),
+                    Text(!s.bound ? '未绑定' : (s.partnerCheckedToday ? 'Ta已签到' : 'Ta未签到'),
+                        style: const TextStyle(fontWeight: FontWeight.w800, color: ink)),
+                  ])),
+                ]),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: CuteButton(
+                    onPressed: () {
+                      if (!s.bound) { push(context, const BindPage()); return; }
+                      toast(context, s.checkInToday());
+                    },
+                    icon: 'heart',
+                    child: Text(s.checkedToday ? '今天已签到' : '今日签到'),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(children: [
+                  Expanded(child: CuteButton(
+                    secondary: true,
+                    onPressed: () => toast(context, s.makeupYesterday()),
+                    child: Text(s.isMember ? '补签昨天(会员免费)' : '补签昨天(卡/50积分)'),
+                  )),
+                  const SizedBox(width: 10),
+                  Expanded(child: CuteButton(
+                    secondary: true,
+                    onPressed: () => toast(context,
+                        AdConfig.enabled ? '正在加载激励视频' : '激励视频广告未接入，接入后看广告得补签卡'),
+                    child: const Text('看广告得补签卡'),
+                  )),
+                ]),
+              ]),
+            ),
+            const SizedBox(height: 14),
+            clayCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${now.year}年${now.month}月打卡日历',
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
+              const SizedBox(height: 6),
+              const Text('粉=双方都签 · 黄=只有一方签', style: TextStyle(color: subInk, fontSize: 12)),
+              const SizedBox(height: 12),
+              GridView.count(
+                crossAxisCount: 7, shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                mainAxisSpacing: 6, crossAxisSpacing: 6,
+                children: [
+                  for (var d = 1; d <= daysInMonth; d++)
+                    Builder(builder: (_) {
+                      final k = Store.dayKey(DateTime(first.year, first.month, d));
+                      final mine = s.myCheckins.contains(k);
+                      final ta = s.partnerCheckins.contains(k);
+                      final bg = mine && ta ? cutePink : (mine || ta ? yellowSoft : Colors.white);
+                      return Container(
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: bg, shape: BoxShape.circle,
+                          border: Border.all(color: pinkSoft, width: 2),
+                        ),
+                        child: Text('$d',
+                            style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: mine && ta ? Colors.white : ink)),
+                      );
+                    }),
+                ],
+              ),
+            ])),
+            const SizedBox(height: 14),
+            clayCard(color: yellowSoft, child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('里程碑奖励',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
+              const SizedBox(height: 8),
+              for (final e in Store.milestones.entries)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Row(children: [
+                    StickerIcon(s.claimedMilestones.contains('ms-${e.key}') ? 'check' : 'star',
+                        size: 30, bare: true),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text('连续${e.key}天 +${e.value}积分',
+                        style: const TextStyle(color: ink))),
+                    CuteTag(Text(s.claimedMilestones.contains('ms-${e.key}') ? '已发放' : '未达成')),
+                  ]),
+                ),
+              const SizedBox(height: 8),
+              SizedBox(width: double.infinity, child: CuteButton(
+                onPressed: () => toast(context, s.redeem520()),
+                child: const Text('满365天兑换520积分'),
+              )),
+            ])),
+            const SizedBox(height: 14),
+            const AdSlot(placement: '打卡页信息流'),
+            const SizedBox(height: 14),
+            const Text(
+              '活动规则：双方每天都签到才计连续天数；断签可用补签卡/积分/会员免费补昨天。'
+              '满365天可兑换520积分，用于兑换会员时长或抽奖资格；积分不是现金，不承诺必得现金奖励。'
+              '奖池与兑换由广告、会员等运营收入覆盖，具体兑换以运营核对与当期规则为准。'
+              '刷签、改系统时间等作弊行为取消资格。',
+              style: TextStyle(color: subInk, fontSize: 12, height: 1.6),
+            ),
+          ]);
+        },
+      ),
+    );
+  }
+  Widget _bigNum(String v, String label) => Column(children: [
+        Text(v, style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: ink)),
+        Text(label, style: const TextStyle(color: subInk, fontSize: 12)),
+      ]);
+}
+
+class MemberPage extends StatefulWidget {
+  const MemberPage({super.key});
+  @override
+  State<MemberPage> createState() => _MemberPageState();
+}
+
+class _MemberPageState extends State<MemberPage> {
+  String _plan = 'quarter';
+  static const _plans = <String, (String, String, String)>{
+    'month': ('月卡', '¥12', '30天'),
+    'quarter': ('季卡', '¥30', '90天 · 约¥10/月'),
+    'year': ('年卡', '¥98', '365天 · 约¥8.2/月'),
+  };
+
+  void _pay(String channel) {
+    final plan = _plans[_plan]!;
+    final orderNo =
+        'XF${DateTime.now().millisecondsSinceEpoch}${Random().nextInt(9000) + 1000}';
+    showDialog<void>(
+      context: context,
+      builder: (dctx) => AlertDialog(
+        backgroundColor: const Color(0xFFFFF9FB),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(32)),
+        title: Text('$channel支付 · ${plan.$1} ${plan.$2}',
+            style: const TextStyle(fontWeight: FontWeight.w900, color: ink)),
+        content: Text(
+          '订单号：$orderNo\n\n'
+          '支付通道尚未接通，暂不能收款，也不会开通会员。\n'
+          '接通需要：①微信开放平台注册移动应用并绑定商户号、开通App支付场景'
+          '（小程序经营场景不能直接给App收款）；②服务端下单签名与支付回调验真；'
+          '③回调确认到账后自动开通会员。\n'
+          '支付宝同理需开放平台应用与App支付签约。',
+          style: const TextStyle(color: subInk, height: 1.55),
+        ),
+        actions: [
+          CuteButton(
+              secondary: true,
+              onPressed: () => Navigator.of(dctx).pop(),
+              child: const Text('知道了')),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SubPage(
+      title: '会员中心',
+      child: ListenableBuilder(
+        listenable: Store.I,
+        builder: (context, _) {
+          final s = Store.I;
+          return ListView(padding: const EdgeInsets.all(16), children: [
+            clayCard(color: purpleSoft, child: Row(children: [
+              const StickerIcon('star', size: 62),
+              const SizedBox(width: 12),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(s.isMember ? '会员生效中' : '免费版',
+                    style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: ink)),
+                Text(s.memberLabel, style: const TextStyle(color: subInk)),
+                Text('积分 ${s.points} · 补签卡 ${s.makeupCards}',
+                    style: const TextStyle(color: subInk, fontSize: 12)),
+              ])),
+            ])),
+            const SizedBox(height: 14),
+            clayCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('会员权益',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
+              const SizedBox(height: 10),
+              for (final t in const [
+                '免广告（开屏/信息流/激励位）',
+                '365打卡补签免费、签到积分双倍',
+                '专属主题与贴纸（后续版本陆续开放）',
+                '定位轨迹更长回放（后端接入后开放）',
+                '一起看片优先同步通道（后端接入后开放）',
+              ])
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Row(children: [
+                    const StickerIcon('check', size: 28, bare: true),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(t, style: const TextStyle(color: ink))),
+                  ]),
+                ),
+            ])),
+            const SizedBox(height: 14),
+            Row(children: [
+              for (final e in _plans.entries) ...[
+                Expanded(child: GestureDetector(
+                  onTap: () => setState(() => _plan = e.key),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 6),
+                    decoration: BoxDecoration(
+                      color: _plan == e.key ? pinkSoft : Colors.white,
+                      borderRadius: BorderRadius.circular(28),
+                      border: Border.all(
+                          color: _plan == e.key ? cutePink : pinkSoft, width: 2.5),
+                    ),
+                    child: Column(children: [
+                      Text(e.value.$1,
+                          style: const TextStyle(fontWeight: FontWeight.w900, color: ink)),
+                      Text(e.value.$2,
+                          style: const TextStyle(
+                              fontSize: 22, fontWeight: FontWeight.w900, color: ink)),
+                      Text(e.value.$3,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: subInk, fontSize: 11)),
+                    ]),
+                  ),
+                )),
+                if (e.key != 'year') const SizedBox(width: 10),
+              ],
+            ]),
+            const SizedBox(height: 16),
+            SizedBox(width: double.infinity, child: CuteButton(
+              onPressed: () => _pay('微信'),
+              child: const Text('微信支付开通'),
+            )),
+            const SizedBox(height: 10),
+            SizedBox(width: double.infinity, child: CuteButton(
+              secondary: true,
+              onPressed: () => _pay('支付宝'),
+              child: const Text('支付宝开通'),
+            )),
+            const SizedBox(height: 14),
+            const Text(
+              '收款说明：会员费经微信/支付宝商户号结算到经营者结算账户（费率以签约类目为准）。'
+              '当前商户号若只有小程序经营场景，不能直接用于App收款，需新增App支付场景并绑定移动应用；'
+              'App支付场景开通后长期有效。支付成功以服务端回调验真为准，未接通前不会扣款、不会开通。'
+              '价格为当前定价方案，正式售卖前可在后台调整。',
+              style: TextStyle(color: subInk, fontSize: 12, height: 1.6),
+            ),
+          ]);
+        },
+      ),
     );
   }
 }

@@ -142,6 +142,7 @@ class SyncService {
   void Function(Map<String, dynamic> msg)? onPartner;
   void Function(bool connected)? onConn;
   Map<String, dynamic> Function()? statusProvider;
+  List<String> Function()? checkinProvider;
 
   bool get active => code.isNotEmpty;
 
@@ -159,7 +160,11 @@ class SyncService {
         if (m['from'] == myId) return;
         onPartner?.call(m);
         // 对方上线/打招呼时回一份自己的状态, 让对方立刻看到 WiFi/电量/位置
-        if (m['type'] == 'hello') publishStatus();
+        if (m['type'] == 'hello') {
+          publishStatus();
+          final ds = checkinProvider?.call();
+          if (ds != null && ds.isNotEmpty) publishCheckinState(ds);
+        }
       },
       onStatus: (ok) {
         connected = ok;
@@ -204,6 +209,12 @@ class SyncService {
   void publishReport(String text) => publish({'type': 'report', 'text': text});
 
   void publishChat(String text) => publish({'type': 'chat', 'text': text});
+
+  void publishCheckin(String date) =>
+      publish({'type': 'checkin', 'date': date});
+
+  void publishCheckinState(List<String> dates) =>
+      publish({'type': 'checkin_state', 'dates': dates});
 
   void publishToolRequest(String tool) =>
       publish({'type': 'tool_request', 'tool': tool});
