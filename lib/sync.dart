@@ -203,6 +203,8 @@ class SyncService {
 
   void publishReport(String text) => publish({'type': 'report', 'text': text});
 
+  void publishChat(String text) => publish({'type': 'chat', 'text': text});
+
   void publishToolRequest(String tool) =>
       publish({'type': 'tool_request', 'tool': tool});
 

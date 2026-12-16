@@ -4,6 +4,7 @@
 // 功能: 定位轨迹 / 自动报备 / 在线点菜 / 心动日常 / 纪念日 / 锁屏状态 /
 //       一键锁机 / 实时截屏 / 实时语音 / 一起看片 / 紧急联系 / 双人绑定
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:android_intent_plus/android_intent.dart';
@@ -90,9 +91,14 @@ class Store extends ChangeNotifier {
   Store._();
   static final Store I = Store._();
 
-  String me = '东东';
-  String ta = '亮亮';
-  DateTime startDay = DateTime(2026, 9, 25);
+  // 公开版空状态: 不预置任何人的名字/日期, 新用户自己填
+  String me = '';
+  String ta = '';
+  DateTime? startDay;
+  bool loaded = false;
+  String get displayMe => me.isEmpty ? '我' : me;
+  String get displayTa => ta.isEmpty ? '另一半' : ta;
+  bool get hasStartDay => startDay != null;
   // 配对码: myCode 随机生成发给另一半; coupleCode 是绑定后双方共用的频道码
   String myCode = '';
   String coupleCode = '';
@@ -107,7 +113,7 @@ class Store extends ChangeNotifier {
   String myWifi = '';
   bool partnerOnline = false;
   bool syncConnected = false;
-  final List<String> realReports = [];
+  final List<ChatItem> timeline = [];
 
   String get partnerWifiLabel =>
       partnerWifi.isNotEmpty ? partnerWifi : (bound ? '等待对方同步' : '绑定后显示');
@@ -116,28 +122,56 @@ class Store extends ChangeNotifier {
     return Geolocator.distanceBetween(myLat!, myLng!, partnerLat!, partnerLng!) / 1000;
   }
   final Map<String, bool> toggles = {
-    '定位共享': true,
-    '自动报备': true,
-    'App 使用记录': true,
+    '定位共享': false,
+    '自动报备': false,
+    'App 使用记录': false,
     '屏幕共享': false,
-    '纪念日每天提醒': true,
-    '开屏显示天数': true,
+    '纪念日每天提醒': false,
+    '开屏显示天数': false,
   };
   final Set<String> checked = {};
   final List<String> messages = [];
   String? todayDish;
   final Map<String, int> votes = {};
 
-  int get days => DateTime.now().difference(startDay).inDays + 1;
-  int get to100 => ((days ~/ 100) + 1) * 100 - days;
+  int get days =>
+      startDay == null ? 0 : DateTime.now().difference(startDay!).inDays + 1;
+  int get to100 => days == 0 ? 0 : ((days ~/ 100) + 1) * 100 - days;
+  int? get toAnniversary {
+    if (startDay == null) return null;
+    final now = DateTime.now();
+    var next = DateTime(now.year, startDay!.month, startDay!.day);
+    if (!next.isAfter(DateTime(now.year, now.month, now.day))) {
+      next = DateTime(now.year + 1, startDay!.month, startDay!.day);
+    }
+    return next.difference(DateTime(now.year, now.month, now.day)).inDays;
+  }
 
   static String _randomCode() =>
       (100000 + Random.secure().nextInt(900000)).toString();
 
   Future<void> load() async {
     final p = await SharedPreferences.getInstance();
-    me = p.getString('me') ?? me;
-    ta = p.getString('ta') ?? ta;
+    // 旧演示版预置了名字/清单等假数据, 公开版首次启动清掉, 从空状态开始
+    if (!(p.getBool('publicEmptyV1') ?? false)) {
+      for (final k in ['me', 'ta', 'startDay', 'checked', 'dish', 'timeline']) {
+        await p.remove(k);
+      }
+      await p.setBool('publicEmptyV1', true);
+    }
+    me = p.getString('me') ?? '';
+    ta = p.getString('ta') ?? '';
+    final sd = p.getString('startDay');
+    startDay = sd == null ? null : DateTime.tryParse(sd);
+    try {
+      final raw = p.getString('timeline');
+      if (raw != null) {
+        timeline
+          ..clear()
+          ..addAll((jsonDecode(raw) as List)
+              .map((e) => ChatItem.fromJson(e as Map<String, dynamic>)));
+      }
+    } catch (_) {}
     myCode = p.getString('myCode') ?? '';
     if (myCode.isEmpty) {
       myCode = _randomCode();
@@ -150,6 +184,7 @@ class Store extends ChangeNotifier {
     for (final k in toggles.keys.toList()) {
       toggles[k] = p.getBool('tg_$k') ?? toggles[k]!;
     }
+    loaded = true;
     notifyListeners();
     _startSync();
     refreshMyStatus(report: true);
@@ -159,6 +194,13 @@ class Store extends ChangeNotifier {
     final p = await SharedPreferences.getInstance();
     await p.setString('me', me);
     await p.setString('ta', ta);
+    if (startDay != null) {
+      await p.setString('startDay', startDay!.toIso8601String());
+    } else {
+      await p.remove('startDay');
+    }
+    await p.setString(
+        'timeline', jsonEncode(timeline.map((e) => e.toJson()).toList()));
     await p.setString('myCode', myCode);
     await p.setString('coupleCode', coupleCode);
     await p.setString('partnerPhone', partnerPhone);
@@ -194,7 +236,25 @@ class Store extends ChangeNotifier {
       coupleCode = '';
       partnerOnline = false;
       partnerWifi = '';
+      partnerBattery = null;
+      partnerCharging = false;
+      partnerLat = null;
+      partnerLng = null;
+      timeline.clear();
     });
+  }
+
+  static String _hhmm(DateTime t) =>
+      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
+  /// 真聊天: 本地显示 + 经情侣码频道发给对方, 没有自动回复
+  void sendChat(String text) {
+    final t = text.trim();
+    if (t.isEmpty || !bound) return;
+    timeline.add(ChatItem(t, mine: true, time: _hhmm(DateTime.now())));
+    notifyListeners();
+    save();
+    SyncService.I.publishChat(t);
   }
 
   void _startSync() {
@@ -211,7 +271,7 @@ class Store extends ChangeNotifier {
       notifyListeners();
     };
     SyncService.I.onPartner = _onPartner;
-    SyncService.I.start(coupleCode, me);
+    SyncService.I.start(coupleCode, displayMe);
   }
 
   int? _myBattery;
@@ -219,7 +279,12 @@ class Store extends ChangeNotifier {
 
   void _onPartner(Map<String, dynamic> m) {
     partnerOnline = true;
-    final name = m['name'] as String? ?? ta;
+    final name = (m['name'] as String?)?.trim() ?? '';
+    if (name.isNotEmpty && name != ta) {
+      ta = name;
+      save();
+    }
+    final displayName = name.isEmpty ? displayTa : name;
     switch (m['type']) {
       case 'status':
       case 'hello':
@@ -233,16 +298,28 @@ class Store extends ChangeNotifier {
         break;
       case 'report':
         final t = m['text'] as String? ?? '';
-        if (t.isNotEmpty) realReports.insert(0, t);
+        if (t.isNotEmpty) {
+          timeline.add(ChatItem(t,
+              mine: false, time: _hhmm(DateTime.now()), isReport: true));
+          save();
+        }
+        break;
+      case 'chat':
+        final t = m['text'] as String? ?? '';
+        if (t.isNotEmpty) {
+          timeline.add(
+              ChatItem(t, mine: false, time: _hhmm(DateTime.now())));
+          save();
+        }
         break;
       case 'tool_request':
-        _showToolRequest(name, m['tool'] as String? ?? '');
+        _showToolRequest(displayName, m['tool'] as String? ?? '');
         break;
       case 'tool_reply':
         final ctx = navKey.currentContext;
         if (ctx != null) {
           toast(ctx,
-              m['accepted'] == true ? '$name 已同意你的请求' : '$name 拒绝了你的请求');
+              m['accepted'] == true ? '$displayName 已同意你的请求' : '$displayName 拒绝了你的请求');
         }
         break;
     }
@@ -288,7 +365,7 @@ class Store extends ChangeNotifier {
       final clean = (wifi ?? '').replaceAll('"', '').trim();
       if (clean.isNotEmpty && clean != '<unknown ssid>') {
         if (report && clean != myWifi && bound) {
-          SyncService.I.publishReport('Ta 连接了 WiFi「$clean」');
+          SyncService.I.publishReport('$displayMe 连接了 WiFi「$clean」');
         }
         myWifi = clean;
       }
@@ -312,7 +389,7 @@ class Store extends ChangeNotifier {
     notifyListeners();
     if (bound) SyncService.I.publishStatus();
     if (report && bound) {
-      SyncService.I.publishReport('Ta 打开了情侣空间');
+      SyncService.I.publishReport('$displayMe 打开了情侣空间');
     }
   }
 
@@ -321,6 +398,23 @@ class Store extends ChangeNotifier {
     notifyListeners();
     save();
   }
+}
+
+class ChatItem {
+  const ChatItem(this.text,
+      {required this.mine, required this.time, this.isReport = false});
+  final String text;
+  final bool mine;
+  final String time;
+  final bool isReport;
+  Map<String, dynamic> toJson() =>
+      {'text': text, 'mine': mine, 'time': time, 'isReport': isReport};
+  factory ChatItem.fromJson(Map<String, dynamic> j) => ChatItem(
+        j['text'] as String? ?? '',
+        mine: j['mine'] == true,
+        time: j['time'] as String? ?? '',
+        isReport: j['isReport'] == true,
+      );
 }
 
 class Shell extends StatefulWidget {
@@ -354,7 +448,7 @@ class _ShellState extends State<Shell> {
           'anniv': const AnniversaryPage(),
           'track': const TrackPage(),
           'watch': WatchPage(
-              me: Store.I.me, ta: Store.I.ta,
+              me: Store.I.displayMe, ta: Store.I.displayTa,
               defaultRoom: Store.I.bound ? Store.I.coupleCode : ''),
         };
         final w = pages[page];
@@ -365,6 +459,20 @@ class _ShellState extends State<Shell> {
 
   @override
   Widget build(BuildContext context) {
+    final q = Uri.base.queryParameters;
+    final preview = q.containsKey('tab') || q.containsKey('page');
+    return ListenableBuilder(
+      listenable: Store.I,
+      builder: (context, _) {
+        if (!preview && Store.I.loaded && Store.I.me.isEmpty) {
+          return const OnboardingPage();
+        }
+        return _shellBody(context);
+      },
+    );
+  }
+
+  Widget _shellBody(BuildContext context) {
     final pages = [
       const HomePage(),
       const ReportPage(),
@@ -600,6 +708,119 @@ class CountUp extends StatelessWidget {
   );
 }
 
+// ---------- 新用户引导: 填自己的名字 ----------
+
+class OnboardingPage extends StatefulWidget {
+  const OnboardingPage({super.key});
+  @override
+  State<OnboardingPage> createState() => _OnboardingPageState();
+}
+
+class _OnboardingPageState extends State<OnboardingPage> {
+  final _nameCtrl = TextEditingController();
+  DateTime? _startDay;
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickDay() async {
+    final now = DateTime.now();
+    final d = await showDatePicker(
+      context: context,
+      initialDate: _startDay ?? now,
+      firstDate: DateTime(2000),
+      lastDate: now,
+    );
+    if (d != null) setState(() => _startDay = d);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: cream,
+      body: CuteBackground(
+        child: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.all(20),
+            children: [
+              const SizedBox(height: 40),
+              const Center(child: StickerIcon('hearts', size: 110)),
+              const SizedBox(height: 18),
+              const Text('欢迎来到情侣空间',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                      fontSize: 27, fontWeight: FontWeight.w900, color: ink)),
+              const SizedBox(height: 8),
+              const Text('先填你的名字，再用随机配对码绑定另一半。\n绑定前不会有任何对方的数据。',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: subInk, height: 1.6)),
+              const SizedBox(height: 28),
+              clayCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('你的名字',
+                        style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: ink)),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: _nameCtrl,
+                      maxLength: 12,
+                      decoration: cuteInput('比如你的昵称'),
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            _startDay == null
+                                ? '在一起的日子（可选）'
+                                : '在一起：${_startDay!.year}-${_startDay!.month}-${_startDay!.day}',
+                            style: const TextStyle(color: subInk),
+                          ),
+                        ),
+                        CuteButton(
+                          secondary: true,
+                          onPressed: _pickDay,
+                          child: const Text('选择日期'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    SizedBox(
+                      width: double.infinity,
+                      child: CuteButton(
+                        onPressed: () {
+                          final name = _nameCtrl.text.trim();
+                          if (name.isEmpty) {
+                            toast(context, '先填你的名字');
+                            return;
+                          }
+                          Store.I.update(() {
+                            Store.I.me = name;
+                            Store.I.startDay = _startDay;
+                          });
+                        },
+                        icon: 'heart',
+                        child: const Text('进入我们的空间'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 // ---------- 首页 ----------
 
 class HomePage extends StatelessWidget {
@@ -636,34 +857,48 @@ class HomePage extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                '${s.me} 和 ${s.ta} 在一起',
+                                s.bound
+                                    ? '${s.displayMe} 和 ${s.displayTa} 在一起'
+                                    : '还没绑定另一半',
                                 style: const TextStyle(color: subInk),
                               ),
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  CountUp(
-                                    s.days,
-                                    style: const TextStyle(
-                                      fontSize: 40,
-                                      fontWeight: FontWeight.w900,
-                                      color: ink,
-                                      height: 1.1,
+                              if (s.hasStartDay)
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    CountUp(
+                                      s.days,
+                                      style: const TextStyle(
+                                        fontSize: 40,
+                                        fontWeight: FontWeight.w900,
+                                        color: ink,
+                                        height: 1.1,
+                                      ),
                                     ),
-                                  ),
-                                  const Padding(
-                                    padding: EdgeInsets.only(bottom: 6, left: 4),
-                                    child: Text('天'),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Padding(
-                                    padding: const EdgeInsets.only(bottom: 6),
-                                    child: CuteTag(
-                                      Text('距 ${s.days + s.to100} 天还有 ${s.to100} 天'),
+                                    const Padding(
+                                      padding:
+                                          EdgeInsets.only(bottom: 6, left: 4),
+                                      child: Text('天'),
                                     ),
-                                  ),
-                                ],
-                              ),
+                                    const SizedBox(width: 10),
+                                    Padding(
+                                      padding: const EdgeInsets.only(bottom: 6),
+                                      child: CuteTag(
+                                        Text(
+                                            '距 ${s.days + s.to100} 天还有 ${s.to100} 天'),
+                                      ),
+                                    ),
+                                  ],
+                                )
+                              else
+                                const Padding(
+                                  padding: EdgeInsets.only(top: 6),
+                                  child: Text('点这里设置在一起的日子',
+                                      style: TextStyle(
+                                          fontSize: 17,
+                                          fontWeight: FontWeight.w800,
+                                          color: ink)),
+                                ),
                             ],
                           ),
                         ),
@@ -679,14 +914,14 @@ class HomePage extends StatelessWidget {
                       children: [
                         Row(
                           children: [
-                            CuteAvatar(name: s.ta),
+                            CuteAvatar(name: s.ta.isEmpty ? '?' : s.ta),
                             const SizedBox(width: 12),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    s.ta,
+                                    s.displayTa,
                                     style: const TextStyle(
                                       fontSize: 17,
                                       fontWeight: FontWeight.w700,
@@ -709,13 +944,13 @@ class HomePage extends StatelessWidget {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceAround,
                           children: [
-                            const _Stat(Icons.directions_walk, '9,732', '今日步数'),
+                            const _Stat(Icons.directions_walk, '--', '今日步数'),
                             _Stat(Icons.battery_charging_full,
                                 s.partnerBattery != null ? '${s.partnerBattery}%' : '--',
                                 s.partnerCharging ? '充电中' : '对方电量'),
                             // 通用 WiFi: 标题 WiFi, 下面是对方正在连接的 WiFi 名
                             _Stat(Icons.wifi, 'WiFi', s.partnerWifiLabel),
-                            const _Stat(Icons.wb_sunny_outlined, '晴 -6°', '对方天气'),
+                            const _Stat(Icons.wb_sunny_outlined, '--', '对方天气'),
                           ],
                         ),
                       ],
@@ -750,43 +985,44 @@ class HomePage extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 14),
-                  // 今日停留 + 运动
+                  // 今日停留: 没有真实同步数据时只显示空状态
                   clayCard(
                     onTap: () => push(context, const TrackPage()),
                     child: Row(
                       children: [
-                        Expanded(
+                        const Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text(
-                                '今日停留 · 3 个地方',
+                              Text(
+                                '今日停留',
                                 style: TextStyle(
                                   fontWeight: FontWeight.w700,
                                   color: ink,
                                   fontSize: 16,
                                 ),
                               ),
-                              const SizedBox(height: 10),
-                              _stay('家', '07:12 – 08:03'),
-                              _stay('学校', '08:21 – 17:40'),
-                              _stay('超市', '18:05 – 18:32', last: true),
+                              SizedBox(height: 8),
+                              Text(
+                                '暂无停留记录。绑定另一半并开启定位后，这里会显示对方今天停留过的地方。',
+                                style: TextStyle(color: subInk, height: 1.5),
+                              ),
                             ],
                           ),
                         ),
-                        CuteRing(value: 0.78, size: 104, color: green,
+                        CuteRing(value: 0, size: 104, color: green,
                           child: const Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Text(
-                                '9,732',
+                                '--',
                                 style: TextStyle(
                                   fontWeight: FontWeight.w800,
                                   color: ink,
                                 ),
                               ),
                               Text(
-                                '步 · 389 千卡',
+                                '今日步数',
                                 style: TextStyle(fontSize: 10, color: subInk),
                               ),
                             ],
@@ -804,31 +1040,6 @@ class HomePage extends StatelessWidget {
     );
   }
 
-  Widget _stay(String place, String time, {bool last = false}) => Padding(
-    padding: const EdgeInsets.only(bottom: 8),
-    child: Row(
-      children: [
-        Column(
-          children: [
-            Container(
-              width: 9,
-              height: 9,
-              decoration: const BoxDecoration(
-                color: pink,
-                shape: BoxShape.circle,
-              ),
-            ),
-            if (!last)
-              Container(width: 2, height: 14, color: pinkSoft),
-          ],
-        ),
-        const SizedBox(width: 10),
-        Text(place, style: const TextStyle(color: ink, fontWeight: FontWeight.w600)),
-        const SizedBox(width: 8),
-        Text(time, style: const TextStyle(color: subInk, fontSize: 12)),
-      ],
-    ),
-  );
 }
 
 class _Stat extends StatelessWidget {
@@ -877,14 +1088,7 @@ class _Entry extends StatelessWidget {
 }
 
 // ---------- 自动报备 / 消息 ----------
-
-class _Bubble {
-  const _Bubble(this.text, {this.mine = false, this.time = '', this.icon});
-  final String text;
-  final bool mine;
-  final String time;
-  final IconData? icon;
-}
+// 真同步: 消息和对方报备经情侣码频道收发 (Store.timeline), 无演示气泡、无自动回复
 
 class ReportPage extends StatefulWidget {
   const ReportPage({super.key});
@@ -895,188 +1099,172 @@ class ReportPage extends StatefulWidget {
 class _ReportPageState extends State<ReportPage> {
   final _ctrl = TextEditingController();
   final _scroll = ScrollController();
-  late final List<_Bubble> _items = [
-    const _Bubble('Ta 起床了', time: '07:12', icon: Icons.wb_sunny_outlined),
-    const _Bubble('Ta 打开了心动日常', time: '07:15', icon: Icons.favorite_border),
-    const _Bubble('Ta 连接了 WiFi', time: '07:16', icon: Icons.wifi),
-    const _Bubble('Ta 出门了，正在前往学校', time: '08:03', icon: Icons.directions_walk),
-    const _Bubble('Ta 到达学校', time: '08:21', icon: Icons.location_on_outlined),
-    const _Bubble('早呀，今天也要好好吃饭', mine: true, time: '08:25'),
-    const _Bubble('知道啦，你也是', time: '08:26'),
-    const _Bubble('Ta 打开了微信', time: '12:30', icon: Icons.chat_bubble_outline),
-    const _Bubble('Ta 手机开始充电（84%）', time: '13:02', icon: Icons.battery_charging_full),
-    const _Bubble('Ta 连续使用手机 406 分钟', time: '18:40', icon: Icons.phone_android_outlined),
-    const _Bubble('Ta 解锁了屏幕', time: '19:05', icon: Icons.lock_open_outlined),
-  ];
-  bool _typing = false;
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
 
   void _send() {
     final t = _ctrl.text.trim();
     if (t.isEmpty) return;
-    setState(() {
-      _items.add(_Bubble(t, mine: true, time: '刚刚'));
-      _ctrl.clear();
-      _typing = true;
-    });
-    _toBottom();
-    Timer(const Duration(milliseconds: 1400), () {
-      if (!mounted) return;
-      setState(() {
-        _typing = false;
-        _items.add(const _Bubble('收到啦，想你', time: '刚刚'));
-      });
-      _toBottom();
-    });
+    Store.I.sendChat(t);
+    _ctrl.clear();
   }
 
-  void _simulate() {
-    const pool = [
-      _Bubble('Ta 打开了抖音', time: '刚刚', icon: Icons.music_note_outlined),
-      _Bubble('Ta 连接了移动数据', time: '刚刚', icon: Icons.signal_cellular_alt),
-      _Bubble('Ta 到达超市', time: '刚刚', icon: Icons.shopping_bag_outlined),
-      _Bubble('Ta 有一通去电记录', time: '刚刚', icon: Icons.call_outlined),
-    ];
-    setState(() => _items.add(pool[Random().nextInt(pool.length)]));
-    _toBottom();
+  Widget _empty(Store s) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: clayCard(
+          color: pinkSoft,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const StickerIcon('hearts', size: 84),
+              const SizedBox(height: 12),
+              Text(
+                s.bound ? '还没有消息' : '还没绑定另一半',
+                style: const TextStyle(
+                    fontSize: 19, fontWeight: FontWeight.w900, color: ink),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                s.bound
+                    ? '对方的自动报备和聊天会出现在这里。\n发一句试试，只有对方能收到。'
+                    : '绑定后这里才是你们的聊天和自动报备。\n未绑定时不会有任何对方的消息。',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: subInk, height: 1.6),
+              ),
+              if (!s.bound) ...[
+                const SizedBox(height: 16),
+                CuteButton(
+                  onPressed: () => push(context, const BindPage()),
+                  icon: 'hearts',
+                  child: const Text('去双人绑定'),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
-  void _toBottom() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scroll.hasClients) {
-        _scroll.animateTo(
-          _scroll.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 380),
-          curve: Curves.easeOutCubic,
-        );
-      }
-    });
+  Widget _bubble(ChatItem b) {
+    return Align(
+      alignment: b.mine ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        constraints: const BoxConstraints(maxWidth: 300),
+        decoration: BoxDecoration(
+          gradient: b.mine
+              ? const LinearGradient(colors: [Color(0xFFFF9EB8), cutePink])
+              : null,
+          color: b.mine
+              ? null
+              : (b.isReport ? const Color(0xFFFFF7E3) : Colors.white),
+          borderRadius: BorderRadius.only(
+            topLeft: const Radius.circular(26),
+            topRight: const Radius.circular(26),
+            bottomLeft: Radius.circular(b.mine ? 26 : 8),
+            bottomRight: Radius.circular(b.mine ? 8 : 26),
+          ),
+          border: Border.all(color: Colors.white, width: 2),
+          boxShadow: [
+            BoxShadow(
+              color: ink.withValues(alpha: 0.05),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (b.isReport) ...[
+              const StickerIcon('chat', size: 30, bare: true),
+              const SizedBox(width: 8),
+            ],
+            Flexible(
+              child: Text(
+                b.text,
+                style: TextStyle(
+                  color: b.mine ? Colors.white : ink,
+                  fontSize: 15,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              b.time,
+              style: TextStyle(
+                fontSize: 10,
+                color: b.mine ? Colors.white70 : subInk,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: [
-        pageTitle('自动报备', '双方同意开启 · 打开应用、到达离开、充电都会报备'),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(
-            children: [
-              Expanded(
-                child: CuteButton(
-                  onPressed: _simulate,
-                  icon: 'bolt',
-                  child: const Text('模拟一条报备'),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 8),
-        Expanded(
-          child: ListView.builder(
-            controller: _scroll,
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-            itemCount: _items.length + (_typing ? 1 : 0),
-            itemBuilder: (context, i) {
-              if (i == _items.length) {
-                return const Padding(
-                  padding: EdgeInsets.only(top: 6),
-                  child: Text('对方正在输入…', style: TextStyle(color: subInk, fontSize: 12)),
-                );
-              }
-              final b = _items[i];
-              return TweenAnimationBuilder<double>(
-                tween: Tween(begin: 0, end: 1),
-                duration: const Duration(milliseconds: 360),
-                curve: Curves.easeOutBack,
-                builder: (_, v, child) => Opacity(
-                  opacity: v.clamp(0, 1),
-                  child: Transform.translate(
-                    offset: Offset(0, 14 * (1 - v)),
-                    child: child,
-                  ),
-                ),
-                child: Align(
-                  alignment: b.mine ? Alignment.centerRight : Alignment.centerLeft,
-                  child: Container(
-                    margin: const EdgeInsets.only(bottom: 10),
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    constraints: const BoxConstraints(maxWidth: 300),
-                    decoration: BoxDecoration(
-                      gradient: b.mine
-                          ? const LinearGradient(colors: [Color(0xFFFF9EB8), cutePink])
-                          : null,
-                      color: b.mine
-                          ? null
-                          : (b.icon != null ? const Color(0xFFFFF7E3) : Colors.white),
-                      borderRadius: BorderRadius.only(
-                        topLeft: const Radius.circular(26),
-                        topRight: const Radius.circular(26),
-                        bottomLeft: Radius.circular(b.mine ? 26 : 8),
-                        bottomRight: Radius.circular(b.mine ? 8 : 26),
-                      ),
-                      border: Border.all(color: Colors.white, width: 2),
-                      boxShadow: [
-                        BoxShadow(
-                          color: ink.withValues(alpha: 0.05),
-                          blurRadius: 10,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
+    return ListenableBuilder(
+      listenable: Store.I,
+      builder: (context, _) {
+        final s = Store.I;
+        final items = s.timeline;
+        return Column(
+          children: [
+            pageTitle(
+                '消息',
+                s.bound
+                    ? (s.partnerOnline
+                        ? '${s.displayTa} 在线 · 自动报备和聊天在这里'
+                        : '已绑定 ${s.displayTa} · 等对方打开 App')
+                    : '绑定另一半后，聊天和自动报备在这里'),
+            Expanded(
+              child: items.isEmpty
+                  ? _empty(s)
+                  : ListView.builder(
+                      controller: _scroll,
+                      reverse: true,
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                      itemCount: items.length,
+                      itemBuilder: (context, i) =>
+                          _bubble(items[items.length - 1 - i]),
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (b.icon != null) ...[
-                          StickerIcon(stickerKindFor(b.icon!), size: 30, bare: true),
-                          const SizedBox(width: 8),
-                        ],
-                        Flexible(
-                          child: Text(
-                            b.text,
-                            style: TextStyle(
-                              color: b.mine ? Colors.white : ink,
-                              fontSize: 15,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          b.time,
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: b.mine ? Colors.white70 : subInk,
-                          ),
-                        ),
-                      ],
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _ctrl,
+                      enabled: s.bound,
+                      decoration:
+                          cuteInput(s.bound ? '和 Ta 说点什么…' : '绑定后才能聊天'),
+                      onSubmitted: (_) => _send(),
                     ),
                   ),
-                ),
-              );
-            },
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _ctrl,
-                  decoration: cuteInput('和 Ta 说点什么…'),
-                  onSubmitted: (_) => _send(),
-                ),
+                  const SizedBox(width: 10),
+                  CuteButton(
+                    onPressed: s.bound ? _send : null,
+                    icon: 'send',
+                    child: const Text('发送'),
+                  ),
+                ],
               ),
-              const SizedBox(width: 10),
-              CuteButton(
-                onPressed: _send,
-                icon: 'send',
-                child: const Text('发送'),
-              ),
-            ],
-          ),
-        ),
-      ],
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -1100,7 +1288,7 @@ class DiscoverPage extends StatelessWidget {
                 context,
                 Icons.restaurant_outlined,
                 '今天吃什么',
-                '随机抽菜 · 双人投票定菜单',
+                '随机抽菜 · 投票定菜单',
                 yellowSoft,
                 yellow,
                 () => push(context, const FoodPage()),
@@ -1124,8 +1312,8 @@ class DiscoverPage extends StatelessWidget {
                 () => push(
                   context,
                   WatchPage(
-                    me: Store.I.me,
-                    ta: Store.I.ta,
+                    me: Store.I.displayMe,
+                    ta: Store.I.displayTa,
                     defaultRoom: Store.I.bound ? Store.I.coupleCode : '',
                   ),
                 ),
@@ -1283,7 +1471,7 @@ class _FoodPageState extends State<FoodPage> {
             ),
             const SizedBox(height: 16),
             const Text(
-              '双人投票',
+              '菜单投票',
               style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: ink),
             ),
             const SizedBox(height: 10),
@@ -1364,7 +1552,7 @@ class _DailyPageState extends State<DailyPage> {
     '一起吃一顿火锅', '去看一次日落', '互写一封信', '一起拍一组照片',
     '为对方做一顿饭', '一起去旅行', '看同一场电影', '养一盆植物',
   ];
-  final List<String> _notes = ['今天的晚霞很好看，想和你一起看', '记得多喝水'];
+  final List<String> _notes = [];
   final _ctrl = TextEditingController();
   int _hearts = 0;
 
@@ -1388,7 +1576,9 @@ class _DailyPageState extends State<DailyPage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '在一起 ${Store.I.days} 天',
+                            Store.I.hasStartDay
+                                ? '在一起 ${Store.I.days} 天'
+                                : '心动日常',
                             style: const TextStyle(
                               fontSize: 22,
                               fontWeight: FontWeight.w900,
@@ -1450,10 +1640,16 @@ class _DailyPageState extends State<DailyPage> {
               ),
               const SizedBox(height: 16),
               const Text(
-                '双人留言',
+                '留言',
                 style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: ink),
               ),
               const SizedBox(height: 10),
+              if (_notes.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 10),
+                  child: Text('还没有留言，写一句想对 Ta 说的话吧。',
+                      style: TextStyle(color: subInk)),
+                ),
               for (final n in _notes)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
@@ -1509,43 +1705,63 @@ class AnniversaryPage extends StatelessWidget {
                     const StickerIcon('heart', size: 104),
                     const SizedBox(height: 8),
                     Text(
-                      '${s.me} 和 ${s.ta}',
+                      s.bound
+                          ? '${s.displayMe} 和 ${s.displayTa}'
+                          : '还没绑定另一半',
                       style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: ink),
                     ),
-                    CountUp(
-                      s.days,
-                      suffix: ' 天',
-                      style: const TextStyle(
-                        fontSize: 44,
-                        fontWeight: FontWeight.w900,
-                        color: ink,
+                    if (s.hasStartDay) ...[
+                      CountUp(
+                        s.days,
+                        suffix: ' 天',
+                        style: const TextStyle(
+                          fontSize: 44,
+                          fontWeight: FontWeight.w900,
+                          color: ink,
+                        ),
                       ),
-                    ),
-                    Text(
-                      '相识于 ${s.startDay.year}-${s.startDay.month}-${s.startDay.day}',
-                      style: const TextStyle(color: subInk),
+                      Text(
+                        '在一起的日子：${s.startDay!.year}-${s.startDay!.month}-${s.startDay!.day}',
+                        style: const TextStyle(color: subInk),
+                      ),
+                    ] else ...[
+                      const SizedBox(height: 10),
+                      const Text('还没设置在一起的日子',
+                          style: TextStyle(color: subInk)),
+                    ],
+                    const SizedBox(height: 14),
+                    CuteButton(
+                      secondary: true,
+                      onPressed: () async {
+                        final now = DateTime.now();
+                        final d = await showDatePicker(
+                          context: context,
+                          initialDate: s.startDay ?? now,
+                          firstDate: DateTime(2000),
+                          lastDate: now,
+                        );
+                        if (d != null) s.update(() => s.startDay = d);
+                      },
+                      child: Text(s.hasStartDay ? '修改日期' : '设置在一起的日子'),
                     ),
                   ],
                 ),
               ),
               const SizedBox(height: 14),
-              CuteGroup(
-                children: [
-                  CuteListTile(
-                    title: Text('${s.days + s.to100} 天纪念日'),
-                    subtitle: Text('还有 ${s.to100} 天'),
-                    trailing: CuteTag(const Text('倒数中')),
-                  ),
-                  const CuteListTile(
-                    title: Text('一周年'),
-                    subtitle: Text('还有 283 天'),
-                  ),
-                  const CuteListTile(
-                    title: Text('Ta 的生日'),
-                    subtitle: Text('点这里设置日期'),
-                  ),
-                ],
-              ),
+              if (s.hasStartDay)
+                CuteGroup(
+                  children: [
+                    CuteListTile(
+                      title: Text('${s.days + s.to100} 天纪念日'),
+                      subtitle: Text('还有 ${s.to100} 天'),
+                      trailing: const CuteTag(Text('倒数中')),
+                    ),
+                    CuteListTile(
+                      title: const Text('下一个周年'),
+                      subtitle: Text('还有 ${s.toAnniversary ?? 0} 天'),
+                    ),
+                  ],
+                ),
               const SizedBox(height: 14),
               CuteGroup(
                 children: [
@@ -1645,8 +1861,24 @@ class LocationPage extends StatelessWidget {
               child: Stack(
                 children: [
                   Positioned.fill(child: CustomPaint(painter: _MapPainter())),
-                  Positioned(left: 70, top: 190, child: _pin(Store.I.me, blue)),
-                  Positioned(right: 60, top: 70, child: _pin(Store.I.ta, pink)),
+                  if (Store.I.myLat != null)
+                    Positioned(left: 70, top: 190, child: _pin(Store.I.displayMe, blue)),
+                  if (Store.I.partnerLat != null)
+                    Positioned(right: 60, top: 70, child: _pin(Store.I.displayTa, pink)),
+                  if (Store.I.myLat == null && Store.I.partnerLat == null)
+                    const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(24),
+                        child: Text(
+                          '暂无位置\n绑定另一半并开启定位后，这里显示你们的位置',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                              color: ink,
+                              fontWeight: FontWeight.w800,
+                              height: 1.6),
+                        ),
+                      ),
+                    ),
                   Positioned(
                     top: 14,
                     left: 0,
@@ -1659,7 +1891,9 @@ class LocationPage extends StatelessWidget {
                           borderRadius: BorderRadius.circular(20),
                         ),
                         child: Text(
-                          '${Store.I.distanceKm != null ? '相距 ${Store.I.distanceKm!.toStringAsFixed(0)} km' : '等待定位同步'} · 在一起 ${Store.I.days} 天',
+                          Store.I.distanceKm != null
+                              ? '相距 ${Store.I.distanceKm!.toStringAsFixed(0)} km'
+                              : (Store.I.bound ? '等待定位同步' : '还没绑定另一半'),
                           style: const TextStyle(fontWeight: FontWeight.w700, color: ink),
                         ),
                       ),
@@ -1675,7 +1909,9 @@ class LocationPage extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '${Store.I.ta} · 兴安盟',
+                  Store.I.bound
+                      ? '${Store.I.displayTa} · ${Store.I.partnerOnline ? '在线' : '暂时不在线'}'
+                      : '另一半 · 未绑定',
                   style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: ink),
                 ),
                 const SizedBox(height: 6),
@@ -1695,7 +1931,7 @@ class LocationPage extends StatelessWidget {
                             return;
                           }
                           final uri = Uri.parse(
-                              'geo:${st.partnerLat},${st.partnerLng}?q=${st.partnerLat},${st.partnerLng}(${st.ta})');
+                              'geo:${st.partnerLat},${st.partnerLng}?q=${st.partnerLat},${st.partnerLng}(${st.displayTa})');
                           if (!await launchUrl(uri)) {
                             toast(context, '打不开地图应用');
                           }
@@ -1733,70 +1969,75 @@ class TrackPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const stops = [
-      ('家', '07:12 – 08:03', '51 分钟'),
-      ('学校', '08:21 – 17:40', '9 小时 19 分'),
-      ('超市', '18:05 – 18:32', '27 分钟'),
-      ('家', '18:50 – 现在', '进行中'),
-    ];
     return SubPage(
       title: '定位轨迹',
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(32),
-            child: SizedBox(
-              height: 260,
-              child: Stack(
-                children: [
-                  Positioned.fill(child: CustomPaint(painter: _MapPainter())),
-                  Positioned(left: 60, top: 130, child: _pin('学校', blue)),
-                  Positioned(right: 70, top: 50, child: _pin('家', pink)),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 14),
-          clayCard(
-            child: Row(
-              children: [
-                CuteRing(value: 0.78, size: 96, color: green,
-                  child: const Text(
-                    '9,732\n步',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontWeight: FontWeight.w800, color: ink),
-                  ),
-                ),
-                const SizedBox(width: 16),
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('今日运动', style: TextStyle(fontWeight: FontWeight.w800, color: ink, fontSize: 16)),
-                      SizedBox(height: 4),
-                      Text('389 千卡 · 6.4 km · 活动 52 分钟', style: TextStyle(color: subInk)),
-                      SizedBox(height: 10),
-                      Text('近 7 天轨迹回放', style: TextStyle(color: pink, fontWeight: FontWeight.w700)),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 14),
-          CuteGroup(
-            header: const Text('今日停留'),
+      child: ListenableBuilder(
+        listenable: Store.I,
+        builder: (context, _) {
+          final s = Store.I;
+          return ListView(
+            padding: const EdgeInsets.all(16),
             children: [
-              for (final s in stops)
-                CuteListTile(
-                  title: Text(s.$1),
-                  subtitle: Text(s.$2),
-                  trailing: CuteTag(Text(s.$3)),
+              clayCard(
+                color: blueSoft,
+                child: Column(
+                  children: [
+                    const StickerIcon('route', size: 84),
+                    const SizedBox(height: 12),
+                    Text(
+                      s.bound ? '暂无轨迹记录' : '还没绑定另一半',
+                      style: const TextStyle(
+                          fontSize: 19,
+                          fontWeight: FontWeight.w900,
+                          color: ink),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      '绑定并开启定位后，对方的停留地点和轨迹会同步到这里。\n现在没有任何记录，不会显示假轨迹。',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: subInk, height: 1.6),
+                    ),
+                    const SizedBox(height: 16),
+                    CuteButton(
+                      onPressed: () => push(
+                          context,
+                          s.bound
+                              ? const AuthPage()
+                              : const BindPage()),
+                      icon: s.bound ? 'lock' : 'hearts',
+                      child: Text(s.bound ? '去授权中心开定位' : '去双人绑定'),
+                    ),
+                  ],
                 ),
+              ),
+              const SizedBox(height: 14),
+              clayCard(
+                child: Row(
+                  children: [
+                    const CuteRing(value: 0, size: 96, color: green,
+                      child: Text(
+                        '--\n步',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontWeight: FontWeight.w800, color: ink),
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('今日运动', style: TextStyle(fontWeight: FontWeight.w800, color: ink, fontSize: 16)),
+                          SizedBox(height: 4),
+                          Text('暂无运动数据', style: TextStyle(color: subInk)),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ],
-          ),
-        ],
+          );
+        },
       ),
     );
   }
@@ -1809,86 +2050,85 @@ class StatsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const apps = [
-      ('微信', 0.82, '3 小时 12 分', green),
-      ('抖音', 0.64, '2 小时 28 分', ink),
-      ('心动日常', 0.45, '1 小时 44 分', pink),
-      ('快手', 0.3, '1 小时 08 分', yellow),
-      ('情侣空间', 0.18, '42 分钟', purple),
-    ];
     return SubPage(
       title: 'Ta 的手机',
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Row(
+      child: ListenableBuilder(
+        listenable: Store.I,
+        builder: (context, _) {
+          final s = Store.I;
+          return ListView(
+            padding: const EdgeInsets.all(16),
             children: [
-              Expanded(child: _bigStat('6 小时 46 分', '屏幕时间')),
-              const SizedBox(width: 12),
-              Expanded(child: _bigStat('58 次', '解锁次数')),
-              const SizedBox(width: 12),
-              Expanded(child: _bigStat('7 小时 12 分', '昨夜睡眠')),
-            ],
-          ),
-          const SizedBox(height: 14),
-          clayCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'App 使用统计',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: ink),
-                ),
-                const SizedBox(height: 14),
-                for (final a in apps) ...[
-                  Row(
-                    children: [
-                      Expanded(child: Text(a.$1, style: const TextStyle(color: ink, fontWeight: FontWeight.w600))),
-                      Text(a.$3, style: const TextStyle(color: subInk, fontSize: 12)),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  CuteProgressBar(value: a.$2, color: a.$4),
-                  const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(child: _bigStat('--', '屏幕时间')),
+                  const SizedBox(width: 12),
+                  Expanded(child: _bigStat('--', '解锁次数')),
+                  const SizedBox(width: 12),
+                  Expanded(child: _bigStat('--', '昨夜睡眠')),
                 ],
-              ],
-            ),
-          ),
-          const SizedBox(height: 14),
-          clayCard(
-            color: purpleSoft,
-            child: const Row(
-              children: [
-                StickerIcon('moon', size: 54),
-                SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('晚睡提醒 · Ta 昨晚 00:47 才睡',
-                          style: TextStyle(fontWeight: FontWeight.w900, color: ink)),
-                      SizedBox(height: 4),
-                      Text('连续使用手机超过 2 小时会自动提醒对方休息。',
-                          style: TextStyle(color: subInk, fontSize: 13)),
-                    ],
-                  ),
+              ),
+              const SizedBox(height: 14),
+              clayCard(
+                color: purpleSoft,
+                child: Column(
+                  children: [
+                    const StickerIcon('phone', size: 84),
+                    const SizedBox(height: 12),
+                    Text(
+                      s.bound ? '暂无 App 使用数据' : '还没绑定另一半',
+                      style: const TextStyle(
+                          fontSize: 19,
+                          fontWeight: FontWeight.w900,
+                          color: ink),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      '对方在自己手机的授权中心开启「使用情况访问」并同步后，\n这里才会显示真实的 App 使用统计。现在不显示示例数据。',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: subInk, height: 1.6),
+                    ),
+                    const SizedBox(height: 16),
+                    CuteButton(
+                      secondary: true,
+                      onPressed: () => push(context,
+                          s.bound ? const AuthPage() : const BindPage()),
+                      icon: s.bound ? 'lock' : 'hearts',
+                      child: Text(s.bound ? '去授权中心开启' : '去双人绑定'),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 10),
-          const Text(
-            '说明：App 使用统计需对方在自己手机的授权中心开启「使用情况访问」后同步；未开启时上面为示例排版。',
-            style: TextStyle(color: subInk, fontSize: 12),
-          ),
-          const SizedBox(height: 10),
-          CuteButton(
-            secondary: true,
-            onPressed: () => push(context, const AuthPage()),
-            icon: 'lock',
-            child: const Text('去授权中心开启'),
-          ),
-        ],
+              ),
+              const SizedBox(height: 14),
+              clayCard(
+                child: Row(
+                  children: [
+                    const StickerIcon('battery', size: 54),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            s.partnerBattery != null
+                                ? '对方电量 ${s.partnerBattery}%${s.partnerCharging ? ' · 充电中' : ''}'
+                                : '对方电量 --',
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w900, color: ink),
+                          ),
+                          const SizedBox(height: 4),
+                          Text('WiFi：${s.partnerWifiLabel}',
+                              style: const TextStyle(
+                                  color: subInk, fontSize: 13)),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -2042,8 +2282,8 @@ class _ToolsPageState extends State<ToolsPage> {
             () => push(
               context,
               WatchPage(
-                me: Store.I.me,
-                ta: Store.I.ta,
+                me: Store.I.displayMe,
+                ta: Store.I.displayTa,
                 defaultRoom: Store.I.bound ? Store.I.coupleCode : '',
               ),
             ),
@@ -2188,7 +2428,9 @@ class LockPage extends StatelessWidget {
                 ),
               ),
               Text(
-                '${now.month}月${now.day}日 · 在一起 ${Store.I.days} 天',
+                Store.I.hasStartDay
+                    ? '${now.month}月${now.day}日 · 在一起 ${Store.I.days} 天'
+                    : '${now.month}月${now.day}日',
                 style: const TextStyle(color: Colors.white70),
               ),
               const SizedBox(height: 36),
@@ -2203,11 +2445,13 @@ class LockPage extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        CuteAvatar(name: Store.I.ta),
+                        CuteAvatar(name: Store.I.ta.isEmpty ? '?' : Store.I.ta),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Text(
-                            '${Store.I.ta} · 兴安盟 · 相距 286 km',
+                            Store.I.bound
+                                ? '${Store.I.displayTa}${Store.I.distanceKm != null ? ' · 相距 ${Store.I.distanceKm!.toStringAsFixed(0)} km' : ' · 等待定位同步'}'
+                                : '另一半 · 未绑定',
                             style: const TextStyle(
                               color: Colors.white,
                               fontWeight: FontWeight.w700,
@@ -2221,7 +2465,7 @@ class LockPage extends StatelessWidget {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceAround,
                       children: [
-                        const _LockStat(Icons.directions_walk, '9,732 步'),
+                        const _LockStat(Icons.directions_walk, '-- 步'),
                         _LockStat(Icons.battery_charging_full, '${Store.I.partnerBattery ?? '--'}%'),
                         _LockStat(Icons.wifi, Store.I.partnerWifiLabel),
                       ],
@@ -2390,7 +2634,7 @@ class _BindPageState extends State<BindPage> {
                     children: [
                       const StickerIcon('hearts', size: 72),
                       const SizedBox(height: 8),
-                      Text('已与 ${s.ta} 绑定',
+                      Text('已与 ${s.displayTa} 绑定',
                           style: const TextStyle(
                               fontSize: 19,
                               fontWeight: FontWeight.w900,
@@ -2448,15 +2692,19 @@ class _BindPageState extends State<BindPage> {
                     const SizedBox(height: 12),
                     CuteButton(
                       onPressed: () {
+                        if (_meCtrl.text.trim().isEmpty) {
+                          toast(context, '先填你的名字');
+                          return;
+                        }
                         s.update(() {
-                          if (_meCtrl.text.trim().isNotEmpty) {
-                            s.me = _meCtrl.text.trim();
-                          }
-                          if (_taCtrl.text.trim().isNotEmpty) {
-                            s.ta = _taCtrl.text.trim();
-                          }
+                          s.me = _meCtrl.text.trim();
+                          s.ta = _taCtrl.text.trim();
                           s.partnerPhone = _phoneCtrl.text.trim();
                         });
+                        if (s.bound) {
+                          SyncService.I.me = s.displayMe;
+                          SyncService.I.publishStatus();
+                        }
                         toast(context, '已保存');
                       },
                       icon: 'heart',
@@ -2651,18 +2899,20 @@ class MinePage extends StatelessWidget {
                   clayCard(
                     child: Row(
                       children: [
-                        CuteAvatar(name: s.me, blue: true),
+                        CuteAvatar(name: s.me.isEmpty ? '我' : s.me, blue: true),
                         const SizedBox(width: 6),
                         const StickerIcon('heart', size: 26, bare: true),
                         const SizedBox(width: 6),
-                        CuteAvatar(name: s.ta),
+                        CuteAvatar(name: s.ta.isEmpty ? '?' : s.ta),
                         const SizedBox(width: 14),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                '${s.me} 和 ${s.ta}',
+                                s.bound
+                                    ? '${s.displayMe} 和 ${s.displayTa}'
+                                    : s.displayMe,
                                 style: const TextStyle(
                                   fontSize: 17,
                                   fontWeight: FontWeight.w800,
@@ -2670,7 +2920,9 @@ class MinePage extends StatelessWidget {
                                 ),
                               ),
                               Text(
-                                '在一起 ${s.days} 天 · ${s.bound ? '情侣码 ${s.coupleCode}' : '未绑定'}',
+                                s.bound
+                                    ? '${s.hasStartDay ? '在一起 ${s.days} 天 · ' : ''}情侣码 ${s.coupleCode}'
+                                    : '未绑定 · 去双人绑定另一半',
                                 style: const TextStyle(color: subInk, fontSize: 12),
                               ),
                             ],
@@ -2725,7 +2977,7 @@ class MinePage extends StatelessWidget {
                         onTap: () => showLicensePage(
                           context: context,
                           applicationName: '情侣空间',
-                          applicationVersion: '1.3.0',
+                          applicationVersion: '1.4.0',
                           applicationLegalese:
                               '全局手绘贴纸风 UI；字体 站酷快乐体 ZCOOL KuaiLe（SIL OFL 1.1）。',
                         ),
