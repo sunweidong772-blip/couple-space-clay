@@ -19,3 +19,8 @@
 - **web_socket_channel**（BSD 3-Clause）：一起看片同步通道
 - 一起看片同步走 EMQX 公开 MQTT 服务器 broker.emqx.io（公共服务，房间码即频道）；
   预置片子为 Blender Foundation 开源电影（CC-BY）直链。
+
+## v1.2 全局手绘贴纸风
+- 全局 UI 已换为自绘手绘贴纸风（lib/sticker.dart，CustomPainter 粗描边贴纸图标），不再依赖 clay_ui / Hux / ui_core / lucide。
+- 字体：站酷快乐体 ZCOOL KuaiLe，SIL Open Font License 1.1，许可文本见 assets/fonts/ZCOOLKuaiLe-OFL.txt，来源 https://github.com/googlefonts/zcool-kuaile
+- 一起看片真同步：同房间码经 EMQX 公开 MQTT (broker.emqx.io, WSS) 同步播放/暂停/进度/换片/弹幕聊天；视频为 mp4/m3u8 直链，预置 Blender 开源电影 (CC-BY)。

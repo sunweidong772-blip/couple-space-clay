@@ -1,26 +1,25 @@
 // 情侣空间 — 公开使用的双人空间 App
-// UI: clay_ui (BSD-3, wenkaifan0720) 粘土拟态 + Hux UI (MIT, lofidesigner)
+// UI: 手绘贴纸风全局 (粗描边贴纸图标+奶油粉卡片+胶囊导航, 见 sticker.dart)
+//     字体 站酷快乐体 ZCOOL KuaiLe (OFL); 底层组件曾用 clay_ui/Hux, 现已全局换贴纸风
 // 功能: 定位轨迹 / 自动报备 / 在线点菜 / 心动日常 / 纪念日 / 锁屏状态 /
 //       一键锁机 / 实时截屏 / 实时语音 / 一起看片 / 紧急联系 / 双人绑定
 import 'dart:async';
 import 'dart:math';
 
-import 'package:clay_ui/clay_ui.dart' as clay;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
-import 'package:hux/hux.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:ui_core/ui_core.dart' as ui;
 
+import 'sticker.dart';
 import 'watch.dart';
 
-const cream = Color(0xFFFFF8F0);
-const ink = Color(0xFF3A3340);
-const subInk = Color(0xFF8A7F92);
-const pink = Color(0xFFFF8FAB);
+const cream = Color(0xFFFFF6F8);
+const ink = cuteInk;
+const subInk = cuteSub;
+const pink = cutePink2;
 const pinkSoft = Color(0xFFFFE3EC);
 const yellowSoft = Color(0xFFFFF0C9);
-const yellow = Color(0xFFF5B841);
+const yellow = Color(0xFFF0A13C);
 const purpleSoft = Color(0xFFE9E4FF);
 const purple = Color(0xFF8B7BD8);
 const greenSoft = Color(0xFFDFF5E9);
@@ -38,16 +37,22 @@ class CoupleApp extends StatelessWidget {
     return MaterialApp(
       title: '情侣空间',
       debugShowCheckedModeBanner: false,
-      theme: HuxTheme.lightTheme.copyWith(
+      theme: ThemeData(
+        useMaterial3: true,
         scaffoldBackgroundColor: cream,
-        textTheme: HuxTheme.lightTheme.textTheme.apply(
-          fontFamily: 'NotoSansSC',
-          fontFamilyFallback: const ['NotoSansSC'],
+        fontFamily: 'ZCOOLKuaiLe',
+        fontFamilyFallback: const ['NotoSansSC'],
+        colorScheme: ColorScheme.fromSeed(seedColor: pink, surface: cream),
+        textTheme: const TextTheme(
+          bodyMedium: TextStyle(color: ink, fontSize: 15),
+          bodyLarge: TextStyle(color: ink),
         ),
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: pink,
-          surface: cream,
-        ),
+        sliderTheme: const SliderThemeData(
+          activeTrackColor: cutePink, thumbColor: Colors.white,
+          inactiveTrackColor: Color(0xFFFFE1EA), trackHeight: 9),
+        snackBarTheme: SnackBarThemeData(
+          backgroundColor: ink, behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999))),
       ),
       locale: const Locale('zh', 'CN'),
       supportedLocales: const [Locale('zh', 'CN'), Locale('en', 'US')],
@@ -55,21 +60,14 @@ class CoupleApp extends StatelessWidget {
         GlobalMaterialLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
-        ...ui.RawWidgetsLocalizations.delegates,
       ],
-      builder: (context, child) => clay.ClayHost(
-        brightness: Brightness.light,
-        theme: clay.ClayThemeData.from(
-          accent: pink,
-          brightness: Brightness.light,
+      builder: (context, child) => DefaultTextStyle.merge(
+        style: const TextStyle(
+          fontFamily: 'ZCOOLKuaiLe',
+          fontFamilyFallback: ['NotoSansSC'],
+          color: ink,
         ),
-        child: DefaultTextStyle.merge(
-          style: const TextStyle(
-            fontFamily: 'NotoSansSC',
-            fontFamilyFallback: ['NotoSansSC'],
-          ),
-          child: child!,
-        ),
+        child: child!,
       ),
       home: const Shell(),
     );
@@ -157,7 +155,8 @@ class _ShellState extends State<Shell> {
     ];
     return Scaffold(
       backgroundColor: cream,
-      body: SafeArea(
+      body: CuteBackground(
+        child: SafeArea(
         bottom: false,
         child: AnimatedSwitcher(
           duration: const Duration(milliseconds: 320),
@@ -173,6 +172,7 @@ class _ShellState extends State<Shell> {
             ),
           ),
           child: KeyedSubtree(key: ValueKey(tab), child: pages[tab]),
+        ),
         ),
       ),
       bottomNavigationBar: _CapsuleNav(
@@ -191,23 +191,24 @@ class _CapsuleNav extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const items = [
-      (Icons.home_outlined, Icons.home, '首页'),
-      (Icons.chat_bubble_outline, Icons.chat_bubble, '消息'),
-      (Icons.explore_outlined, Icons.explore, '发现'),
-      (Icons.person_outline, Icons.person, '我的'),
+      ('home', '首页'),
+      ('chat', '消息'),
+      ('compass', '发现'),
+      ('person', '我的'),
     ];
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 6, 24, 18),
       child: Container(
         padding: const EdgeInsets.all(6),
         decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(32),
+          color: Colors.white.withValues(alpha: 0.97),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: Colors.white, width: 2),
           boxShadow: [
             BoxShadow(
-              color: pink.withValues(alpha: 0.18),
-              blurRadius: 24,
-              offset: const Offset(0, 8),
+              color: const Color(0xFFD6648C).withValues(alpha: 0.28),
+              blurRadius: 34,
+              offset: const Offset(0, 14),
             ),
           ],
         ),
@@ -232,20 +233,17 @@ class _CapsuleNav extends StatelessWidget {
                           scale: index == i ? 1.18 : 1,
                           duration: const Duration(milliseconds: 260),
                           curve: Curves.easeOutBack,
-                          child: Icon(
-                            index == i ? items[i].$2 : items[i].$1,
-                            color: index == i ? pink : subInk,
-                            size: 24,
+                          child: Opacity(
+                            opacity: index == i ? 1 : 0.55,
+                            child: StickerIcon(items[i].$1, size: 30, bare: true),
                           ),
                         ),
                         Text(
-                          items[i].$3,
+                          items[i].$2,
                           style: TextStyle(
                             fontSize: 11,
-                            color: index == i ? pink : subInk,
-                            fontWeight: index == i
-                                ? FontWeight.w700
-                                : FontWeight.w400,
+                            color: index == i ? const Color(0xFFF06A93) : subInk,
+                            fontWeight: FontWeight.w900,
                           ),
                         ),
                       ],
@@ -269,13 +267,20 @@ Widget pageTitle(String title, [String? sub]) => Align(
   child: Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Text(
-        title,
-        style: const TextStyle(
-          fontSize: 26,
-          fontWeight: FontWeight.w800,
-          color: ink,
-        ),
+      Row(
+        children: [
+          Text(
+            title,
+            style: const TextStyle(
+              fontSize: 27,
+              fontWeight: FontWeight.w900,
+              color: ink,
+              letterSpacing: 0.5,
+            ),
+          ),
+          const SizedBox(width: 8),
+          const StickerIcon('heart', size: 30, bare: true),
+        ],
       ),
       if (sub != null)
         Padding(
@@ -288,14 +293,11 @@ Widget pageTitle(String title, [String? sub]) => Align(
 );
 
 Widget clayCard({required Widget child, Color? color, VoidCallback? onTap, EdgeInsetsGeometry? padding}) =>
-    clay.ClayCard(color: color, onTap: onTap, padding: padding ?? const EdgeInsets.all(20), child: child);
+    CuteCard(color: color, onTap: onTap, padding: padding, child: child);
 
+/// 图标统一走手绘贴纸 (bg/fg 仅保留兼容, 贴纸自带配色)
 Widget iconTile(IconData icon, Color bg, Color fg, [double size = 44]) =>
-    clay.ClayIconTile(
-      color: bg,
-      size: size,
-      child: Icon(icon, color: fg, size: size * 0.52),
-    );
+    StickerIcon(stickerKindFor(icon), size: size + 14);
 
 void toast(BuildContext context, String msg) {
   ScaffoldMessenger.of(context).showSnackBar(
@@ -335,12 +337,21 @@ class SubPage extends StatelessWidget {
     return Scaffold(
       backgroundColor: cream,
       appBar: AppBar(
-        backgroundColor: cream,
+        backgroundColor: Colors.transparent,
         elevation: 0,
         foregroundColor: ink,
-        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
+        title: Row(
+          children: [
+            Text(title,
+                style: const TextStyle(
+                    fontWeight: FontWeight.w900, fontSize: 21, color: ink)),
+            const SizedBox(width: 7),
+            const StickerIcon('heart', size: 26, bare: true),
+          ],
+        ),
       ),
-      body: SafeArea(child: child),
+      extendBodyBehindAppBar: false,
+      body: CuteBackground(child: SafeArea(child: child)),
     );
   }
 }
@@ -385,7 +396,7 @@ class HomePage extends StatelessWidget {
                     onTap: () => push(context, const AnniversaryPage()),
                     child: Row(
                       children: [
-                        const Icon(Icons.favorite, color: pink, size: 44),
+                        const StickerIcon('heart', size: 62),
                         const SizedBox(width: 14),
                         Expanded(
                           child: Column(
@@ -414,7 +425,7 @@ class HomePage extends StatelessWidget {
                                   const SizedBox(width: 10),
                                   Padding(
                                     padding: const EdgeInsets.only(bottom: 6),
-                                    child: clay.ClayTag(
+                                    child: CuteTag(
                                       Text('距 ${s.days + s.to100} 天还有 ${s.to100} 天'),
                                     ),
                                   ),
@@ -423,7 +434,7 @@ class HomePage extends StatelessWidget {
                             ],
                           ),
                         ),
-                        const Icon(Icons.chevron_right, color: subInk),
+                        const StickerIcon('chevron', size: 26, bare: true),
                       ],
                     ),
                   ),
@@ -435,7 +446,7 @@ class HomePage extends StatelessWidget {
                       children: [
                         Row(
                           children: [
-                            HuxAvatar(name: s.ta),
+                            CuteAvatar(name: s.ta),
                             const SizedBox(width: 12),
                             Expanded(
                               child: Column(
@@ -456,7 +467,7 @@ class HomePage extends StatelessWidget {
                                 ],
                               ),
                             ),
-                            clay.ClayTag(const Text('在线')),
+                            CuteTag(const Text('在线')),
                           ],
                         ),
                         const SizedBox(height: 16),
@@ -480,7 +491,7 @@ class HomePage extends StatelessWidget {
                     physics: const NeverScrollableScrollPhysics(),
                     mainAxisSpacing: 10,
                     crossAxisSpacing: 10,
-                    childAspectRatio: 0.82,
+                    childAspectRatio: 0.78,
                     children: [
                       _Entry(Icons.location_on_outlined, '实时定位', pinkSoft, pink,
                           () => push(context, const LocationPage())),
@@ -525,11 +536,7 @@ class HomePage extends StatelessWidget {
                             ],
                           ),
                         ),
-                        clay.ClayProgressRing(
-                          value: 0.78,
-                          size: 104,
-                          thickness: 13,
-                          color: green,
+                        CuteRing(value: 0.78, size: 104, color: green,
                           child: const Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
@@ -595,7 +602,7 @@ class _Stat extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Column(
     children: [
-      Icon(icon, color: pink, size: 22),
+      StickerIcon(stickerKindFor(icon), size: 38, bare: true),
       const SizedBox(height: 4),
       Text(value, style: const TextStyle(fontWeight: FontWeight.w700, color: ink)),
       Text(label, style: const TextStyle(fontSize: 11, color: subInk)),
@@ -618,13 +625,13 @@ class _Entry extends StatelessWidget {
     child: Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        iconTile(icon, bg, fg, 46),
+        iconTile(icon, bg, fg, 50),
         const SizedBox(height: 8),
         Text(
           label,
           textAlign: TextAlign.center,
           maxLines: 1,
-          style: const TextStyle(fontSize: 11.5, color: ink, fontWeight: FontWeight.w600),
+          style: const TextStyle(fontSize: 12, color: ink, fontWeight: FontWeight.w900),
         ),
       ],
     ),
@@ -717,9 +724,9 @@ class _ReportPageState extends State<ReportPage> {
           child: Row(
             children: [
               Expanded(
-                child: HuxButton(
+                child: CuteButton(
                   onPressed: _simulate,
-                  icon: Icons.bolt_outlined,
+                  icon: 'bolt',
                   child: const Text('模拟一条报备'),
                 ),
               ),
@@ -758,15 +765,19 @@ class _ReportPageState extends State<ReportPage> {
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                     constraints: const BoxConstraints(maxWidth: 300),
                     decoration: BoxDecoration(
+                      gradient: b.mine
+                          ? const LinearGradient(colors: [Color(0xFFFF9EB8), cutePink])
+                          : null,
                       color: b.mine
-                          ? pink
-                          : (b.icon != null ? yellowSoft : Colors.white),
+                          ? null
+                          : (b.icon != null ? const Color(0xFFFFF7E3) : Colors.white),
                       borderRadius: BorderRadius.only(
-                        topLeft: const Radius.circular(20),
-                        topRight: const Radius.circular(20),
-                        bottomLeft: Radius.circular(b.mine ? 20 : 6),
-                        bottomRight: Radius.circular(b.mine ? 6 : 20),
+                        topLeft: const Radius.circular(26),
+                        topRight: const Radius.circular(26),
+                        bottomLeft: Radius.circular(b.mine ? 26 : 8),
+                        bottomRight: Radius.circular(b.mine ? 8 : 26),
                       ),
+                      border: Border.all(color: Colors.white, width: 2),
                       boxShadow: [
                         BoxShadow(
                           color: ink.withValues(alpha: 0.05),
@@ -779,7 +790,7 @@ class _ReportPageState extends State<ReportPage> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         if (b.icon != null) ...[
-                          Icon(b.icon, size: 18, color: yellow),
+                          StickerIcon(stickerKindFor(b.icon!), size: 30, bare: true),
                           const SizedBox(width: 8),
                         ],
                         Flexible(
@@ -814,26 +825,14 @@ class _ReportPageState extends State<ReportPage> {
               Expanded(
                 child: TextField(
                   controller: _ctrl,
-                  decoration: InputDecoration(
-                    hintText: '和 Ta 说点什么…',
-                    filled: true,
-                    fillColor: Colors.white,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(26),
-                      borderSide: BorderSide.none,
-                    ),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 12,
-                    ),
-                  ),
+                  decoration: cuteInput('和 Ta 说点什么…'),
                   onSubmitted: (_) => _send(),
                 ),
               ),
               const SizedBox(width: 10),
-              clay.ClayButton.filled(
+              CuteButton(
                 onPressed: _send,
-                icon: const Icon(Icons.send),
+                icon: 'send',
                 child: const Text('发送'),
               ),
             ],
@@ -942,7 +941,7 @@ class DiscoverPage extends StatelessWidget {
       onTap: onTap,
       child: Row(
         children: [
-          iconTile(icon, Colors.white, fg, 52),
+          iconTile(icon, Colors.white, fg, 58),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
@@ -960,7 +959,7 @@ class DiscoverPage extends StatelessWidget {
               ],
             ),
           ),
-          const Icon(Icons.chevron_right, color: subInk),
+          const StickerIcon('chevron', size: 26, bare: true),
         ],
       ),
     ),
@@ -1032,14 +1031,14 @@ class _FoodPageState extends State<FoodPage> {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  HuxButton(
+                  CuteButton(
                     onPressed: _roll,
-                    icon: Icons.casino_outlined,
+                    icon: 'dice',
                     child: Text(rolling ? '抽取中…' : '随机抽一道'),
                   ),
                   if (Store.I.todayDish != null) ...[
                     const SizedBox(height: 10),
-                    clay.ClayTag(Text('今日菜单：${Store.I.todayDish}')),
+                    CuteTag(Text('今日菜单：${Store.I.todayDish}')),
                   ],
                 ],
               ),
@@ -1066,9 +1065,9 @@ class _FoodPageState extends State<FoodPage> {
                     style: TextStyle(color: subInk, fontSize: 13),
                   ),
                   const SizedBox(height: 12),
-                  clay.ClayButton(
+                  CuteButton(secondary: true, 
                     onPressed: () => toast(context, '已加入清单（本地保存）'),
-                    icon: const Icon(Icons.add),
+                    icon: 'add',
                     child: const Text('添加一道'),
                   ),
                 ],
@@ -1098,7 +1097,7 @@ class _FoodPageState extends State<FoodPage> {
                 children: [
                   Text(dish, style: const TextStyle(fontWeight: FontWeight.w700, color: ink)),
                   const SizedBox(height: 6),
-                  clay.ClayProgressBar(value: pct, color: yellow),
+                  CuteProgressBar(value: pct, color: yellow),
                 ],
               ),
             ),
@@ -1163,7 +1162,7 @@ class _DailyPageState extends State<DailyPage> {
                             style: const TextStyle(color: subInk),
                           ),
                           const SizedBox(height: 10),
-                          clay.ClayProgressBar(
+                          CuteProgressBar(
                             value: tasks.isEmpty ? 0 : done / tasks.length,
                             color: pink,
                           ),
@@ -1179,7 +1178,7 @@ class _DailyPageState extends State<DailyPage> {
                         curve: Curves.easeOutBack,
                         child: Column(
                           children: [
-                            const Icon(Icons.favorite, color: pink, size: 46),
+                            const StickerIcon('heart', size: 64),
                             Text('$_hearts', style: const TextStyle(color: subInk)),
                           ],
                         ),
@@ -1194,13 +1193,13 @@ class _DailyPageState extends State<DailyPage> {
                 style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: ink),
               ),
               const SizedBox(height: 10),
-              clay.ClayGroup(
+              CuteGroup(
                 children: [
                   for (final t in tasks)
-                    clay.ClayListTile(
+                    CuteListTile(
                       title: Text(t),
                       subtitle: Text(Store.I.checked.contains(t) ? '已完成' : '待完成'),
-                      trailing: clay.ClaySwitch(
+                      trailing: CuteSwitch(
                         value: Store.I.checked.contains(t),
                         onChanged: (on) => Store.I.update(() {
                           on
@@ -1225,13 +1224,13 @@ class _DailyPageState extends State<DailyPage> {
               Row(
                 children: [
                   Expanded(
-                    child: HuxInput(
-                      hint: '写一句想对 Ta 说的话',
-                      onChanged: (v) => _ctrl.text = v,
+                    child: TextField(
+                      controller: _ctrl,
+                      decoration: cuteInput('写一句想对 Ta 说的话'),
                     ),
                   ),
                   const SizedBox(width: 10),
-                  HuxButton(
+                  CuteButton(
                     onPressed: () {
                       if (_ctrl.text.trim().isEmpty) return;
                       setState(() => _notes.insert(0, _ctrl.text.trim()));
@@ -1269,7 +1268,7 @@ class AnniversaryPage extends StatelessWidget {
                 color: pinkSoft,
                 child: Column(
                   children: [
-                    const Icon(Icons.favorite, color: pink, size: 72),
+                    const StickerIcon('heart', size: 104),
                     const SizedBox(height: 8),
                     Text(
                       '${s.me} 和 ${s.ta}',
@@ -1292,30 +1291,30 @@ class AnniversaryPage extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 14),
-              clay.ClayGroup(
+              CuteGroup(
                 children: [
-                  clay.ClayListTile(
+                  CuteListTile(
                     title: Text('${s.days + s.to100} 天纪念日'),
                     subtitle: Text('还有 ${s.to100} 天'),
-                    trailing: clay.ClayTag(const Text('倒数中')),
+                    trailing: CuteTag(const Text('倒数中')),
                   ),
-                  const clay.ClayListTile(
+                  const CuteListTile(
                     title: Text('一周年'),
                     subtitle: Text('还有 283 天'),
                   ),
-                  const clay.ClayListTile(
+                  const CuteListTile(
                     title: Text('Ta 的生日'),
                     subtitle: Text('点这里设置日期'),
                   ),
                 ],
               ),
               const SizedBox(height: 14),
-              clay.ClayGroup(
+              CuteGroup(
                 children: [
                   for (final k in ['纪念日每天提醒', '开屏显示天数'])
-                    clay.ClayListTile(
+                    CuteListTile(
                       title: Text(k),
-                      trailing: clay.ClaySwitch(
+                      trailing: CuteSwitch(
                         value: s.toggles[k] ?? false,
                         onChanged: (v) => s.update(() => s.toggles[k] = v),
                       ),
@@ -1387,7 +1386,7 @@ Widget _pin(String name, Color color) => Column(
       ),
       child: Text(name, style: const TextStyle(fontWeight: FontWeight.w700, color: ink, fontSize: 12)),
     ),
-    Icon(Icons.location_on, color: color, size: 40),
+    const StickerIcon('pin', size: 48, bare: true),
   ],
 );
 
@@ -1402,7 +1401,7 @@ class LocationPage extends StatelessWidget {
         padding: const EdgeInsets.all(16),
         children: [
           ClipRRect(
-            borderRadius: BorderRadius.circular(28),
+            borderRadius: BorderRadius.circular(32),
             child: SizedBox(
               height: 380,
               child: Stack(
@@ -1450,17 +1449,17 @@ class LocationPage extends StatelessWidget {
                 Row(
                   children: [
                     Expanded(
-                      child: HuxButton(
+                      child: CuteButton(
                         onPressed: () => toast(context, '已打开导航去找 Ta（演示）'),
-                        icon: Icons.navigation_outlined,
+                        icon: 'pin',
                         child: const Text('去找 Ta'),
                       ),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: clay.ClayButton(
+                      child: CuteButton(secondary: true, 
                         onPressed: () => push(context, const TrackPage()),
-                        icon: const Icon(Icons.route_outlined),
+                        icon: 'route',
                         child: const Text('看轨迹'),
                       ),
                     ),
@@ -1497,7 +1496,7 @@ class TrackPage extends StatelessWidget {
         padding: const EdgeInsets.all(16),
         children: [
           ClipRRect(
-            borderRadius: BorderRadius.circular(28),
+            borderRadius: BorderRadius.circular(32),
             child: SizedBox(
               height: 260,
               child: Stack(
@@ -1513,11 +1512,7 @@ class TrackPage extends StatelessWidget {
           clayCard(
             child: Row(
               children: [
-                clay.ClayProgressRing(
-                  value: 0.78,
-                  size: 96,
-                  thickness: 12,
-                  color: green,
+                CuteRing(value: 0.78, size: 96, color: green,
                   child: const Text(
                     '9,732\n步',
                     textAlign: TextAlign.center,
@@ -1541,14 +1536,14 @@ class TrackPage extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 14),
-          clay.ClayGroup(
+          CuteGroup(
             header: const Text('今日停留'),
             children: [
               for (final s in stops)
-                clay.ClayListTile(
+                CuteListTile(
                   title: Text(s.$1),
                   subtitle: Text(s.$2),
-                  trailing: clay.ClayTag(Text(s.$3)),
+                  trailing: CuteTag(Text(s.$3)),
                 ),
             ],
           ),
@@ -1604,17 +1599,33 @@ class StatsPage extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 6),
-                  clay.ClayProgressBar(value: a.$2, color: a.$4),
+                  CuteProgressBar(value: a.$2, color: a.$4),
                   const SizedBox(height: 14),
                 ],
               ],
             ),
           ),
           const SizedBox(height: 14),
-          HuxCard(
-            title: '晚睡提醒',
-            subtitle: 'Ta 昨晚 00:47 才睡',
-            child: const Text('连续使用手机超过 2 小时会自动提醒对方休息。'),
+          clayCard(
+            color: purpleSoft,
+            child: const Row(
+              children: [
+                StickerIcon('moon', size: 54),
+                SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('晚睡提醒 · Ta 昨晚 00:47 才睡',
+                          style: TextStyle(fontWeight: FontWeight.w900, color: ink)),
+                      SizedBox(height: 4),
+                      Text('连续使用手机超过 2 小时会自动提醒对方休息。',
+                          style: TextStyle(color: subInk, fontSize: 13)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 10),
           const Text(
@@ -1675,21 +1686,32 @@ class _ToolsPageState extends State<ToolsPage> {
     String ok,
     VoidCallback done,
   ) async {
-    final r = await showHuxDialog<bool>(
+    final r = await showDialog<bool>(
       context: context,
-      title: title,
-      content: Text(body),
-      actions: [
-        HuxButton(
-          onPressed: () => Navigator.of(context).pop(false),
-          variant: HuxButtonVariant.secondary,
-          child: const Text('取消'),
-        ),
-        HuxButton(
-          onPressed: () => Navigator.of(context).pop(true),
-          child: Text(ok),
-        ),
-      ],
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFFFFF9FB),
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(32),
+            side: const BorderSide(color: Colors.white, width: 2)),
+        title: Row(children: [
+          const StickerIcon('wand', size: 46),
+          const SizedBox(width: 10),
+          Expanded(child: Text(title,
+              style: const TextStyle(fontWeight: FontWeight.w900, color: ink))),
+        ]),
+        content: Text(body, style: const TextStyle(color: subInk, height: 1.5)),
+        actions: [
+          CuteButton(
+            secondary: true,
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消'),
+          ),
+          CuteButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(ok),
+          ),
+        ],
+      ),
     );
     if (r == true && mounted) done();
   }
@@ -1756,7 +1778,7 @@ class _ToolsPageState extends State<ToolsPage> {
           clayCard(
             child: Row(
               children: [
-                iconTile(Icons.screen_share_outlined, blueSoft, blue, 52),
+                const StickerIcon('camera', size: 72),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(
@@ -1773,7 +1795,7 @@ class _ToolsPageState extends State<ToolsPage> {
                     ],
                   ),
                 ),
-                clay.ClaySwitch(value: sharing, onChanged: (_) => _toggleShare()),
+                CuteSwitch(value: sharing, onChanged: (_) => _toggleShare()),
               ],
             ),
           ),
@@ -1788,7 +1810,7 @@ class _ToolsPageState extends State<ToolsPage> {
             ),
             child: const Row(
               children: [
-                Icon(Icons.emergency_outlined, color: pink, size: 36),
+                StickerIcon('sos', size: 72),
                 SizedBox(width: 14),
                 Expanded(
                   child: Column(
@@ -1802,7 +1824,7 @@ class _ToolsPageState extends State<ToolsPage> {
                     ],
                   ),
                 ),
-                Icon(Icons.chevron_right, color: subInk),
+                StickerIcon('chevron', size: 26, bare: true),
               ],
             ),
           ),
@@ -1825,7 +1847,9 @@ class _ToolsPageState extends State<ToolsPage> {
       onTap: onTap,
       child: Row(
         children: [
-          iconTile(icon, Colors.white, fg, 52),
+          StickerIcon(
+              title == '一键锁机' ? 'lockYellow' : stickerKindFor(icon),
+              size: 72),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
@@ -1833,13 +1857,13 @@ class _ToolsPageState extends State<ToolsPage> {
               children: [
                 Text(
                   title,
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: ink),
+                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink),
                 ),
                 Text(sub, style: const TextStyle(color: subInk, fontSize: 12)),
               ],
             ),
           ),
-          const Icon(Icons.chevron_right, color: subInk),
+          const StickerIcon('chevron', size: 26, bare: true),
         ],
       ),
     ),
@@ -1867,7 +1891,7 @@ class LockPage extends StatelessWidget {
               end: Alignment.bottomCenter,
               colors: [Color(0xFF2B2440), Color(0xFF574B7A)],
             ),
-            borderRadius: BorderRadius.circular(36),
+            borderRadius: BorderRadius.circular(40),
           ),
           padding: const EdgeInsets.all(24),
           child: Column(
@@ -1897,7 +1921,7 @@ class LockPage extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        HuxAvatar(name: Store.I.ta),
+                        CuteAvatar(name: Store.I.ta),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Text(
@@ -1908,7 +1932,7 @@ class LockPage extends StatelessWidget {
                             ),
                           ),
                         ),
-                        const Icon(Icons.favorite, color: pink),
+                        const StickerIcon('heart', size: 30, bare: true),
                       ],
                     ),
                     const SizedBox(height: 14),
@@ -1945,7 +1969,7 @@ class _LockStat extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Column(
     children: [
-      Icon(icon, color: Colors.white, size: 22),
+      StickerIcon(stickerKindFor(icon), size: 36, bare: true),
       const SizedBox(height: 4),
       Text(text, style: const TextStyle(color: Colors.white, fontSize: 12)),
     ],
@@ -1989,9 +2013,9 @@ class BindPage extends StatelessWidget {
                       style: const TextStyle(color: subInk),
                     ),
                     const SizedBox(height: 14),
-                    HuxButton(
+                    CuteButton(
                       onPressed: () => toast(context, '邀请链接已复制（演示）'),
-                      icon: Icons.share_outlined,
+                      icon: 'share',
                       child: const Text('邀请另一半'),
                     ),
                   ],
@@ -2003,13 +2027,13 @@ class BindPage extends StatelessWidget {
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: ink),
               ),
               const SizedBox(height: 10),
-              clay.ClayGroup(
+              CuteGroup(
                 children: [
                   for (final k in ['定位共享', '自动报备', 'App 使用记录', '屏幕共享'])
-                    clay.ClayListTile(
+                    CuteListTile(
                       title: Text(k),
                       subtitle: Text(s.toggles[k]! ? '已开启' : '已关闭'),
-                      trailing: clay.ClaySwitch(
+                      trailing: CuteSwitch(
                         value: s.toggles[k]!,
                         onChanged: (v) => s.update(() => s.toggles[k] = v),
                       ),
@@ -2051,11 +2075,11 @@ class MinePage extends StatelessWidget {
                   clayCard(
                     child: Row(
                       children: [
-                        HuxAvatar(name: s.me),
+                        CuteAvatar(name: s.me, blue: true),
                         const SizedBox(width: 6),
-                        const Icon(Icons.favorite, color: pink, size: 18),
+                        const StickerIcon('heart', size: 26, bare: true),
                         const SizedBox(width: 6),
-                        HuxAvatar(name: s.ta),
+                        CuteAvatar(name: s.ta),
                         const SizedBox(width: 14),
                         Expanded(
                           child: Column(
@@ -2080,42 +2104,42 @@ class MinePage extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 14),
-                  clay.ClayGroup(
+                  CuteGroup(
                     children: [
-                      clay.ClayListTile(
+                      CuteListTile(
                         title: const Text('双人绑定'),
                         subtitle: const Text('同步码、权限开关'),
-                        trailing: const Icon(Icons.chevron_right, color: subInk),
+                        trailing: const StickerIcon('chevron', size: 26, bare: true),
                         onTap: () => push(context, const BindPage()),
                       ),
-                      clay.ClayListTile(
+                      CuteListTile(
                         title: const Text('锁屏状态'),
                         subtitle: const Text('锁屏也能看 Ta'),
-                        trailing: const Icon(Icons.chevron_right, color: subInk),
+                        trailing: const StickerIcon('chevron', size: 26, bare: true),
                         onTap: () => push(context, const LockPage()),
                       ),
-                      clay.ClayListTile(
+                      CuteListTile(
                         title: const Text('Ta 的手机'),
                         subtitle: const Text('屏幕时间、App 统计'),
-                        trailing: const Icon(Icons.chevron_right, color: subInk),
+                        trailing: const StickerIcon('chevron', size: 26, bare: true),
                         onTap: () => push(context, const StatsPage()),
                       ),
-                      clay.ClayListTile(
+                      CuteListTile(
                         title: const Text('情侣工具'),
                         subtitle: const Text('锁机、截屏、语音、一起看片'),
-                        trailing: const Icon(Icons.chevron_right, color: subInk),
+                        trailing: const StickerIcon('chevron', size: 26, bare: true),
                         onTap: () => push(context, const ToolsPage()),
                       ),
-                      clay.ClayListTile(
+                      CuteListTile(
                         title: const Text('关于与开源许可'),
-                        subtitle: const Text('clay_ui (BSD-3) · Hux (MIT)'),
-                        trailing: const Icon(Icons.chevron_right, color: subInk),
+                        subtitle: const Text('手绘贴纸风 · 站酷快乐体 (OFL)'),
+                        trailing: const StickerIcon('chevron', size: 26, bare: true),
                         onTap: () => showLicensePage(
                           context: context,
                           applicationName: '情侣空间',
-                          applicationVersion: '1.0.0',
+                          applicationVersion: '1.2.0',
                           applicationLegalese:
-                              'UI 基于开源 clay_ui（BSD 3-Clause，wenkaifan0720）与 Hux UI（MIT，lofidesigner）。',
+                              '全局手绘贴纸风 UI；字体 站酷快乐体 ZCOOL KuaiLe（SIL OFL 1.1）。',
                         ),
                       ),
                     ],

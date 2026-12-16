@@ -12,13 +12,15 @@ import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
-const _cream = Color(0xFFFFF8F0);
-const _ink = Color(0xFF3A3340);
-const _subInk = Color(0xFF8A7F92);
-const _pink = Color(0xFFFF8FAB);
-const _pinkSoft = Color(0xFFFFE3EC);
-const _green = Color(0xFF3FA97C);
-const _yellowSoft = Color(0xFFFFF0C9);
+import 'sticker.dart';
+
+const _cream = Color(0xFFFFF6F8);
+const _ink = cuteInk;
+const _subInk = cuteSub;
+const _pink = cutePink;
+const _pinkSoft = cutePinkSoft;
+const _green = Color(0xFF2F9E63);
+const _yellowSoft = Color(0xFFFFF7E3);
 
 // ---------- 极简 MQTT 3.1.1 客户端 (QoS 0, over WebSocket) ----------
 
@@ -492,13 +494,18 @@ class _WatchPageState extends State<WatchPage> {
     return Scaffold(
       backgroundColor: _cream,
       appBar: AppBar(
-        backgroundColor: _cream,
+        backgroundColor: Colors.transparent,
         elevation: 0,
         foregroundColor: _ink,
-        title: const Text('一起看片',
-            style: TextStyle(fontWeight: FontWeight.w800)),
+        title: const Row(children: [
+          Text('一起看片',
+              style: TextStyle(fontWeight: FontWeight.w900, fontSize: 21, color: _ink)),
+          SizedBox(width: 8),
+          StickerIcon('movie', size: 40),
+        ]),
       ),
-      body: SafeArea(
+      body: CuteBackground(
+        child: SafeArea(
         child: Column(
           children: [
             // 房间条
@@ -510,29 +517,13 @@ class _WatchPageState extends State<WatchPage> {
                     child: TextField(
                       controller: _roomCtrl,
                       keyboardType: TextInputType.number,
-                      decoration: InputDecoration(
-                        labelText: '房间码（双方输一样）',
-                        filled: true,
-                        fillColor: Colors.white,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(18),
-                          borderSide: BorderSide.none,
-                        ),
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 10),
-                      ),
+                      decoration: cuteInput('5201314', label: '房间码（双方输一样）'),
                     ),
                   ),
                   const SizedBox(width: 10),
-                  FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: _pink,
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(18)),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 18, vertical: 14),
-                    ),
+                  CuteButton(
                     onPressed: _joinRoom,
+                    icon: 'hearts',
                     child: const Text('进入房间'),
                   ),
                 ],
@@ -540,11 +531,22 @@ class _WatchPageState extends State<WatchPage> {
             ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                decoration: BoxDecoration(
+                  color: _connected ? const Color(0xFFE9F9EF) : const Color(0xFFFFE9F0),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: Colors.white, width: 2),
+                ),
+                child: Row(
                 children: [
-                  Icon(Icons.circle,
-                      size: 10, color: _connected ? _green : Colors.redAccent),
-                  const SizedBox(width: 6),
+                  Container(
+                      width: 10, height: 10,
+                      decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: _connected ? const Color(0xFF3ECF7A) : Colors.redAccent,
+                          boxShadow: [BoxShadow(color: (_connected ? const Color(0xFF3ECF7A) : Colors.redAccent).withValues(alpha: 0.35), blurRadius: 0, spreadRadius: 4)])),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Text(
                       _connected
@@ -556,6 +558,7 @@ class _WatchPageState extends State<WatchPage> {
                     ),
                   ),
                 ],
+                ),
               ),
             ),
             const SizedBox(height: 10),
@@ -563,7 +566,7 @@ class _WatchPageState extends State<WatchPage> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(24),
+                borderRadius: BorderRadius.circular(30),
                 child: AspectRatio(
                   aspectRatio: ready && vc!.value.aspectRatio > 0
                       ? vc!.value.aspectRatio
@@ -571,7 +574,13 @@ class _WatchPageState extends State<WatchPage> {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      Container(color: Colors.black),
+                      Container(
+                        decoration: const BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft, end: Alignment.bottomRight,
+                            colors: [Color(0xFF3A2B4D), Color(0xFF7A4A6E), Color(0xFFC96F8E)]),
+                        ),
+                      ),
                       if (ready) VideoPlayer(vc),
                       if (_loading)
                         const Center(
@@ -603,12 +612,12 @@ class _WatchPageState extends State<WatchPage> {
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 10, vertical: 3),
                               decoration: BoxDecoration(
-                                color: Colors.black.withValues(alpha: 0.35),
-                                borderRadius: BorderRadius.circular(14),
+                                color: Colors.white.withValues(alpha: 0.9),
+                                borderRadius: BorderRadius.circular(999),
                               ),
                               child: Text(dm.text,
                                   style: const TextStyle(
-                                      color: Colors.white, fontSize: 14)),
+                                      color: Color(0xFF8A5570), fontSize: 13, fontWeight: FontWeight.w800)),
                             ),
                           ),
                         ),
@@ -616,15 +625,7 @@ class _WatchPageState extends State<WatchPage> {
                         Center(
                           child: GestureDetector(
                             onTap: _togglePlay,
-                            child: Container(
-                              padding: const EdgeInsets.all(16),
-                              decoration: BoxDecoration(
-                                color: _pink.withValues(alpha: 0.92),
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(Icons.play_arrow,
-                                  color: Colors.white, size: 40),
-                            ),
+                            child: const StickerIcon('play', size: 86),
                           ),
                         ),
                     ],
@@ -653,7 +654,7 @@ class _WatchPageState extends State<WatchPage> {
                   ),
                   Slider(
                     value: sliderVal.clamp(0, 1),
-                    activeColor: _pink,
+                    activeColor: _pink, inactiveColor: const Color(0xFFFFE1EA), thumbColor: Colors.white,
                     onChanged: ready
                         ? (v) => setState(() {
                               _dragging = true;
@@ -673,28 +674,21 @@ class _WatchPageState extends State<WatchPage> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      IconButton(
-                        onPressed: ready ? () => _seekBy(-10) : null,
-                        icon: const Icon(Icons.replay_10, color: _ink),
+                      GestureDetector(
+                        onTap: ready ? () => _seekBy(-10) : null,
+                        child: const StickerIcon('back', size: 52),
                       ),
-                      FilledButton(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: _pink,
-                          shape: const CircleBorder(),
-                          padding: const EdgeInsets.all(14),
-                        ),
-                        onPressed: ready ? _togglePlay : null,
-                        child: Icon(
-                          ready && vc!.value.isPlaying
-                              ? Icons.pause
-                              : Icons.play_arrow,
-                          color: Colors.white,
-                          size: 28,
-                        ),
+                      const SizedBox(width: 14),
+                      GestureDetector(
+                        onTap: ready ? _togglePlay : null,
+                        child: StickerIcon(
+                            ready && vc!.value.isPlaying ? 'pause' : 'play',
+                            size: 72),
                       ),
-                      IconButton(
-                        onPressed: ready ? () => _seekBy(10) : null,
-                        icon: const Icon(Icons.forward_10, color: _ink),
+                      const SizedBox(width: 14),
+                      GestureDetector(
+                        onTap: ready ? () => _seekBy(10) : null,
+                        child: const StickerIcon('fwd', size: 52),
                       ),
                       const SizedBox(width: 8),
                       const Text('任一方操作都会同步给对方',
@@ -718,6 +712,13 @@ class _WatchPageState extends State<WatchPage> {
                         label: Text(p.title),
                         selected: _curUrl == p.url,
                         selectedColor: _pinkSoft,
+                        backgroundColor: Colors.white,
+                        side: const BorderSide(color: Colors.white, width: 2),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(999)),
+                        labelStyle: TextStyle(
+                            color: _curUrl == p.url ? const Color(0xFFF06A93) : _ink,
+                            fontWeight: FontWeight.w800),
                         onSelected: (_) =>
                             _loadVideo(p.url, p.title, share: true),
                       ),
@@ -732,34 +733,18 @@ class _WatchPageState extends State<WatchPage> {
                   Expanded(
                     child: TextField(
                       controller: _urlCtrl,
-                      decoration: InputDecoration(
-                        hintText: '粘贴 mp4 / m3u8 视频直链，同步给对方',
-                        filled: true,
-                        fillColor: Colors.white,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(18),
-                          borderSide: BorderSide.none,
-                        ),
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 10),
-                      ),
+                      decoration: cuteInput('粘贴 mp4 / m3u8 视频直链，同步给对方'),
                     ),
                   ),
                   const SizedBox(width: 10),
-                  FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: _ink,
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(18)),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 14),
-                    ),
+                  CuteButton(
                     onPressed: () {
                       final url = _urlCtrl.text.trim();
                       if (url.startsWith('http')) {
                         _loadVideo(url, '自定义片子', share: true);
                       }
                     },
+                    icon: 'play',
                     child: const Text('播放并同步'),
                   ),
                 ],
@@ -771,8 +756,10 @@ class _WatchPageState extends State<WatchPage> {
                 margin: const EdgeInsets.fromLTRB(16, 6, 16, 8),
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(22),
+                  color: Colors.white.withValues(alpha: 0.96),
+                  borderRadius: BorderRadius.circular(32),
+                  border: Border.all(color: Colors.white, width: 2),
+                  boxShadow: [BoxShadow(color: _pink.withValues(alpha: 0.18), blurRadius: 26, offset: const Offset(0, 12))],
                 ),
                 child: Column(
                   children: [
@@ -807,9 +794,16 @@ class _WatchPageState extends State<WatchPage> {
                                     constraints:
                                         const BoxConstraints(maxWidth: 280),
                                     decoration: BoxDecoration(
-                                      color:
-                                          c.mine ? _pink : _yellowSoft,
-                                      borderRadius: BorderRadius.circular(16),
+                                      gradient: c.mine
+                                          ? const LinearGradient(colors: [Color(0xFFFF9EB8), _pink])
+                                          : null,
+                                      color: c.mine ? null : _yellowSoft,
+                                      borderRadius: BorderRadius.only(
+                                        topLeft: const Radius.circular(22),
+                                        topRight: const Radius.circular(22),
+                                        bottomLeft: Radius.circular(c.mine ? 22 : 7),
+                                        bottomRight: Radius.circular(c.mine ? 7 : 22)),
+                                      border: Border.all(color: Colors.white, width: 2),
                                     ),
                                     child: Text(
                                       '${c.name}：${c.text}',
@@ -827,26 +821,15 @@ class _WatchPageState extends State<WatchPage> {
                         Expanded(
                           child: TextField(
                             controller: _chatCtrl,
-                            decoration: InputDecoration(
-                              hintText: '发条弹幕吐槽一下…',
-                              filled: true,
-                              fillColor: _cream,
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(20),
-                                borderSide: BorderSide.none,
-                              ),
-                              contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 14, vertical: 10),
-                            ),
+                            decoration: cuteInput('发条弹幕吐槽一下…'),
                             onSubmitted: (_) => _sendChat(),
                           ),
                         ),
                         const SizedBox(width: 8),
-                        IconButton.filled(
-                          style: IconButton.styleFrom(
-                              backgroundColor: _pink),
+                        CuteButton(
                           onPressed: _sendChat,
-                          icon: const Icon(Icons.send, color: Colors.white),
+                          icon: 'send',
+                          child: const Text('发送'),
                         ),
                       ],
                     ),
@@ -862,6 +845,7 @@ class _WatchPageState extends State<WatchPage> {
               ),
             ),
           ],
+        ),
         ),
       ),
     );
