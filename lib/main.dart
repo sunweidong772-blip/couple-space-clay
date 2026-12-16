@@ -354,7 +354,8 @@ class _ShellState extends State<Shell> {
           'anniv': const AnniversaryPage(),
           'track': const TrackPage(),
           'watch': WatchPage(
-              me: Store.I.me, ta: Store.I.ta, defaultRoom: Store.I.syncCode),
+              me: Store.I.me, ta: Store.I.ta,
+              defaultRoom: Store.I.bound ? Store.I.coupleCode : ''),
         };
         final w = pages[page];
         if (w != null && mounted) push(context, w);
