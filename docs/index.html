@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aimely — 我们的双人小空间</title>
+<meta name="description" content="Aimely 情侣空间：双人绑定、365天打卡、情侣相册、100件小事、一起看片、纪念日。支持男女、男男、女女自由组合。">
+<link rel="icon" href="icon.png">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: linear-gradient(180deg, #FFF6F8 0%, #FFE9F1 55%, #FFF3D9 100%);
+    color: #4A2B3A; line-height: 1.7;
+  }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 28px 20px 64px; }
+  .hero { text-align: center; padding: 44px 16px 10px; position: relative; }
+  .hero img.icon {
+    width: 128px; height: 128px; border-radius: 32px;
+    border: 4px solid #fff; box-shadow: 0 16px 36px rgba(214,100,140,.35);
+    transform: rotate(-3deg);
+  }
+  h1 {
+    font-size: 56px; letter-spacing: 2px; margin: 18px 0 4px;
+    color: #4A2B3A; font-weight: 900;
+  }
+  h1 .a { color: #F06A93; } h1 .b { color: #F5A623; }
+  h1 .c { color: #7C6BD9; } h1 .d { color: #3FA97C; }
+  .tagline { font-size: 19px; font-weight: 700; }
+  .sub { color: #9A7183; margin-top: 8px; }
+  .btns { margin: 26px 0 8px; display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
+  .btn {
+    display: inline-block; padding: 15px 34px; border-radius: 999px;
+    font-size: 17px; font-weight: 900; text-decoration: none;
+    border: 3px solid #fff; box-shadow: 0 10px 24px rgba(214,100,140,.35);
+  }
+  .btn-main { background: linear-gradient(90deg, #FF9EB8, #F06A93); color: #fff; }
+  .btn-sub { background: #fff; color: #F06A93; }
+  .ver { color: #9A7183; font-size: 13px; }
+  .cloud {
+    position: absolute; background: #fff; border-radius: 999px; opacity: .85;
+  }
+  .cloud::before, .cloud::after {
+    content: ""; position: absolute; background: #fff; border-radius: 50%;
+  }
+  .c1 { width: 110px; height: 36px; top: 30px; left: 4%; }
+  .c1::before { width: 52px; height: 52px; top: -26px; left: 16px; }
+  .c1::after { width: 38px; height: 38px; top: -18px; right: 14px; }
+  .c2 { width: 90px; height: 30px; top: 90px; right: 3%; }
+  .c2::before { width: 44px; height: 44px; top: -22px; left: 12px; }
+  .c2::after { width: 32px; height: 32px; top: -14px; right: 12px; }
+  h2 { font-size: 26px; font-weight: 900; margin: 44px 0 16px; text-align: center; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; }
+  .card {
+    background: #fff; border: 3px solid #fff; border-radius: 28px;
+    padding: 22px; box-shadow: 0 10px 26px rgba(214,100,140,.16);
+  }
+  .card.pink { background: #FFE3EC; } .card.yellow { background: #FFF0C9; }
+  .card.purple { background: #E9E4FF; } .card.green { background: #DEEEFF; }
+  .card h3 { font-size: 18px; font-weight: 900; margin-bottom: 6px; }
+  .card p { color: #7A5566; font-size: 14px; }
+  .dot {
+    width: 46px; height: 46px; border-radius: 50%; margin-bottom: 12px;
+    border: 3px solid #4A2B3A; position: relative;
+  }
+  .dot::after {
+    content: ""; position: absolute; width: 8px; height: 8px; border-radius: 50%;
+    background: #4A2B3A; top: 16px; left: 11px;
+    box-shadow: 16px 0 0 #4A2B3A;
+  }
+  .d-pink { background: #FF9EB8; } .d-yellow { background: #FFD166; }
+  .d-purple { background: #B8A9F0; } .d-green { background: #8FD6B4; }
+  .d-blue { background: #9EC9F5; } .d-red { background: #FF8FA3; }
+  .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; }
+  .step-num {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 34px; height: 34px; border-radius: 50%; background: #F06A93;
+    color: #fff; font-weight: 900; margin-bottom: 10px; border: 3px solid #fff;
+  }
+  table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 24px; overflow: hidden; box-shadow: 0 10px 26px rgba(214,100,140,.16); }
+  th, td { padding: 14px 18px; text-align: left; font-size: 15px; }
+  th { background: #FFE3EC; font-weight: 900; }
+  tr + tr td { border-top: 2px solid #FFF0F4; }
+  .note { color: #9A7183; font-size: 13px; margin-top: 12px; text-align: center; }
+  footer { text-align: center; color: #9A7183; font-size: 13px; margin-top: 52px; line-height: 2; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <section class="hero">
+    <div class="cloud c1"></div>
+    <div class="cloud c2"></div>
+    <img class="icon" src="icon.png" alt="Aimely 图标">
+    <h1><span class="a">A</span><span class="b">i</span><span class="c">m</span><span class="d">e</span><span class="a">l</span><span class="b">y</span></h1>
+    <p class="tagline">我们的双人小空间</p>
+    <p class="sub">打卡、相册、100件小事、一起看片、纪念日，两个人一起慢慢过。<br>
+    支持男女、男男、女女自由组合，身份与称呼自己定。</p>
+    <div class="btns">
+      <a class="btn btn-main" href="https://github.com/sunweidong772-blip/couple-space-clay/releases/download/v1.5.4/couple-space-v154.apk">下载安卓版</a>
+      <a class="btn btn-sub" href="#member">会员与兑换码</a>
+    </div>
+    <p class="ver">当前版本 v1.5.4 · 安卓 8.0 以上 · 打开 App 会自动检查更新</p>
+  </section>
+
+  <h2>两个人一起用的功能</h2>
+  <div class="grid">
+    <div class="card pink"><div class="dot d-pink"></div>
+      <h3>双人绑定</h3>
+      <p>随机 6 位配对码邀请对方，对方输入并打开 App 确认后才算绑定成功，不会假绑定。邀请文案一键复制或系统分享。</p></div>
+    <div class="card yellow"><div class="dot d-yellow"></div>
+      <h3>365天双人打卡</h3>
+      <p>双方每天签到攒积分，里程碑 7/30/100/365 天有奖励，满 365 天再得 520 积分。</p></div>
+    <div class="card purple"><div class="dot d-purple"></div>
+      <h3>情侣相册</h3>
+      <p>上传合照双人可见，原图存自己手机，缩略图同步给对方，可写一句话，可删除同步。</p></div>
+    <div class="card green"><div class="dot d-green"></div>
+      <h3>一起做的事情</h3>
+      <p>预置 100 件小事，可自己增删、打卡完成、看进度条，两个人实时同步。</p></div>
+    <div class="card"><div class="dot d-blue"></div>
+      <h3>更换头像</h3>
+      <p>选图裁剪自己的头像，同步显示在对方手机里。</p></div>
+    <div class="card"><div class="dot d-red"></div>
+      <h3>一起看片</h3>
+      <p>绑定后自动同房间，播放、暂停、拖进度、换片、弹幕实时同步。</p></div>
+    <div class="card pink"><div class="dot d-pink"></div>
+      <h3>聊天与报备</h3>
+      <p>双人聊天、打开 App 与 WiFi 变化自动报备，对方电量与位置同步。</p></div>
+    <div class="card yellow"><div class="dot d-yellow"></div>
+      <h3>点菜与纪念日</h3>
+      <p>今天吃什么随机抽、菜单投票；在一起天数与重要日子倒数。</p></div>
+  </div>
+  <p class="note">定位轨迹、App 使用统计、锁屏小组件、锁机/截屏/实时语音正在接入中，App 内标注「即将上线」，不会假装可用。</p>
+
+  <h2>三步开始</h2>
+  <div class="steps">
+    <div class="card"><span class="step-num">1</span>
+      <h3>下载安装</h3><p>点上方按钮下载安卓版安装，首次打开填名字、选身份与称呼。</p></div>
+    <div class="card"><span class="step-num">2</span>
+      <h3>邮箱注册登录</h3><p>填邮箱收 6 位验证码，输码即登录，新邮箱自动注册，不用记密码。</p></div>
+    <div class="card"><span class="step-num">3</span>
+      <h3>邀请另一半绑定</h3><p>在「双人绑定」一键分享邀请文案，对方装好输入配对码，确认后小空间开通。</p></div>
+  </div>
+
+  <h2 id="member">会员与兑换码</h2>
+  <table>
+    <tr><th>套餐</th><th>价格</th><th>权益</th></tr>
+    <tr><td>月卡</td><td>¥12 / 30天</td><td rowspan="3">免广告、打卡补签免费、签到积分双倍；两个人一起生效</td></tr>
+    <tr><td>季卡</td><td>¥30 / 90天</td></tr>
+    <tr><td>年卡</td><td>¥98 / 365天</td></tr>
+  </table>
+  <div class="grid" style="margin-top:16px">
+    <div class="card purple">
+      <h3>兑换码开通</h3>
+      <p>有兑换码？登录并绑定后，在 App「我的 → 会员中心 → 兑换码开通」输入兑换码即可开通，两个人一起生效。兑换码一次性使用，过期或已用过的不能再兑。</p></div>
+    <div class="card green">
+      <h3>积分兑换</h3>
+      <p>50 积分换补签卡 1 张（立即到账）；200 积分换抽奖资格 1 次；520 积分换会员月卡资格 1 个，运营核对后发兑换码。积分不是现金，不能提现。</p></div>
+  </div>
+
+  <div class="btns" style="margin-top:40px">
+    <a class="btn btn-main" href="https://github.com/sunweidong772-blip/couple-space-clay/releases/download/v1.5.4/couple-space-v154.apk">下载 Aimely v1.5.4</a>
+  </div>
+
+  <footer>
+    Aimely · 小方块工作室<br>
+    官方 QQ 群 1109731425 · 来群里反馈问题、提想法，还有新版本抢先体验
+  </footer>
+</div>
+</body>
+</html>

@@ -19,7 +19,9 @@ import 'package:geolocator/geolocator.dart';
 import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 import 'package:network_info_plus/network_info_plus.dart';
+import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -31,6 +33,11 @@ import 'update.dart';
 import 'watch.dart';
 
 final navKey = GlobalKey<NavigatorState>();
+
+const aimelyHomeUrl =
+    'https://sunweidong772-blip.github.io/couple-space-clay/';
+const aimelyDownloadUrl =
+    'https://github.com/sunweidong772-blip/couple-space-clay/releases/download/v1.5.4/couple-space-v154.apk';
 
 const cream = Color(0xFFFFF6F8);
 const ink = cuteInk;
@@ -3514,6 +3521,13 @@ class _BindPageState extends State<BindPage> {
     super.dispose();
   }
 
+  String _inviteText(Store s) =>
+      '邀请你和我一起用 Aimely，我们的双人小空间\n'
+      '下载：$aimelyDownloadUrl\n'
+      '产品主页：$aimelyHomeUrl\n'
+      '装好后注册登录，在「双人绑定」输入我的配对码：${s.myCode}\n'
+      '绑定后就能一起打卡、记纪念日、传相册、完成100件小事啦。';
+
   /// 解除绑定挽留弹窗: 先晒一起走过的日子, 再二次长按确认
   Future<void> _confirmUnbind(BuildContext context, Store s) async {
     final daysText = s.showDays ? '${s.days} 天' : '还没设置天数';
@@ -3538,7 +3552,7 @@ class _BindPageState extends State<BindPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-                '你们已经一起走过这么多啦，${s.displayTa} 会舍不得的 🥺',
+                '你们已经一起走过这么多啦，${s.displayTa} 会舍不得的。',
                 style: const TextStyle(color: subInk, height: 1.6)),
             const SizedBox(height: 14),
             _unbindStat('已恋爱', daysText),
@@ -3695,16 +3709,36 @@ class _BindPageState extends State<BindPage> {
                           ),
                           const SizedBox(width: 10),
                           CuteButton(
-                            onPressed: () {
+                            secondary: true,
+                            onPressed: () async {
                               s.bindWithMyCode();
-                              toast(context,
-                                  '把配对码发给 Ta，对方输入并打开 App 后才算绑定成功');
+                              await Clipboard.setData(
+                                  ClipboardData(text: _inviteText(s)));
+                              if (context.mounted) {
+                                toast(context,
+                                    '邀请文案已复制，发给 Ta 吧。对方输入配对码并打开 App 后才算绑定成功');
+                              }
+                            },
+                            icon: 'share',
+                            child: const Text('复制邀请'),
+                          ),
+                          const SizedBox(width: 10),
+                          CuteButton(
+                            onPressed: () async {
+                              s.bindWithMyCode();
+                              await Share.share(_inviteText(s),
+                                  subject: '邀请你和我一起用 Aimely');
                             },
                             icon: 'hearts',
-                            child: const Text('发给 Ta 并等待'),
+                            child: const Text('分享给 Ta'),
                           ),
                         ],
                       ),
+                      const SizedBox(height: 10),
+                      const Text(
+                          '邀请文案含下载链接和配对码，一键发给 Ta，对方装好输入配对码即可绑定。',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: subInk, fontSize: 12)),
                     ],
                   ),
                 ),
@@ -5017,6 +5051,7 @@ class AboutPage extends StatelessWidget {
     ('url_launcher / android_intent_plus', 'BSD 3-Clause / MIT', '打开链接 · 系统设置'),
     ('image_picker / path_provider', 'Apache 2.0 / BSD 3-Clause', '选图 · 本地存图'),
     ('image', 'MIT', '照片压缩与缩略图'),
+    ('share_plus', 'BSD 3-Clause', '系统分享邀请'),
     ('站酷快乐体 ZCOOL KuaiLe', 'SIL OFL 1.1', '字体'),
     ('Noto Sans SC', 'SIL OFL 1.1', '字体'),
     ('Blender Foundation 开源电影', 'CC-BY', '一起看片预置片源'),
@@ -5059,6 +5094,33 @@ class AboutPage extends StatelessWidget {
                   subtitle: Text('${c.$3} · ${c.$2}'),
                 ),
             ],
+          ),
+          const SizedBox(height: 14),
+          clayCard(
+            color: yellowSoft,
+            onTap: () => launchUrl(Uri.parse(aimelyHomeUrl),
+                mode: LaunchMode.externalApplication),
+            child: const Row(
+              children: [
+                StickerIcon('compass', size: 54),
+                SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Aimely 产品主页',
+                          style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w900,
+                              color: ink)),
+                      Text(aimelyHomeUrl,
+                          style: TextStyle(color: subInk, fontSize: 12)),
+                    ],
+                  ),
+                ),
+                StickerIcon('chevron', size: 26, bare: true),
+              ],
+            ),
           ),
           const SizedBox(height: 14),
           const Text(
@@ -5138,7 +5200,7 @@ class _CheckinHomeCard extends StatelessWidget {
             if (!s.bound) { push(context, const BindPage()); return; }
             toast(context, s.checkInToday());
           },
-          child: Text(s.checkedToday ? '已签到' : '签到'),
+          child: Text(!s.bound ? '先绑定' : (s.checkedToday ? '已签到' : '签到')),
         ),
       ]),
     );
@@ -5226,14 +5288,17 @@ class CheckinPage extends StatelessWidget {
                       toast(context, s.checkInToday());
                     },
                     icon: 'heart',
-                    child: Text(s.checkedToday ? '今天已签到' : '今日签到'),
+                    child: Text(!s.bound ? '先绑定另一半' : (s.checkedToday ? '今天已签到' : '今日签到')),
                   ),
                 ),
                 const SizedBox(height: 10),
                 Row(children: [
                   Expanded(child: CuteButton(
                     secondary: true,
-                    onPressed: () => toast(context, s.makeupYesterday()),
+                    onPressed: () {
+                      if (!s.bound) { push(context, const BindPage()); return; }
+                      toast(context, s.makeupYesterday());
+                    },
                     child: Text(s.isMember ? '补签昨天(会员免费)' : '补签昨天(卡/50积分)'),
                   )),
                   const SizedBox(width: 10),
