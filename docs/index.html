@@ -83,10 +83,34 @@
   tr + tr td { border-top: 2px solid #FFF0F4; }
   .note { color: #9A7183; font-size: 13px; margin-top: 12px; text-align: center; }
   footer { text-align: center; color: #9A7183; font-size: 13px; margin-top: 52px; line-height: 2; }
+
+  nav{position:sticky;top:12px;z-index:9;display:flex;gap:8px;justify-content:center;flex-wrap:wrap;background:rgba(255,255,255,.82);backdrop-filter:blur(8px);border:3px solid #fff;border-radius:999px;padding:8px;box-shadow:0 10px 26px rgba(214,100,140,.18)}
+  nav a{color:#4A2B3A;text-decoration:none;font-weight:900;font-size:14px;padding:6px 14px;border-radius:999px}
+  nav a:hover{background:#FFE3EC}
+  .shots{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:18px}
+  .phone{background:#4A2B3A;border-radius:36px;padding:10px;transform:rotate(-1.5deg);box-shadow:0 18px 36px rgba(74,43,58,.28)}
+  .phone:nth-child(even){transform:rotate(1.5deg)}
+  .phone img{width:100%;border-radius:28px;display:block}
+  .phone figcaption{color:#fff;text-align:center;font-weight:900;padding:8px 0 4px;font-size:14px}
+  .price{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px}
+  .price .card{text-align:center}
+  .price .big{font-size:40px;font-weight:900;color:#F06A93}
+  .price .hot{outline:4px solid #F06A93;transform:rotate(-1deg)}
+  .tag{display:inline-block;background:#F06A93;color:#fff;border-radius:999px;padding:2px 12px;font-size:12px;font-weight:900}
+  details{background:#fff;border-radius:22px;padding:16px 20px;margin-bottom:12px;box-shadow:0 8px 20px rgba(214,100,140,.14)}
+  summary{font-weight:900;cursor:pointer}
+  details p{color:#7A5566;font-size:14px;margin-top:8px}
+  .log{background:#fff;border-radius:28px;padding:24px;box-shadow:0 10px 26px rgba(214,100,140,.16)}
+  .log li{margin-left:20px;color:#7A5566}
+  .marquee{overflow:hidden;white-space:nowrap;background:#4A2B3A;color:#FFE3EC;border-radius:999px;padding:8px 0;font-weight:900;margin:26px 0}
+  .marquee span{display:inline-block;animation:scroll 22s linear infinite}
+  @keyframes scroll{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+  .heart{color:#F06A93}
 </style>
 </head>
 <body>
 <div class="wrap">
+<nav><a href="#feat">功能</a><a href="#shots">截图</a><a href="#member">会员</a><a href="#points">积分</a><a href="#log">更新</a><a href="#faq">常见问题</a></nav>
   <section class="hero">
     <div class="cloud c1"></div>
     <div class="cloud c2"></div>
@@ -103,7 +127,8 @@
     <p class="ver">当前版本 v1.5.4 · 安卓 8.0 以上 · 打开 App 会自动检查更新</p>
   </section>
 
-  <h2>两个人一起用的功能</h2>
+  <div class="marquee"><span>双人打卡 <i class="heart">♥</i> 情侣相册 <i class="heart">♥</i> 100件小事 <i class="heart">♥</i> 一起看片 <i class="heart">♥</i> 纪念日 <i class="heart">♥</i> 今天吃什么 <i class="heart">♥</i> 双人打卡 <i class="heart">♥</i> 情侣相册 <i class="heart">♥</i> 100件小事 <i class="heart">♥</i> 一起看片 <i class="heart">♥</i> 纪念日 <i class="heart">♥</i> 今天吃什么 <i class="heart">♥</i>&nbsp;</span></div>
+<h2 id="feat">两个人一起用的功能</h2>
   <div class="grid">
     <div class="card pink"><div class="dot d-pink"></div>
       <h3>双人绑定</h3>
@@ -132,7 +157,16 @@
   </div>
   <p class="note">定位轨迹、App 使用统计、锁屏小组件、锁机/截屏/实时语音正在接入中，App 内标注「即将上线」，不会假装可用。</p>
 
-  <h2>三步开始</h2>
+  
+  <h2 id="shots">App 长这样</h2>
+  <div class="shots">
+    <figure class="phone"><img src="shots/home.jpg" alt="首页截图"><figcaption>我们的空间</figcaption></figure>
+    <figure class="phone"><img src="shots/checkin.jpg" alt="打卡截图"><figcaption>365天双人打卡</figcaption></figure>
+    <figure class="phone"><img src="shots/movie.jpg" alt="一起看片截图"><figcaption>一起看片</figcaption></figure>
+    <figure class="phone"><img src="shots/member.jpg" alt="会员中心截图"><figcaption>会员中心</figcaption></figure>
+  </div>
+  <p class="note">真机截图，界面以最新版为准。</p>
+<h2>三步开始</h2>
   <div class="steps">
     <div class="card"><span class="step-num">1</span>
       <h3>下载安装</h3><p>点上方按钮下载安卓版安装，首次打开填名字、选身份与称呼。</p></div>
@@ -143,7 +177,13 @@
   </div>
 
   <h2 id="member">会员与兑换码</h2>
-  <table>
+  
+  <div class="price" style="margin-bottom:16px">
+    <div class="card"><h3>月卡</h3><div class="big">¥12</div><p>30 天 · 两个人一起生效</p></div>
+    <div class="card hot"><span class="tag">推荐</span><h3>季卡</h3><div class="big">¥30</div><p>90 天 · 约 ¥10/月</p></div>
+    <div class="card"><h3>年卡</h3><div class="big">¥98</div><p>365 天 · 约 ¥8.2/月</p></div>
+  </div>
+<table>
     <tr><th>套餐</th><th>价格</th><th>权益</th></tr>
     <tr><td>月卡</td><td>¥12 / 30天</td><td rowspan="3">免广告、打卡补签免费、签到积分双倍；两个人一起生效</td></tr>
     <tr><td>季卡</td><td>¥30 / 90天</td></tr>
@@ -158,7 +198,38 @@
       <p>50 积分换补签卡 1 张（立即到账）；200 积分换抽奖资格 1 次；520 积分换会员月卡资格 1 个，运营核对后发兑换码。积分不是现金，不能提现。</p></div>
   </div>
 
-  <div class="btns" style="margin-top:40px">
+  
+  <h2 id="points">积分怎么攒、怎么花</h2>
+  <table>
+    <tr><th>攒积分</th><th>得多少</th></tr>
+    <tr><td>双方每天签到</td><td>每日积分，会员双倍</td></tr>
+    <tr><td>双人打卡里程碑 7 / 30 / 100 天</td><td>+70 / +150 / +300</td></tr>
+    <tr><td>双人打卡满 365 天</td><td>+520</td></tr>
+    <tr><th>花积分</th><th>换什么</th></tr>
+    <tr><td>50 积分</td><td>补签卡 1 张，立即到账</td></tr>
+    <tr><td>200 积分</td><td>抽奖资格 1 次（九宫格，概率写在格子上）</td></tr>
+    <tr><td>520 积分</td><td>会员月卡资格，运营核对后发兑换码</td></tr>
+  </table>
+  <p class="note">积分不是现金，不能提现；解除绑定后积分清空。</p>
+
+  <h2 id="log">更新日志</h2>
+  <div class="log"><b>v1.5.4</b><ul>
+    <li>修复未绑定显示天数/对方名字，绑定需对方输入码确认</li>
+    <li>首次选身份后直接邮箱注册登录</li>
+    <li>欢迎邮件主题乱码修复且只发一次，一键加群</li>
+    <li>新增更换头像、情侣相册、100件小事打卡</li>
+    <li>积分兑换与抽奖、权限双方同意、投票每人一票</li>
+    <li>更新 App 内直下安装，不跳外部页面</li>
+  </ul></div>
+
+  <h2 id="faq">常见问题</h2>
+  <details><summary>支持哪些组合？</summary><p>男女、男男、女女都可以。身份可选男生/女生/不透露，称呼自己填，界面统一用 Ta。</p></details>
+  <details><summary>怎么绑定另一半？</summary><p>在双人绑定里一键分享邀请文案，对方下载后输入 6 位配对码并打开 App 确认，才算绑定成功。</p></details>
+  <details><summary>兑换码在哪里用？</summary><p>登录并绑定后，在「我的 → 会员中心 → 兑换码开通」输入，一次性使用，两个人一起生效。</p></details>
+  <details><summary>一起看片怎么同步？</summary><p>绑定后两人进一起看片自动同房间，播放、暂停、拖进度、换片、弹幕实时同步；可搜公开影库或粘贴 mp4/m3u8 直链。</p></details>
+  <details><summary>解除绑定会怎样？</summary><p>解除前会弹窗提醒在一起的天数和攒下的积分；确认解除后积分清空，相册和清单不再同步。</p></details>
+  <details><summary>定位和 App 记录安全吗？</summary><p>所有共享权限都要双方同意才生效，任一方随时可关；相关功能正在接入中，App 内会标注即将上线。</p></details>
+<div class="btns" style="margin-top:40px">
     <a class="btn btn-main" href="https://github.com/sunweidong772-blip/couple-space-clay/releases/download/v1.5.4/couple-space-v154.apk" download>下载 Aimely v1.5.4（直下APK）</a>
   </div>
 
