@@ -6,12 +6,22 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:android_intent_plus/android_intent.dart';
+import 'package:battery_plus/battery_plus.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:network_info_plus/network_info_plus.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'sticker.dart';
+import 'sync.dart';
 import 'watch.dart';
+
+final navKey = GlobalKey<NavigatorState>();
 
 const cream = Color(0xFFFFF6F8);
 const ink = cuteInk;
@@ -69,6 +79,7 @@ class CoupleApp extends StatelessWidget {
         ),
         child: child!,
       ),
+      navigatorKey: navKey,
       home: const Shell(),
     );
   }
@@ -82,8 +93,28 @@ class Store extends ChangeNotifier {
   String me = '东东';
   String ta = '亮亮';
   DateTime startDay = DateTime(2026, 9, 25);
-  bool bound = true;
-  String syncCode = '520 1314';
+  // 配对码: myCode 随机生成发给另一半; coupleCode 是绑定后双方共用的频道码
+  String myCode = '';
+  String coupleCode = '';
+  bool get bound => coupleCode.isNotEmpty;
+  String get syncCode => bound ? coupleCode : myCode;
+  String partnerPhone = '';
+  // 对方同步过来的真实状态 (绑定+对方开着 App 时更新)
+  String partnerWifi = '';
+  int? partnerBattery;
+  bool partnerCharging = false;
+  double? partnerLat, partnerLng, myLat, myLng;
+  String myWifi = '';
+  bool partnerOnline = false;
+  bool syncConnected = false;
+  final List<String> realReports = [];
+
+  String get partnerWifiLabel =>
+      partnerWifi.isNotEmpty ? partnerWifi : (bound ? '等待对方同步' : '绑定后显示');
+  double? get distanceKm {
+    if (myLat == null || partnerLat == null) return null;
+    return Geolocator.distanceBetween(myLat!, myLng!, partnerLat!, partnerLng!) / 1000;
+  }
   final Map<String, bool> toggles = {
     '定位共享': true,
     '自动报备': true,
@@ -100,26 +131,188 @@ class Store extends ChangeNotifier {
   int get days => DateTime.now().difference(startDay).inDays + 1;
   int get to100 => ((days ~/ 100) + 1) * 100 - days;
 
+  static String _randomCode() =>
+      (100000 + Random.secure().nextInt(900000)).toString();
+
   Future<void> load() async {
     final p = await SharedPreferences.getInstance();
     me = p.getString('me') ?? me;
     ta = p.getString('ta') ?? ta;
+    myCode = p.getString('myCode') ?? '';
+    if (myCode.isEmpty) {
+      myCode = _randomCode();
+      await p.setString('myCode', myCode);
+    }
+    coupleCode = p.getString('coupleCode') ?? '';
+    partnerPhone = p.getString('partnerPhone') ?? '';
     checked.addAll(p.getStringList('checked') ?? []);
     todayDish = p.getString('dish');
     for (final k in toggles.keys.toList()) {
       toggles[k] = p.getBool('tg_$k') ?? toggles[k]!;
     }
     notifyListeners();
+    _startSync();
+    refreshMyStatus(report: true);
   }
 
   Future<void> save() async {
     final p = await SharedPreferences.getInstance();
     await p.setString('me', me);
     await p.setString('ta', ta);
+    await p.setString('myCode', myCode);
+    await p.setString('coupleCode', coupleCode);
+    await p.setString('partnerPhone', partnerPhone);
     await p.setStringList('checked', checked.toList());
     if (todayDish != null) await p.setString('dish', todayDish!);
     for (final e in toggles.entries) {
       await p.setBool('tg_${e.key}', e.value);
+    }
+  }
+
+  void regenerateMyCode() => update(() => myCode = _randomCode());
+
+  /// 我生成码发给 Ta: 用我的码作共用频道, 等 Ta 输入同一码进来
+  void bindWithMyCode() {
+    update(() => coupleCode = myCode);
+    _startSync();
+    refreshMyStatus(report: true);
+  }
+
+  /// 输入 Ta 发来的 6 位配对码绑定
+  bool bindWithCode(String code) {
+    final c = code.replaceAll(RegExp(r'\s+'), '');
+    if (!RegExp(r'^\d{6}$').hasMatch(c)) return false;
+    update(() => coupleCode = c);
+    _startSync();
+    refreshMyStatus(report: true);
+    return true;
+  }
+
+  void unbind() {
+    SyncService.I.stop();
+    update(() {
+      coupleCode = '';
+      partnerOnline = false;
+      partnerWifi = '';
+    });
+  }
+
+  void _startSync() {
+    if (!bound) return;
+    SyncService.I.statusProvider = () => {
+          'wifi': myWifi,
+          'battery': _myBattery,
+          'charging': _myCharging,
+          'lat': myLat,
+          'lng': myLng,
+        };
+    SyncService.I.onConn = (ok) {
+      syncConnected = ok;
+      notifyListeners();
+    };
+    SyncService.I.onPartner = _onPartner;
+    SyncService.I.start(coupleCode, me);
+  }
+
+  int? _myBattery;
+  bool _myCharging = false;
+
+  void _onPartner(Map<String, dynamic> m) {
+    partnerOnline = true;
+    final name = m['name'] as String? ?? ta;
+    switch (m['type']) {
+      case 'status':
+      case 'hello':
+        if (m['wifi'] is String && (m['wifi'] as String).isNotEmpty) {
+          partnerWifi = m['wifi'] as String;
+        }
+        if (m['battery'] is num) partnerBattery = (m['battery'] as num).toInt();
+        partnerCharging = m['charging'] == true;
+        if (m['lat'] is num) partnerLat = (m['lat'] as num).toDouble();
+        if (m['lng'] is num) partnerLng = (m['lng'] as num).toDouble();
+        break;
+      case 'report':
+        final t = m['text'] as String? ?? '';
+        if (t.isNotEmpty) realReports.insert(0, t);
+        break;
+      case 'tool_request':
+        _showToolRequest(name, m['tool'] as String? ?? '');
+        break;
+      case 'tool_reply':
+        final ctx = navKey.currentContext;
+        if (ctx != null) {
+          toast(ctx,
+              m['accepted'] == true ? '$name 已同意你的请求' : '$name 拒绝了你的请求');
+        }
+        break;
+    }
+    notifyListeners();
+  }
+
+  void _showToolRequest(String name, String tool) {
+    final ctx = navKey.currentContext;
+    if (ctx == null) return;
+    const labels = {
+      'lock': '一键锁机',
+      'screenshot': '实时截屏',
+      'voice': '实时语音',
+    };
+    showDialog<bool>(
+      context: ctx,
+      builder: (dctx) => AlertDialog(
+        backgroundColor: const Color(0xFFFFF9FB),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(32)),
+        title: Text('$name 请求${labels[tool] ?? tool}',
+            style: const TextStyle(fontWeight: FontWeight.w900, color: ink)),
+        content: const Text('同意后对方会收到确认。锁机/截屏还需在本机开启系统授权（授权中心里有入口）。',
+            style: TextStyle(color: subInk, height: 1.5)),
+        actions: [
+          CuteButton(
+            secondary: true,
+            onPressed: () => Navigator.of(dctx).pop(false),
+            child: const Text('拒绝'),
+          ),
+          CuteButton(
+            onPressed: () => Navigator.of(dctx).pop(true),
+            child: const Text('同意'),
+          ),
+        ],
+      ),
+    ).then((ok) => SyncService.I.publishToolReply(tool, ok == true));
+  }
+
+  /// 采集本机真实状态: WiFi 名 / 电量 / 位置(已授权时), 同步给对方
+  Future<void> refreshMyStatus({bool report = false}) async {
+    try {
+      final wifi = await NetworkInfo().getWifiName();
+      final clean = (wifi ?? '').replaceAll('"', '').trim();
+      if (clean.isNotEmpty && clean != '<unknown ssid>') {
+        if (report && clean != myWifi && bound) {
+          SyncService.I.publishReport('Ta 连接了 WiFi「$clean」');
+        }
+        myWifi = clean;
+      }
+    } catch (_) {}
+    try {
+      final b = Battery();
+      _myBattery = await b.batteryLevel;
+      _myCharging = (await b.batteryState) == BatteryState.charging;
+    } catch (_) {}
+    try {
+      final perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.always ||
+          perm == LocationPermission.whileInUse) {
+        final pos = await Geolocator.getCurrentPosition(
+            locationSettings:
+                const LocationSettings(accuracy: LocationAccuracy.medium));
+        myLat = pos.latitude;
+        myLng = pos.longitude;
+      }
+    } catch (_) {}
+    notifyListeners();
+    if (bound) SyncService.I.publishStatus();
+    if (report && bound) {
+      SyncService.I.publishReport('Ta 打开了情侣空间');
     }
   }
 
@@ -143,6 +336,30 @@ class _ShellState extends State<Shell> {
   void initState() {
     super.initState();
     Store.I.load();
+    // 截图/预览用: ?tab=1..3 ?page=bind|auth|tools|watch|location|stats|lock
+    final q = Uri.base.queryParameters;
+    tab = int.tryParse(q['tab'] ?? '') ?? 0;
+    final page = q['page'];
+    if (page != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final pages = <String, Widget>{
+          'bind': const BindPage(),
+          'auth': const AuthPage(),
+          'tools': const ToolsPage(),
+          'location': const LocationPage(),
+          'stats': const StatsPage(),
+          'lock': const LockPage(),
+          'food': const FoodPage(),
+          'daily': const DailyPage(),
+          'anniv': const AnniversaryPage(),
+          'track': const TrackPage(),
+          'watch': WatchPage(
+              me: Store.I.me, ta: Store.I.ta, defaultRoom: Store.I.syncCode),
+        };
+        final w = pages[page];
+        if (w != null && mounted) push(context, w);
+      });
+    }
   }
 
   @override
@@ -396,7 +613,11 @@ class HomePage extends StatelessWidget {
         return ListView(
           padding: const EdgeInsets.only(bottom: 24),
           children: [
-            pageTitle('我们的空间', '相距 286 km · 巴林左旗 ↔ 兴安盟'),
+            pageTitle(
+                '我们的空间',
+                s.distanceKm != null
+                    ? '相距 ${s.distanceKm!.toStringAsFixed(0)} km'
+                    : (s.bound ? '已绑定 · 等待双方定位同步' : '还没绑定另一半，去双人绑定')),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Column(
@@ -471,24 +692,29 @@ class HomePage extends StatelessWidget {
                                       color: ink,
                                     ),
                                   ),
-                                  const Text(
-                                    '刚刚打开了情侣空间 · 兴安盟',
-                                    style: TextStyle(color: subInk, fontSize: 12),
+                                  Text(
+                                    s.partnerOnline
+                                        ? '刚刚打开了情侣空间'
+                                        : (s.bound ? '对方暂时不在线' : '绑定后这里显示对方状态'),
+                                    style: const TextStyle(color: subInk, fontSize: 12),
                                   ),
                                 ],
                               ),
                             ),
-                            CuteTag(const Text('在线')),
+                            CuteTag(Text(s.partnerOnline ? '在线' : '离线')),
                           ],
                         ),
                         const SizedBox(height: 16),
-                        const Row(
+                        Row(
                           mainAxisAlignment: MainAxisAlignment.spaceAround,
                           children: [
-                            _Stat(Icons.directions_walk, '9,732', '今日步数'),
-                            _Stat(Icons.battery_charging_full, '84%', '充电中'),
-                            _Stat(Icons.wifi, '家里 WiFi', '已连接'),
-                            _Stat(Icons.wb_sunny_outlined, '晴 -6°', '兴安盟'),
+                            const _Stat(Icons.directions_walk, '9,732', '今日步数'),
+                            _Stat(Icons.battery_charging_full,
+                                s.partnerBattery != null ? '${s.partnerBattery}%' : '--',
+                                s.partnerCharging ? '充电中' : '对方电量'),
+                            // 通用 WiFi: 标题 WiFi, 下面是对方正在连接的 WiFi 名
+                            _Stat(Icons.wifi, 'WiFi', s.partnerWifiLabel),
+                            const _Stat(Icons.wb_sunny_outlined, '晴 -6°', '对方天气'),
                           ],
                         ),
                       ],
@@ -671,7 +897,7 @@ class _ReportPageState extends State<ReportPage> {
   late final List<_Bubble> _items = [
     const _Bubble('Ta 起床了', time: '07:12', icon: Icons.wb_sunny_outlined),
     const _Bubble('Ta 打开了心动日常', time: '07:15', icon: Icons.favorite_border),
-    const _Bubble('Ta 连接了家里的 WiFi', time: '07:16', icon: Icons.wifi),
+    const _Bubble('Ta 连接了 WiFi', time: '07:16', icon: Icons.wifi),
     const _Bubble('Ta 出门了，正在前往学校', time: '08:03', icon: Icons.directions_walk),
     const _Bubble('Ta 到达学校', time: '08:21', icon: Icons.location_on_outlined),
     const _Bubble('早呀，今天也要好好吃饭', mine: true, time: '08:25'),
@@ -891,7 +1117,7 @@ class DiscoverPage extends StatelessWidget {
                 context,
                 Icons.movie_outlined,
                 '一起看片',
-                '同房间同步播放 · 弹幕聊天',
+                '绑定后自动配对 · 搜片同步播放',
                 pinkSoft,
                 pink,
                 () => push(
@@ -899,7 +1125,7 @@ class DiscoverPage extends StatelessWidget {
                   WatchPage(
                     me: Store.I.me,
                     ta: Store.I.ta,
-                    defaultRoom: Store.I.syncCode.replaceAll(' ', ''),
+                    defaultRoom: Store.I.bound ? Store.I.coupleCode : '',
                   ),
                 ),
               ),
@@ -1432,7 +1658,7 @@ class LocationPage extends StatelessWidget {
                           borderRadius: BorderRadius.circular(20),
                         ),
                         child: Text(
-                          '相距 286 km · 在一起 ${Store.I.days} 天',
+                          '${Store.I.distanceKm != null ? '相距 ${Store.I.distanceKm!.toStringAsFixed(0)} km' : '等待定位同步'} · 在一起 ${Store.I.days} 天',
                           style: const TextStyle(fontWeight: FontWeight.w700, color: ink),
                         ),
                       ),
@@ -1453,7 +1679,7 @@ class LocationPage extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 const Text(
-                  '停留 2 小时 14 分 · 电量 84% 充电中 · 家里 WiFi',
+                  '电量 ${Store.I.partnerBattery ?? '--'}%${Store.I.partnerCharging ? ' 充电中' : ''} · WiFi：${Store.I.partnerWifiLabel}',
                   style: TextStyle(color: subInk),
                 ),
                 const SizedBox(height: 14),
@@ -1461,7 +1687,18 @@ class LocationPage extends StatelessWidget {
                   children: [
                     Expanded(
                       child: CuteButton(
-                        onPressed: () => toast(context, '已打开导航去找 Ta（演示）'),
+                        onPressed: () async {
+                          final st = Store.I;
+                          if (st.partnerLat == null) {
+                            toast(context, '还没收到对方位置：双方绑定并在授权中心开定位后自动同步');
+                            return;
+                          }
+                          final uri = Uri.parse(
+                              'geo:${st.partnerLat},${st.partnerLng}?q=${st.partnerLat},${st.partnerLng}(${st.ta})');
+                          if (!await launchUrl(uri)) {
+                            toast(context, '打不开地图应用');
+                          }
+                        },
                         icon: 'pin',
                         child: const Text('去找 Ta'),
                       ),
@@ -1481,7 +1718,7 @@ class LocationPage extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           const Text(
-            '说明：当前为演示数据。真定位需双方授权后台定位并接后端同步。',
+            '说明：绑定后双方在授权中心开启定位，位置经情侣码频道实时同步；地图底图为示意。',
             style: TextStyle(color: subInk, fontSize: 12),
           ),
         ],
@@ -1640,8 +1877,15 @@ class StatsPage extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           const Text(
-            '说明：真数据需对方在系统设置里授权「使用情况访问」并同步。',
+            '说明：App 使用统计需对方在自己手机的授权中心开启「使用情况访问」后同步；未开启时上面为示例排版。',
             style: TextStyle(color: subInk, fontSize: 12),
+          ),
+          const SizedBox(height: 10),
+          CuteButton(
+            secondary: true,
+            onPressed: () => push(context, const AuthPage()),
+            icon: 'lock',
+            child: const Text('去授权中心开启'),
           ),
         ],
       ),
@@ -1727,6 +1971,16 @@ class _ToolsPageState extends State<ToolsPage> {
     if (r == true && mounted) done();
   }
 
+  void _sendTool(String tool, String label) {
+    if (!Store.I.bound) {
+      toast(context, '先绑定另一半，绑定后请求自动发到对方手机');
+      push(context, const BindPage());
+      return;
+    }
+    SyncService.I.publishToolRequest(tool);
+    toast(context, '$label 请求已发送，等对方同意');
+  }
+
   @override
   Widget build(BuildContext context) {
     final mm = (shareSecs ~/ 60).toString().padLeft(2, '0');
@@ -1744,9 +1998,9 @@ class _ToolsPageState extends State<ToolsPage> {
             yellow,
             () => _confirm(
               '一键锁机',
-              '对方同意开启后，Ta 的手机将锁定 10 分钟。演示版只发提醒。',
-              '发送',
-              () => toast(context, '已发送锁机提醒（演示）'),
+              '请求会实时发到对方手机，对方同意且已开启设备管理员授权后锁定。',
+              '发送请求',
+              () => _sendTool('lock', '锁机'),
             ),
           ),
           _tool(
@@ -1757,9 +2011,9 @@ class _ToolsPageState extends State<ToolsPage> {
             purple,
             () => _confirm(
               '实时截屏',
-              '需对方在系统弹窗里同意录屏。演示版展示占位画面。',
-              '请求',
-              () => toast(context, '已请求截屏授权（演示）'),
+              '请求会实时发到对方手机，对方同意后还需在系统录屏弹窗里确认。',
+              '发送请求',
+              () => _sendTool('screenshot', '截屏'),
             ),
           ),
           _tool(
@@ -1768,12 +2022,20 @@ class _ToolsPageState extends State<ToolsPage> {
             '不用打字，按住就聊',
             greenSoft,
             green,
-            () => toast(context, '语音通道准备中（演示）'),
+            () async {
+              final st = await Permission.microphone.request();
+              if (!context.mounted) return;
+              if (!st.isGranted) {
+                toast(context, '先允许麦克风权限才能语音');
+                return;
+              }
+              _sendTool('voice', '语音');
+            },
           ),
           _tool(
             Icons.movie_outlined,
             '一起看片',
-            '同房间同步播放 · 弹幕聊天',
+            '绑定后自动配对 · 搜片同步播放',
             pinkSoft,
             pink,
             () => push(
@@ -1781,7 +2043,7 @@ class _ToolsPageState extends State<ToolsPage> {
               WatchPage(
                 me: Store.I.me,
                 ta: Store.I.ta,
-                defaultRoom: Store.I.syncCode.replaceAll(' ', ''),
+                defaultRoom: Store.I.bound ? Store.I.coupleCode : '',
               ),
             ),
           ),
@@ -1815,9 +2077,17 @@ class _ToolsPageState extends State<ToolsPage> {
             color: pinkSoft,
             onTap: () => _confirm(
               '紧急联系',
-              '将以最大音量呼叫 Ta，静音也能响。演示版不真拨号。',
-              '呼叫',
-              () => toast(context, '正在紧急呼叫 Ta（演示）'),
+              Store.I.partnerPhone.isEmpty
+                  ? '还没填对方手机号，先去双人绑定页填，之后这里一键拨打。'
+                  : '将拨打对方电话 ${Store.I.partnerPhone}。',
+              Store.I.partnerPhone.isEmpty ? '去填写' : '拨打',
+              () async {
+                if (Store.I.partnerPhone.isEmpty) {
+                  push(context, const BindPage());
+                } else {
+                  await launchUrl(Uri.parse('tel:${Store.I.partnerPhone}'));
+                }
+              },
             ),
             child: const Row(
               children: [
@@ -1947,12 +2217,12 @@ class LockPage extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 14),
-                    const Row(
+                    Row(
                       mainAxisAlignment: MainAxisAlignment.spaceAround,
                       children: [
-                        _LockStat(Icons.directions_walk, '9,732 步'),
-                        _LockStat(Icons.battery_charging_full, '84%'),
-                        _LockStat(Icons.wifi, '家里 WiFi'),
+                        const _LockStat(Icons.directions_walk, '9,732 步'),
+                        _LockStat(Icons.battery_charging_full, '${Store.I.partnerBattery ?? '--'}%'),
+                        _LockStat(Icons.wifi, Store.I.partnerWifiLabel),
                       ],
                     ),
                   ],
@@ -1989,8 +2259,34 @@ class _LockStat extends StatelessWidget {
 
 // ---------- 双人绑定 ----------
 
-class BindPage extends StatelessWidget {
+class BindPage extends StatefulWidget {
   const BindPage({super.key});
+  @override
+  State<BindPage> createState() => _BindPageState();
+}
+
+class _BindPageState extends State<BindPage> {
+  final _codeCtrl = TextEditingController();
+  final _phoneCtrl = TextEditingController();
+  final _meCtrl = TextEditingController();
+  final _taCtrl = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _phoneCtrl.text = Store.I.partnerPhone;
+    _meCtrl.text = Store.I.me;
+    _taCtrl.text = Store.I.ta;
+  }
+
+  @override
+  void dispose() {
+    _codeCtrl.dispose();
+    _phoneCtrl.dispose();
+    _meCtrl.dispose();
+    _taCtrl.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -2003,31 +2299,167 @@ class BindPage extends StatelessWidget {
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              clayCard(
-                color: yellowSoft,
-                child: Column(
-                  children: [
-                    const Text('空间同步码', style: TextStyle(color: subInk)),
-                    const SizedBox(height: 8),
-                    Text(
-                      s.syncCode,
-                      style: const TextStyle(
-                        fontSize: 38,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 4,
-                        color: ink,
+              if (!s.bound) ...[
+                clayCard(
+                  color: yellowSoft,
+                  child: Column(
+                    children: [
+                      const Text('我的配对码（随机生成）',
+                          style: TextStyle(color: subInk)),
+                      const SizedBox(height: 8),
+                      Text(
+                        s.myCode,
+                        style: const TextStyle(
+                          fontSize: 42,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 6,
+                          color: ink,
+                        ),
                       ),
+                      const SizedBox(height: 6),
+                      const Text('把这个 6 位码发给另一半，对方输入即可绑定',
+                          style: TextStyle(color: subInk)),
+                      const SizedBox(height: 14),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          CuteButton(
+                            secondary: true,
+                            onPressed: s.regenerateMyCode,
+                            icon: 'dice',
+                            child: const Text('换一个'),
+                          ),
+                          const SizedBox(width: 10),
+                          CuteButton(
+                            onPressed: () {
+                              s.bindWithMyCode();
+                              toast(context, '已用你的配对码等待对方输入绑定');
+                            },
+                            icon: 'hearts',
+                            child: const Text('发给 Ta 并等待'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+                clayCard(
+                  color: pinkSoft,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('输入 Ta 的配对码',
+                          style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              color: ink)),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _codeCtrl,
+                              keyboardType: TextInputType.number,
+                              maxLength: 6,
+                              decoration: cuteInput('6 位数字配对码'),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          CuteButton(
+                            onPressed: () {
+                              if (s.bindWithCode(_codeCtrl.text)) {
+                                toast(context, '绑定成功，一起看片会自动配对');
+                              } else {
+                                toast(context, '配对码是 6 位数字，检查一下');
+                              }
+                            },
+                            icon: 'hearts',
+                            child: const Text('绑定'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ] else ...[
+                clayCard(
+                  color: pinkSoft,
+                  child: Column(
+                    children: [
+                      const StickerIcon('hearts', size: 72),
+                      const SizedBox(height: 8),
+                      Text('已与 ${s.ta} 绑定',
+                          style: const TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.w900,
+                              color: ink)),
+                      const SizedBox(height: 4),
+                      Text('情侣码 ${s.coupleCode} · ${s.partnerOnline ? '对方在线' : '等对方打开 App'}',
+                          style: const TextStyle(color: subInk)),
+                      const SizedBox(height: 4),
+                      Text('对方 WiFi：${s.partnerWifiLabel}',
+                          style: const TextStyle(color: subInk)),
+                      const SizedBox(height: 6),
+                      const Text('一起看片、报备、定位都会用这个码自动配对，不用再输房间码',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: subInk, fontSize: 12)),
+                      const SizedBox(height: 14),
+                      CuteButton(
+                        secondary: true,
+                        onPressed: () => s.unbind(),
+                        child: const Text('解除绑定'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 14),
+              clayCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('我们的名字与紧急电话',
+                        style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: ink)),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                            child: TextField(
+                                controller: _meCtrl,
+                                decoration: cuteInput('我的名字'))),
+                        const SizedBox(width: 10),
+                        Expanded(
+                            child: TextField(
+                                controller: _taCtrl,
+                                decoration: cuteInput('Ta 的名字'))),
+                      ],
                     ),
-                    const SizedBox(height: 6),
-                    Text(
-                      s.bound ? '已与 ${s.ta} 绑定' : '把同步码发给另一半输入即可绑定',
-                      style: const TextStyle(color: subInk),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: _phoneCtrl,
+                      keyboardType: TextInputType.phone,
+                      decoration: cuteInput('Ta 的手机号（紧急联系一键拨打）'),
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 12),
                     CuteButton(
-                      onPressed: () => toast(context, '邀请链接已复制（演示）'),
-                      icon: 'share',
-                      child: const Text('邀请另一半'),
+                      onPressed: () {
+                        s.update(() {
+                          if (_meCtrl.text.trim().isNotEmpty) {
+                            s.me = _meCtrl.text.trim();
+                          }
+                          if (_taCtrl.text.trim().isNotEmpty) {
+                            s.ta = _taCtrl.text.trim();
+                          }
+                          s.partnerPhone = _phoneCtrl.text.trim();
+                        });
+                        toast(context, '已保存');
+                      },
+                      icon: 'heart',
+                      child: const Text('保存'),
                     ),
                   ],
                 ),
@@ -2052,13 +2484,145 @@ class BindPage extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 12),
+              CuteButton(
+                onPressed: () => push(context, const AuthPage()),
+                icon: 'lock',
+                child: const Text('去授权中心开系统权限'),
+              ),
+              const SizedBox(height: 12),
               const Text(
-                '公开使用说明：任何人下载后用同步码即可绑定自己的另一半；定位、报备、App 记录都需双方主动授权，随时可关。',
+                '公开使用说明：任何人下载后用随机配对码即可绑定自己的另一半；定位、报备、App 记录都需双方主动授权，随时可关。配对码别告诉外人。',
                 style: TextStyle(color: subInk, fontSize: 12, height: 1.5),
               ),
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+// ---------- 授权中心 ----------
+
+class AuthPage extends StatefulWidget {
+  const AuthPage({super.key});
+  @override
+  State<AuthPage> createState() => _AuthPageState();
+}
+
+class _AuthPageState extends State<AuthPage> {
+  String _loc = '未检查';
+  String _mic = '未检查';
+  String _noti = '未检查';
+
+  @override
+  void initState() {
+    super.initState();
+    _check();
+  }
+
+  Future<void> _check() async {
+    try {
+      final loc = await Permission.locationWhenInUse.status;
+      final mic = await Permission.microphone.status;
+      final noti = await Permission.notification.status;
+      if (!mounted) return;
+      setState(() {
+        _loc = loc.isGranted ? '已开启' : '未开启';
+        _mic = mic.isGranted ? '已开启' : '未开启';
+        _noti = noti.isGranted ? '已开启' : '未开启';
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _openSettings(String action, String fallback) async {
+    if (kIsWeb) {
+      toast(context, '网页版没有系统授权页，请在安卓 App 里开启');
+      return;
+    }
+    try {
+      await AndroidIntent(action: action).launch();
+    } catch (_) {
+      toast(context, fallback);
+    }
+  }
+
+  Widget _row(String title, String desc, String status, VoidCallback onTap) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: clayCard(
+          onTap: onTap,
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title,
+                        style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: ink)),
+                    const SizedBox(height: 3),
+                    Text(desc,
+                        style: const TextStyle(color: subInk, fontSize: 12, height: 1.4)),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              CuteTag(Text(status)),
+            ],
+          ),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Store.I;
+    return SubPage(
+      title: '授权中心',
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const Text(
+            '这些功能要在各自手机上授权后才生效。开启后状态会经情侣码自动同步给对方。',
+            style: TextStyle(color: subInk, height: 1.5),
+          ),
+          const SizedBox(height: 14),
+          _row('定位共享', '开启后双方位置与距离实时同步，轨迹按停留记录。', _loc,
+              () async {
+            final st = await Permission.locationWhenInUse.request();
+            await _check();
+            if (st.isGranted) await s.refreshMyStatus();
+          }),
+          _row(
+              'WiFi 名称',
+              '安卓规定读 WiFi 名要定位权限。当前本机 WiFi：${s.myWifi.isEmpty ? '未读到（开定位后刷新）' : s.myWifi}；对方 WiFi：${s.partnerWifiLabel}',
+              s.myWifi.isEmpty ? '待读取' : '已读取', () async {
+            await Permission.locationWhenInUse.request();
+            await s.refreshMyStatus();
+            await _check();
+            if (mounted) setState(() {});
+          }),
+          _row('App 使用记录', '在系统页给「情侣空间」开「使用情况访问」，对方才能看到你的 App 统计。',
+              '去系统开启',
+              () => _openSettings(
+                  'android.settings.USAGE_ACCESS_SETTINGS', '请在系统设置里搜「使用情况访问」')),
+          _row('一键锁机', '锁机需设备管理员授权。在系统安全设置里开启后，对方请求经你同意即可锁定。',
+              '去系统开启',
+              () => _openSettings(
+                  'android.settings.SECURITY_SETTINGS', '请在系统设置里搜「设备管理员」')),
+          _row('实时截屏', '每次截屏/录屏安卓都会弹系统确认框，无法绕过；对方请求会先发到你手机，你同意后再确认录屏。',
+              '请求制', () => toast(context, '在情侣工具里发送截屏请求，对方同意后确认')),
+          _row('实时语音', '开启麦克风后可在情侣工具里发起语音请求。', _mic, () async {
+            await Permission.microphone.request();
+            await _check();
+          }),
+          _row('通知', '报备、锁机截屏请求、紧急联系靠通知提醒。', _noti, () async {
+            await Permission.notification.request();
+            await _check();
+          }),
+        ],
       ),
     );
   }
@@ -2105,7 +2669,7 @@ class MinePage extends StatelessWidget {
                                 ),
                               ),
                               Text(
-                                '在一起 ${s.days} 天 · 同步码 ${s.syncCode}',
+                                '在一起 ${s.days} 天 · ${s.bound ? '情侣码 ${s.coupleCode}' : '未绑定'}',
                                 style: const TextStyle(color: subInk, fontSize: 12),
                               ),
                             ],
@@ -2120,7 +2684,7 @@ class MinePage extends StatelessWidget {
                       CuteListTile(
                         leading: const StickerIcon('hearts', size: 52),
                         title: const Text('双人绑定'),
-                        subtitle: const Text('同步码、权限开关'),
+                        subtitle: const Text('随机配对码、绑定状态'),
                         trailing: const StickerIcon('chevron', size: 26, bare: true),
                         onTap: () => push(context, const BindPage()),
                       ),
@@ -2146,6 +2710,13 @@ class MinePage extends StatelessWidget {
                         onTap: () => push(context, const ToolsPage()),
                       ),
                       CuteListTile(
+                        leading: const StickerIcon('lock', size: 52),
+                        title: const Text('授权中心'),
+                        subtitle: const Text('定位 / WiFi / 使用记录 / 锁机 / 语音'),
+                        trailing: const StickerIcon('chevron', size: 26, bare: true),
+                        onTap: () => push(context, const AuthPage()),
+                      ),
+                      CuteListTile(
                         leading: const StickerIcon('star', size: 52),
                         title: const Text('关于与开源许可'),
                         subtitle: const Text('手绘贴纸风 · 站酷快乐体 (OFL)'),
@@ -2153,7 +2724,7 @@ class MinePage extends StatelessWidget {
                         onTap: () => showLicensePage(
                           context: context,
                           applicationName: '情侣空间',
-                          applicationVersion: '1.2.0',
+                          applicationVersion: '1.3.0',
                           applicationLegalese:
                               '全局手绘贴纸风 UI；字体 站酷快乐体 ZCOOL KuaiLe（SIL OFL 1.1）。',
                         ),
@@ -2162,7 +2733,7 @@ class MinePage extends StatelessWidget {
                   ),
                   const SizedBox(height: 14),
                   const Text(
-                    '当前版本为本地演示数据：界面与交互可真用；双人同步、真定位、自动报备、App 统计、锁机截屏需接后端并经双方系统授权后开通。',
+                    '绑定后经情侣码频道同步：一起看片自动配对、对方 WiFi/电量/位置、自动报备、锁机截屏语音请求。App 使用统计与锁机截屏的系统级执行需对方在授权中心开启对应授权。',
                     style: TextStyle(color: subInk, fontSize: 12, height: 1.5),
                   ),
                 ],

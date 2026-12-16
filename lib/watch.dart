@@ -2,13 +2,15 @@
 // 同步通道: 公开 MQTT 服务器 broker.emqx.io (EMQX 官方公共 broker),
 //           MQTT 3.1.1 over WSS, 房间码即 topic 后缀, 无需自建后端。
 // 视频: video_player (BSD-3) 播放 mp4 / m3u8 直链; 预置为 Blender 开源电影直链。
-// 双方输入同一房间码即可: 选片分享、播放/暂停/拖进度同步、弹幕与聊天同步。
+// 绑定情侣码后自动配对 (房间=情侣码, 不用再输): 选片/搜片分享、
+// 播放/暂停/拖进度同步、弹幕与聊天同步。资源搜索走 archive.org 公开接口。
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:video_player/video_player.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
@@ -200,6 +202,10 @@ class _WatchPageState extends State<WatchPage> {
   late final TextEditingController _roomCtrl =
       TextEditingController(text: widget.defaultRoom);
   final _urlCtrl = TextEditingController();
+  final _searchCtrl = TextEditingController();
+  List<_Preset> _searchResults = [];
+  bool _searching = false;
+  String _searchHint = '';
   final _chatCtrl = TextEditingController();
   final _chatScroll = ScrollController();
 
@@ -242,6 +248,7 @@ class _WatchPageState extends State<WatchPage> {
     _vc?.dispose();
     _roomCtrl.dispose();
     _urlCtrl.dispose();
+    _searchCtrl.dispose();
     _chatCtrl.dispose();
     _chatScroll.dispose();
     super.dispose();
@@ -262,7 +269,7 @@ class _WatchPageState extends State<WatchPage> {
       setState(() => _connected = ok);
       if (ok) {
         _mqtt?.publish({'type': 'hello', 'from': _myId, 'name': widget.me});
-        _sysChat('已进入房间 $room，把房间码发给 ${widget.ta}，对方输入同一房间码即可一起看');
+        _sysChat('已按情侣码自动配对，${widget.ta} 打开一起看片就会进同一房间');
       }
     });
     _mqtt!.connect(room, 'xfk-$_myId');
@@ -472,6 +479,82 @@ class _WatchPageState extends State<WatchPage> {
     _mqtt?.publish({..._base('chat'), 'text': text});
   }
 
+  // ----- 网络资源搜索 (archive.org 公开影视库, 可直接播放的 mp4) -----
+
+  Future<void> _search() async {
+    final q = _searchCtrl.text.trim();
+    if (q.isEmpty) return;
+    setState(() {
+      _searching = true;
+      _searchHint = '正在搜「$q」…';
+      _searchResults = [];
+    });
+    try {
+      final uri = Uri.https('archive.org', '/advancedsearch.php', {
+        'q': 'title:($q) AND mediatype:(movies)',
+        'fl[]': ['identifier', 'title'],
+        'rows': '12',
+        'output': 'json',
+      });
+      final r = await http.get(uri).timeout(const Duration(seconds: 15));
+      final docs = (jsonDecode(r.body)['response']?['docs'] as List?) ?? [];
+      final results = <_Preset>[];
+      for (final d in docs) {
+        final id = d['identifier'] as String? ?? '';
+        final title = d['title'] as String? ?? id;
+        if (id.isNotEmpty) results.add(_Preset(title, 'archive:$id'));
+      }
+      if (!mounted) return;
+      setState(() {
+        _searching = false;
+        _searchResults = results;
+        _searchHint = results.isEmpty
+            ? '没搜到可播资源，换个片名试试，或粘贴 mp4/m3u8 直链'
+            : '点一部就同步播放给对方';
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _searching = false;
+        _searchHint = '搜索失败，检查网络后重试';
+      });
+    }
+  }
+
+  Future<void> _playSearchResult(_Preset p) async {
+    if (!p.url.startsWith('archive:')) {
+      _loadVideo(p.url, p.title, share: true);
+      return;
+    }
+    final id = p.url.substring('archive:'.length);
+    setState(() => _searchHint = '正在找《${p.title}》的可播文件…');
+    try {
+      final r = await http
+          .get(Uri.https('archive.org', '/metadata/$id'))
+          .timeout(const Duration(seconds: 15));
+      final files = (jsonDecode(r.body)['files'] as List?) ?? [];
+      Map? best;
+      for (final f in files) {
+        final name = (f['name'] as String? ?? '').toLowerCase();
+        if (!name.endsWith('.mp4')) continue;
+        final size = int.tryParse('${f['size'] ?? 0}') ?? 0;
+        if (best == null ||
+            (size > 0 && size < (int.tryParse('${best['size'] ?? 0}') ?? 1 << 62))) {
+          best = f;
+        }
+      }
+      if (best == null) {
+        if (mounted) setState(() => _searchHint = '这部没有可直接播放的 mp4，换一部');
+        return;
+      }
+      final url =
+          'https://archive.org/download/$id/${Uri.encodeComponent(best['name'] as String)}';
+      await _loadVideo(url, p.title, share: true);
+    } catch (_) {
+      if (mounted) setState(() => _searchHint = '取片失败，检查网络后重试');
+    }
+  }
+
   String _fmt(Duration d) {
     final m = d.inMinutes.toString().padLeft(2, '0');
     final s = (d.inSeconds % 60).toString().padLeft(2, '0');
@@ -519,25 +602,31 @@ class _WatchPageState extends State<WatchPage> {
         child: SafeArea(
         child: Column(
           children: [
-            // 房间条
+            // 自动配对条: 绑定情侣码后直接同房间, 不用输房间码
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _roomCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration: cuteInput('5201314', label: '房间码（双方输一样）'),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                decoration: BoxDecoration(
+                  color: _pinkSoft,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: Colors.white, width: 2),
+                ),
+                child: Row(
+                  children: [
+                    const StickerIcon('hearts', size: 40),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        widget.defaultRoom.isEmpty
+                            ? '还没绑定另一半：先去双人绑定，绑定后这里自动配对'
+                            : '已与 ${widget.ta} 自动配对 · 情侣码 ${widget.defaultRoom}',
+                        style: const TextStyle(
+                            color: _ink, fontWeight: FontWeight.w800),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  CuteButton(
-                    onPressed: _joinRoom,
-                    icon: 'hearts',
-                    child: const Text('进入房间'),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
             Padding(
@@ -562,9 +651,9 @@ class _WatchPageState extends State<WatchPage> {
                     child: Text(
                       _connected
                           ? (_partnerOnline
-                              ? '已连接 · ${widget.ta} 在房间里'
-                              : '已连接同步服务器 · 等 ${widget.ta} 输入同一房间码进来')
-                          : '正在连接同步服务器…连不上点「进入房间」重试',
+                              ? '已连接 · ${widget.ta} 也在看'
+                              : '已连接 · 等 ${widget.ta} 打开一起看片自动进来')
+                          : '正在连接同步服务器…',
                       style: const TextStyle(color: _subInk, fontSize: 12),
                     ),
                   ),
@@ -738,6 +827,60 @@ class _WatchPageState extends State<WatchPage> {
               ),
             ),
             Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _searchCtrl,
+                      decoration: cuteInput('搜索网络影视资源，如：大雄兔 / Sintel'),
+                      onSubmitted: (_) => _search(),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  CuteButton(
+                    onPressed: _searching ? null : _search,
+                    icon: 'compass',
+                    child: Text(_searching ? '搜索中' : '搜片'),
+                  ),
+                ],
+              ),
+            ),
+            if (_searchHint.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(_searchHint,
+                      style: const TextStyle(color: _subInk, fontSize: 11)),
+                ),
+              ),
+            if (_searchResults.isNotEmpty)
+              SizedBox(
+                height: 44,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  children: [
+                    for (final p in _searchResults)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8, top: 6),
+                        child: ActionChip(
+                          label: Text(p.title,
+                              maxLines: 1, overflow: TextOverflow.ellipsis),
+                          backgroundColor: _yellowSoft,
+                          side: const BorderSide(color: Colors.white, width: 2),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(999)),
+                          labelStyle: const TextStyle(
+                              color: _ink, fontWeight: FontWeight.w800),
+                          onPressed: () => _playSearchResult(p),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
               child: Row(
                 children: [
@@ -851,7 +994,7 @@ class _WatchPageState extends State<WatchPage> {
             const Padding(
               padding: EdgeInsets.fromLTRB(16, 0, 16, 10),
               child: Text(
-                '说明：同步走公开服务器，房间码别告诉外人；爱优腾等平台的页面链接放不了，要 mp4 / m3u8 直链。预置片子是开源电影。',
+                '说明：绑定后自动配对，同步走公开服务器，情侣码别告诉外人；搜片来自 archive.org 公开影视库，爱优腾等平台页面链接放不了，可粘贴 mp4 / m3u8 直链。',
                 style: TextStyle(color: _subInk, fontSize: 11),
               ),
             ),
