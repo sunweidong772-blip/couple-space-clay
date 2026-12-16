@@ -1,8 +1,8 @@
 // 情侣空间 — 公开使用的双人空间 App
 // UI: 手绘贴纸风全局 (粗描边贴纸图标+奶油粉卡片+胶囊导航, 见 sticker.dart)
 //     字体 站酷快乐体 ZCOOL KuaiLe (OFL); 底层组件曾用 clay_ui/Hux, 现已全局换贴纸风
-// 功能: 定位轨迹 / 自动报备 / 在线点菜 / 心动日常 / 纪念日 / 锁屏状态 /
-//       一键锁机 / 实时截屏 / 实时语音 / 一起看片 / 紧急联系 / 双人绑定
+// 功能: 定位轨迹 / 步数天气 / 自动报备 / 在线点菜 / 心动日常 / 纪念日 /
+//       一起看片 / 情侣相册 / 100件小事 / 双人绑定
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
@@ -20,8 +20,9 @@ import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 import 'package:network_info_plus/network_info_plus.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+import 'package:pedometer/pedometer.dart';
 import 'package:permission_handler/permission_handler.dart';
-import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -36,8 +37,8 @@ final navKey = GlobalKey<NavigatorState>();
 
 const aimelyHomeUrl =
     'https://sunweidong772-blip.github.io/couple-space-clay/';
-const aimelyDownloadUrl =
-    'https://github.com/sunweidong772-blip/couple-space-clay/releases/download/v1.5.4/couple-space-v154.apk';
+// 邀请只发产品主页短链, 不露 GitHub 用户名; 主页有下载按钮
+const aimelyDownloadUrl = aimelyHomeUrl;
 
 const cream = Color(0xFFFFF6F8);
 const ink = cuteInk;
@@ -176,6 +177,16 @@ class Store extends ChangeNotifier {
   bool partnerCharging = false;
   double? partnerLat, partnerLng, myLat, myLng;
   String myWifi = '';
+  // 步数(本机传感器真读) / 天气(Open-Meteo 按位置真查) / 轨迹(定位点真记录)
+  int? mySteps;
+  int? partnerSteps;
+  String myWeather = '';
+  String partnerWeather = '';
+  int _stepBaseline = -1;
+  String _stepBaselineDay = '';
+  StreamSubscription<StepCount>? _stepSub;
+  final List<Map<String, dynamic>> myTrack = [];
+  final List<Map<String, dynamic>> partnerTrack = [];
   bool partnerOnline = false;
   bool syncConnected = false;
   final List<ChatItem> timeline = [];
@@ -189,14 +200,11 @@ class Store extends ChangeNotifier {
   final Map<String, bool> toggles = {
     '定位共享': false,
     '自动报备': false,
-    'App 使用记录': false,
-    '屏幕共享': false,
     '纪念日每天提醒': false,
-    '开屏显示天数': false,
   };
   // 权限同意: 我的开关=我已同意, partnerConsent=对方同意状态,
   // 双方都同意才生效, 任一方关掉立即失效。
-  static const consentKeys = ['定位共享', '自动报备', 'App 使用记录', '屏幕共享'];
+  static const consentKeys = ['定位共享', '自动报备'];
   final Map<String, bool> partnerConsent = {
     for (final k in consentKeys) k: false,
   };
@@ -245,11 +253,11 @@ class Store extends ChangeNotifier {
   }
 
   final Set<String> checked = {};
-  // ---- 会员 / 365双人打卡 / 积分 / 广告预留 ----
+  // ---- Aimely 心动会员 / 365双人打卡 / 积分 ----
   int points = 0;
   int makeupCards = 0;
   int lotteryTickets = 0; // 积分兑换的抽奖资格
-  int monthCardQuals = 0; // 积分兑换的会员月卡资格(运营核对后发兑换码)
+  int monthCardQuals = 0; // 积分兑换的心动会员月卡资格(运营核对后发兑换码)
   String memberPlan = ''; // ''=免费版; month/quarter/year (仅服务端支付回调验真后写入)
   DateTime? memberUntil;
   bool get isMember =>
@@ -257,8 +265,8 @@ class Store extends ChangeNotifier {
       memberUntil != null &&
       memberUntil!.isAfter(DateTime.now());
   String get memberLabel => isMember
-      ? '${{'month':'月卡','quarter':'季卡','year':'年卡'}[memberPlan] ?? '会员'} · 至 ${memberUntil!.year}-${memberUntil!.month}-${memberUntil!.day}'
-      : '免费版';
+      ? 'Aimely 心动会员${{'month':'月卡','quarter':'季卡','year':'年卡'}[memberPlan] ?? ''} · 至 ${memberUntil!.year}-${memberUntil!.month}-${memberUntil!.day}'
+      : '普通用户';
   final Set<String> myCheckins = {};
   final Set<String> partnerCheckins = {};
   final Set<String> claimedMilestones = {};
@@ -316,7 +324,7 @@ class Store extends ChangeNotifier {
     }
     return null;
   }
-  /// 补签昨天: 会员免费 / 补签卡 / 50积分 (广告补签待广告联盟接入后开放)
+  /// 补签昨天: 心动会员免费 / 补签卡 / 50积分
   String makeupYesterday() {
     final y = dayKey(DateTime.now().subtract(const Duration(days: 1)));
     if (myCheckins.contains(y)) return '昨天已经签过啦';
@@ -332,7 +340,7 @@ class Store extends ChangeNotifier {
     return '补签成功';
   }
   /// 积分兑换中心: 50分=补签卡1张(立即到账) / 200分=抽奖资格1次 /
-  /// 520分=会员月卡资格1个(运营核对后发兑换码)。积分不是现金。
+  /// 520分=心动会员月卡资格1个(运营核对后发兑换码)。积分不是现金。
   String exchangePoints(String kind) {
     switch (kind) {
       case 'makeup':
@@ -352,7 +360,7 @@ class Store extends ChangeNotifier {
         points -= 520;
         monthCardQuals++;
         notifyListeners(); save();
-        return '已登记月卡资格, 运营核对后发会员兑换码到官方群/邮箱';
+        return '已登记月卡资格, 运营核对后发心动会员兑换码到官方群/邮箱';
       default:
         return '未知兑换项';
     }
@@ -403,11 +411,11 @@ class Store extends ChangeNotifier {
     switch (index) {
       case 0:
         _grantMemberDays(1);
-        msg = '抽中会员1天，已开通，两个人一起生效';
+        msg = '抽中 Aimely 心动会员1天，已开通，两个人一起生效';
         break;
       case 5:
         _grantMemberDays(3);
-        msg = '抽中会员3天，已开通，两个人一起生效';
+        msg = '抽中 Aimely 心动会员3天，已开通，两个人一起生效';
         break;
       case 1:
         makeupCards += 1;
@@ -565,7 +573,24 @@ class Store extends ChangeNotifier {
             .map((e) => TodoCustom.fromJson(e as Map<String, dynamic>)));
       }
     } catch (_) {}
+    _stepBaseline = p.getInt('stepBaseline') ?? -1;
+    _stepBaselineDay = p.getString('stepBaselineDay') ?? '';
+    mySteps = p.getInt('mySteps');
+    myWeather = p.getString('myWeather') ?? '';
+    try {
+      final raw = p.getString('myTrack');
+      if (raw != null) {
+        myTrack.addAll((jsonDecode(raw) as List)
+            .map((e) => Map<String, dynamic>.from(e as Map)));
+      }
+      final raw2 = p.getString('partnerTrack');
+      if (raw2 != null) {
+        partnerTrack.addAll((jsonDecode(raw2) as List)
+            .map((e) => Map<String, dynamic>.from(e as Map)));
+      }
+    } catch (_) {}
     _loadAlbum();
+    _startPedometer();
     for (final k in toggles.keys.toList()) {
       toggles[k] = p.getBool('tg_$k') ?? toggles[k]!;
     }
@@ -619,6 +644,12 @@ class Store extends ChangeNotifier {
     await p.setString('myVoteDay', myVoteDay);
     await p.setString('partnerVote', partnerVote);
     await p.setString('partnerVoteDay', partnerVoteDay);
+    await p.setInt('stepBaseline', _stepBaseline);
+    await p.setString('stepBaselineDay', _stepBaselineDay);
+    if (mySteps != null) await p.setInt('mySteps', mySteps!);
+    await p.setString('myWeather', myWeather);
+    await p.setString('myTrack', jsonEncode(myTrack));
+    await p.setString('partnerTrack', jsonEncode(partnerTrack));
     await p.setString('myAvatarB64', myAvatarB64);
     await p.setString('partnerAvatarB64', partnerAvatarB64);
     await p.setStringList('todoDone', todoDone.toList());
@@ -867,6 +898,11 @@ class Store extends ChangeNotifier {
           'charging': consentEffective('自动报备') && _myCharging,
           'lat': consentEffective('定位共享') ? myLat : null,
           'lng': consentEffective('定位共享') ? myLng : null,
+          'steps': consentEffective('自动报备') ? mySteps : null,
+          'weather': consentEffective('自动报备') ? myWeather : '',
+          'track': consentEffective('定位共享')
+              ? myTrack.where((e) => e['day'] == todayKey).toList()
+              : const [],
           'consent': {
             for (final k in consentKeys) k: toggles[k] ?? false
           },
@@ -936,6 +972,23 @@ class Store extends ChangeNotifier {
         partnerCharging = m['charging'] == true;
         if (m['lat'] is num) partnerLat = (m['lat'] as num).toDouble();
         if (m['lng'] is num) partnerLng = (m['lng'] as num).toDouble();
+        if (m['steps'] is num) partnerSteps = (m['steps'] as num).toInt();
+        if (m['weather'] is String &&
+            (m['weather'] as String).isNotEmpty) {
+          partnerWeather = m['weather'] as String;
+        }
+        if (m['track'] is List) {
+          final pts = (m['track'] as List)
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+          if (pts.isNotEmpty) {
+            partnerTrack
+              ..removeWhere((e) => e['day'] == todayKey)
+              ..addAll(pts);
+            save();
+          }
+        }
         break;
       case 'profile':
         break; // 身份/称呼已在上面解析
@@ -979,7 +1032,7 @@ class Store extends ChangeNotifier {
         if (plan.isNotEmpty && until != null && until.isAfter(DateTime.now())) {
           memberPlan = plan;
           memberUntil = until;
-          timeline.add(ChatItem('会员开通成功 · $memberLabel',
+          timeline.add(ChatItem('Aimely 心动会员开通成功 · $memberLabel',
               mine: false, time: _hhmm(DateTime.now()), isReport: true));
           save();
         }
@@ -1055,95 +1108,81 @@ class Store extends ChangeNotifier {
       case 'todo_state':
         _onTodoState(m);
         break;
-      case 'tool_request':
-        _showToolRequest(displayName, m['tool'] as String? ?? '');
-        break;
-      case 'tool_reply':
-        final ctx = navKey.currentContext;
-        if (ctx != null) {
-          toast(ctx,
-              m['accepted'] == true ? '$displayName 已同意你的请求' : '$displayName 拒绝了你的请求');
-        }
-        break;
     }
     notifyListeners();
   }
 
-  void _showToolRequest(String name, String tool) {
-    final ctx = navKey.currentContext;
-    if (ctx == null) return;
-    const labels = {
-      'lock': '一键锁机',
-      'screenshot': '实时截屏',
-      'voice': '实时语音',
-    };
-    showDialog<bool>(
-      context: ctx,
-      builder: (dctx) => AlertDialog(
-        backgroundColor: const Color(0xFFFFF9FB),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(32)),
-        title: Text('$name 请求${labels[tool] ?? tool}',
-            style: const TextStyle(fontWeight: FontWeight.w900, color: ink)),
-        content: const Text('同意后对方会收到确认。锁机/截屏还需在本机开启系统授权（授权中心里有入口）。',
-            style: TextStyle(color: subInk, height: 1.5)),
-        actions: [
-          CuteButton(
-            secondary: true,
-            onPressed: () => Navigator.of(dctx).pop(false),
-            child: const Text('拒绝'),
-          ),
-          CuteButton(
-            onPressed: () => Navigator.of(dctx).pop(true),
-            child: const Text('同意'),
-          ),
-        ],
-      ),
-    ).then((ok) => SyncService.I.publishToolReply(tool, ok == true));
+  /// 步数: 本机计步传感器真读(开机累计值减今日基线), 无传感器/未授权则不显示
+  void _startPedometer() {
+    if (_stepSub != null) return;
+    try {
+      _stepSub = Pedometer.stepCountStream.listen((e) {
+        final total = e.steps;
+        if (_stepBaselineDay != todayKey || _stepBaseline < 0 ||
+            total < _stepBaseline) {
+          _stepBaseline = total;
+          _stepBaselineDay = todayKey;
+          mySteps = 0;
+        } else {
+          mySteps = total - _stepBaseline;
+        }
+        notifyListeners();
+        save();
+        if (coupleCode.isNotEmpty) SyncService.I.publishStatus();
+      }, onError: (_) {});
+    } catch (_) {}
   }
 
-  void _showConsentRequest(String name, String key) {
-    final ctx = navKey.currentContext;
-    if (ctx == null) return;
-    showDialog<bool>(
-      context: ctx,
-      builder: (dctx) => AlertDialog(
-        backgroundColor: const Color(0xFFFFF9FB),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(32)),
-        title: Row(children: [
-          const StickerIcon('lock', size: 44),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text('$name 请求开启「$key」',
-                style: const TextStyle(
-                    fontWeight: FontWeight.w900, color: ink, height: 1.3)),
-          ),
-        ]),
-        content: Text(
-            '对方已同意开启「$key」，你同意后双方才生效。之后任何一方在双人绑定页关掉开关，都会立即失效。',
-            style: const TextStyle(color: subInk, height: 1.6)),
-        actions: [
-          CuteButton(
-            secondary: true,
-            onPressed: () => Navigator.of(dctx).pop(false),
-            child: const Text('拒绝'),
-          ),
-          CuteButton(
-            onPressed: () => Navigator.of(dctx).pop(true),
-            icon: 'check',
-            child: const Text('同意开启'),
-          ),
-        ],
-      ),
-    ).then((ok) {
-      if (ok == true) {
-        setConsent(key, true);
-        SyncService.I.publish(
-            {'type': 'consent_reply', 'key': key, 'accepted': true});
-      } else {
-        SyncService.I.publish(
-            {'type': 'consent_reply', 'key': key, 'accepted': false});
-      }
+  Future<void> requestStepsPermission() async {
+    try {
+      await Permission.activityRecognition.request();
+    } catch (_) {}
+    _startPedometer();
+  }
+
+  /// 天气: 按本机位置查 Open-Meteo(免费无 key), 查不到就不显示
+  Future<void> _refreshWeather() async {
+    if (myLat == null || myLng == null) return;
+    try {
+      final uri = Uri.parse(
+          'https://api.open-meteo.com/v1/forecast?latitude=$myLat&longitude=$myLng&current=temperature_2m,weather_code');
+      final r = await http.get(uri).timeout(const Duration(seconds: 8));
+      if (r.statusCode != 200) return;
+      final cur = (jsonDecode(r.body) as Map)['current'] as Map?;
+      if (cur == null) return;
+      final t = (cur['temperature_2m'] as num?)?.round();
+      final code = (cur['weather_code'] as num?)?.toInt() ?? -1;
+      const desc = <int, String>{
+        0: '晴', 1: '晴间多云', 2: '多云', 3: '阴', 45: '雾', 48: '雾',
+        51: '毛毛雨', 53: '毛毛雨', 55: '毛毛雨', 61: '小雨', 63: '中雨',
+        65: '大雨', 71: '小雪', 73: '中雪', 75: '大雪', 80: '阵雨',
+        81: '阵雨', 82: '暴雨', 95: '雷阵雨',
+      };
+      if (t != null) myWeather = '${desc[code] ?? '天气'} $t°C';
+    } catch (_) {}
+  }
+
+  void _recordTrackPoint() {
+    if (myLat == null || myLng == null) return;
+    final now = DateTime.now();
+    final last = myTrack.isEmpty ? null : myTrack.last;
+    if (last != null && last['day'] == todayKey) {
+      final d = Geolocator.distanceBetween(myLat!, myLng!,
+          (last['lat'] as num).toDouble(), (last['lng'] as num).toDouble());
+      final mins = now.difference(
+          DateTime.fromMillisecondsSinceEpoch(last['ts'] as int)).inMinutes;
+      if (d < 80 && mins < 10) return; // 太近太频不记, 防轨迹刷屏
+    }
+    myTrack.add({
+      'lat': myLat, 'lng': myLng,
+      'ts': now.millisecondsSinceEpoch, 'day': todayKey,
     });
+    myTrack.removeWhere((e) =>
+        DateTime.fromMillisecondsSinceEpoch(e['ts'] as int)
+            .isBefore(now.subtract(const Duration(days: 7))));
+    if (myTrack.length > 500) {
+      myTrack.removeRange(0, myTrack.length - 500);
+    }
   }
 
   /// 采集本机真实状态: WiFi 名 / 电量 / 位置(已授权时), 同步给对方
@@ -1172,9 +1211,12 @@ class Store extends ChangeNotifier {
                 const LocationSettings(accuracy: LocationAccuracy.medium));
         myLat = pos.latitude;
         myLng = pos.longitude;
+        if (consentEffective('定位共享')) _recordTrackPoint();
+        await _refreshWeather();
       }
     } catch (_) {}
     notifyListeners();
+    save();
     if (coupleCode.isNotEmpty) SyncService.I.publishStatus();
     if (report && consentEffective('自动报备')) {
       SyncService.I.publishReport('$displayMe 打开了 Aimely');
@@ -1558,7 +1600,7 @@ class _ShellState extends State<Shell> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) checkUpdate(context);
     });
-    // 截图/预览用: ?tab=1..3 ?page=bind|auth|tools|watch|location|stats|lock
+    // 截图/预览用: ?tab=1..3 ?page=bind|auth|watch|location
     final q = Uri.base.queryParameters;
     tab = int.tryParse(q['tab'] ?? '') ?? 0;
     final page = q['page'];
@@ -1567,10 +1609,7 @@ class _ShellState extends State<Shell> {
         final pages = <String, Widget>{
           'bind': const BindPage(),
           'auth': const AuthPage(),
-          'tools': const ToolsPage(),
           'location': const LocationPage(),
-          'stats': const StatsPage(),
-          'lock': const LockPage(),
           'food': const FoodPage(),
           'daily': const DailyPage(),
           'anniv': const AnniversaryPage(),
@@ -2065,7 +2104,7 @@ class HomePage extends StatelessWidget {
                 '我们的空间',
                 s.distanceKm != null
                     ? '相距 ${s.distanceKm!.toStringAsFixed(0)} km'
-                    : (s.bound ? '已绑定 · 等待双方定位同步' : (s.pendingBind ? '等待对方输入配对码确认绑定' : '还没绑定另一半，去双人绑定'))),
+                    : (s.bound ? '已绑定' : (s.pendingBind ? '等待对方确认' : '还没绑定另一半'))),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Column(
@@ -2128,8 +2167,8 @@ class HomePage extends StatelessWidget {
                                   child: Text(
                                       !s.bound
                                           ? (s.pendingBind
-                                              ? '对方输入配对码并打开 App 后自动绑定'
-                                              : '点这里去双人绑定，绑定后显示在一起天数')
+                                              ? '等对方输入配对码'
+                                              : '点这里绑定另一半')
                                           : '点这里设置在一起的日子',
                                       style: const TextStyle(
                                           fontSize: 17,
@@ -2175,8 +2214,8 @@ class HomePage extends StatelessWidget {
                                         : (s.bound
                                             ? '对方暂时不在线'
                                             : (s.pendingBind
-                                                ? '等待对方输入配对码确认'
-                                                : '绑定后这里显示对方状态')),
+                                                ? '等待对方确认'
+                                                : '绑定后显示')),
                                     style: const TextStyle(color: subInk, fontSize: 12),
                                   ),
                                 ],
@@ -2189,13 +2228,21 @@ class HomePage extends StatelessWidget {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceAround,
                           children: [
-                            const _Stat(Icons.directions_walk, '--', '步数·即将上线'),
+                            _Stat(Icons.directions_walk,
+                                s.bound && s.partnerSteps != null ? '${s.partnerSteps}' : '--',
+                                '对方步数'),
                             _Stat(Icons.battery_charging_full,
                                 s.bound && s.partnerBattery != null ? '${s.partnerBattery}%' : '--',
                                 s.bound && s.partnerCharging ? '充电中' : '对方电量'),
                             // 通用 WiFi: 标题 WiFi, 下面是对方正在连接的 WiFi 名
                             _Stat(Icons.wifi, 'WiFi', s.partnerWifiLabel),
-                            const _Stat(Icons.wb_sunny_outlined, '--', '天气·即将上线'),
+                            _Stat(Icons.wb_sunny_outlined,
+                                s.bound && s.partnerWeather.isNotEmpty
+                                    ? s.partnerWeather.split(' ').last
+                                    : '--',
+                                s.bound && s.partnerWeather.isNotEmpty
+                                    ? s.partnerWeather.split(' ').first
+                                    : '对方天气'),
                           ],
                         ),
                       ],
@@ -2213,81 +2260,27 @@ class HomePage extends StatelessWidget {
                     children: [
                       _Entry(Icons.location_on_outlined, '实时定位', pinkSoft, pink,
                           () => push(context, const LocationPage())),
-                      _Entry(Icons.route_outlined, '轨迹·即将上线', blueSoft, blue,
+                      _Entry(Icons.route_outlined, '定位轨迹', blueSoft, blue,
                           () => push(context, const TrackPage())),
                       _Entry(Icons.restaurant_outlined, '今天吃什么', yellowSoft, yellow,
                           () => push(context, const FoodPage())),
                       _Entry(Icons.favorite_border, '心动日常', pinkSoft, pink,
                           () => push(context, const DailyPage())),
-                      _Entry(Icons.phone_android_outlined, 'Ta手机·待上线', purpleSoft, purple,
-                          () => push(context, const StatsPage())),
-                      _Entry(Icons.lock_outline, '锁屏·即将上线', blueSoft, blue,
-                          () => push(context, const LockPage())),
-                      _Entry(Icons.build_outlined, '情侣工具', greenSoft, green,
-                          () => push(context, const ToolsPage())),
-                      _Entry(Icons.link, '双人绑定', yellowSoft, yellow,
-                          () => push(context, const BindPage())),
+                      _Entry(Icons.movie_outlined, '一起看片', purpleSoft, purple,
+                          () => push(context, WatchPage(
+                                me: s.displayMe,
+                                ta: s.displayTa,
+                                defaultRoom: s.bound ? s.coupleCode : '',
+                              ))),
                       _Entry(Icons.photo_library_outlined, '情侣相册', pinkSoft, pink,
                           () => push(context, const AlbumPage())),
                       _Entry(Icons.checklist_outlined, '100件小事', greenSoft, green,
                           () => push(context, const TodoPage())),
-                      _Entry(Icons.celebration_outlined, '365打卡', yellowSoft, yellow,
-                          () => push(context, const CheckinPage())),
-                      _Entry(Icons.star_outline, '积分抽奖', purpleSoft, purple,
-                          () => push(context, const LotteryPage())),
-                    ],
+                      _Entry(Icons.link, '双人绑定', yellowSoft, yellow,
+                          () => push(context, const BindPage())),
                   ),
                   const SizedBox(height: 14),
                   _CheckinHomeCard(),
-                  const SizedBox(height: 14),
-                  const AdSlot(placement: '首页信息流'),
-                  const SizedBox(height: 14),
-                  // 今日停留: 没有真实同步数据时只显示空状态
-                  clayCard(
-                    onTap: () => push(context, const TrackPage()),
-                    child: Row(
-                      children: [
-                        const Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '今日停留',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  color: ink,
-                                  fontSize: 16,
-                                ),
-                              ),
-                              SizedBox(height: 8),
-                              Text(
-                                '暂无停留记录。绑定另一半并开启定位后，这里会显示对方今天停留过的地方。',
-                                style: TextStyle(color: subInk, height: 1.5),
-                              ),
-                            ],
-                          ),
-                        ),
-                        CuteRing(value: 0, size: 104, color: green,
-                          child: const Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                '--',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                  color: ink,
-                                ),
-                              ),
-                              Text(
-                                '今日步数',
-                                style: TextStyle(fontSize: 10, color: subInk),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
                 ],
               ),
             ),
@@ -2557,104 +2550,26 @@ class DiscoverPage extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Column(
             children: [
-              _bigEntry(
-                context,
-                Icons.restaurant_outlined,
-                '今天吃什么',
-                '随机抽菜 · 投票定菜单',
-                yellowSoft,
-                yellow,
-                () => push(context, const FoodPage()),
-              ),
-              _bigEntry(
-                context,
-                Icons.celebration_outlined,
-                '365天双人打卡',
-                '双方签到 · 满365天兑520积分',
-                yellowSoft,
-                yellow,
-                () => push(context, const CheckinPage()),
-              ),
-              _bigEntry(
-                context,
-                Icons.favorite_border,
-                '心动日常',
-                '今日打卡 · 恋爱清单 · 双人留言',
-                pinkSoft,
-                pink,
-                () => push(context, const DailyPage()),
-              ),
-              _bigEntry(
-                context,
-                Icons.movie_outlined,
-                '一起看片',
-                '绑定后自动配对 · 搜片同步播放',
-                pinkSoft,
-                pink,
-                () => push(
-                  context,
-                  WatchPage(
-                    me: Store.I.displayMe,
-                    ta: Store.I.displayTa,
-                    defaultRoom: Store.I.bound ? Store.I.coupleCode : '',
-                  ),
-                ),
-              ),
-              _bigEntry(
-                context,
-                Icons.photo_library_outlined,
-                '情侣相册',
-                '上传合照 · 双人可见',
-                pinkSoft,
-                pink,
-                () => push(context, const AlbumPage()),
-              ),
-              _bigEntry(
-                context,
-                Icons.checklist_outlined,
-                '一起做的事情',
-                '100件小事 · 打卡进度双人同步',
-                greenSoft,
-                green,
-                () => push(context, const TodoPage()),
-              ),
-              _bigEntry(
-                context,
-                Icons.star_outline,
-                '积分抽奖',
-                '50积分抽会员天数、补签卡、积分',
-                purpleSoft,
-                purple,
-                () => push(context, const LotteryPage()),
-              ),
-              _bigEntry(
-                context,
-                Icons.celebration_outlined,
-                '情侣纪念日',
-                '在一起天数 · 重要日子倒数',
-                purpleSoft,
-                purple,
-                () => push(context, const AnniversaryPage()),
-              ),
-              _bigEntry(
-                context,
-                Icons.build_outlined,
-                '情侣工具',
-                '一起看片可用 · 锁机截屏语音即将上线',
-                greenSoft,
-                green,
-                () => push(context, const ToolsPage()),
-              ),
-              _bigEntry(
-                context,
-                Icons.route_outlined,
-                '定位轨迹 · 即将上线',
-                '停留地点 · 轨迹回放（后端接入后开放）',
-                blueSoft,
-                blue,
-                () => push(context, const TrackPage()),
-              ),
-              const AdSlot(placement: '发现页信息流'),
+              _bigEntry(context, Icons.restaurant_outlined, '今天吃什么',
+                  '随机抽菜 · 投票定菜单', yellowSoft, yellow,
+                  () => push(context, const FoodPage())),
+              _bigEntry(context, Icons.favorite_border, '心动日常',
+                  '今日打卡 · 恋爱清单 · 双人留言', pinkSoft, pink,
+                  () => push(context, const DailyPage())),
+              _bigEntry(context, Icons.movie_outlined, '一起看片',
+                  '绑定后自动配对 · 搜片同步播放', purpleSoft, purple,
+                  () => push(context, WatchPage(
+                        me: Store.I.displayMe,
+                        ta: Store.I.displayTa,
+                        defaultRoom:
+                            Store.I.bound ? Store.I.coupleCode : '',
+                      ))),
+              _bigEntry(context, Icons.star_outline, '积分抽奖',
+                  '50积分抽心动会员天数、补签卡、积分', purpleSoft, purple,
+                  () => push(context, const LotteryPage())),
+              _bigEntry(context, Icons.favorite, '情侣纪念日',
+                  '在一起天数 · 重要日子倒数', pinkSoft, pink,
+                  () => push(context, const AnniversaryPage())),
             ],
           ),
         ),
@@ -2662,47 +2577,35 @@ class DiscoverPage extends StatelessWidget {
     );
   }
 
-  Widget _bigEntry(
-    BuildContext context,
-    IconData icon,
-    String title,
-    String sub,
-    Color bg,
-    Color fg,
-    VoidCallback onTap,
-  ) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: clayCard(
-      color: bg,
-      onTap: onTap,
-      child: Row(
-        children: [
-          iconTile(icon, Colors.white, fg, 58),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w800,
-                    color: ink,
-                  ),
-                ),
-                Text(sub, style: const TextStyle(color: subInk, fontSize: 12)),
-              ],
+  Widget _bigEntry(BuildContext context, IconData icon, String title,
+          String sub, Color bg, Color fg, VoidCallback onTap) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: clayCard(
+          color: bg,
+          onTap: onTap,
+          child: Row(children: [
+            iconTile(icon, Colors.white, fg, 58),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title,
+                      style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                          color: ink)),
+                  Text(sub,
+                      style: const TextStyle(color: subInk, fontSize: 12)),
+                ],
+              ),
             ),
-          ),
-          const StickerIcon('chevron', size: 26, bare: true),
-        ],
-      ),
-    ),
-  );
+            const StickerIcon('chevron', size: 26, bare: true),
+          ]),
+        ),
+      );
 }
-
-// ---------- 今天吃什么 ----------
 
 class FoodPage extends StatefulWidget {
   const FoodPage({super.key});
@@ -3282,7 +3185,7 @@ class LocationPage extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           const Text(
-            '说明：绑定后双方在授权中心开启定位，位置与距离经情侣码频道实时同步；地图底图为示意（真实地图与轨迹回放即将上线），点「去找 Ta」用系统地图导航。',
+            '说明：双方同意定位共享后，位置与距离实时同步，轨迹点在「定位轨迹」页看；点「去找 Ta」用系统地图导航。',
             style: TextStyle(color: subInk, fontSize: 12),
           ),
         ],
@@ -3294,6 +3197,11 @@ class LocationPage extends StatelessWidget {
 class TrackPage extends StatelessWidget {
   const TrackPage({super.key});
 
+  String _hhmm(int ts) {
+    final t = DateTime.fromMillisecondsSinceEpoch(ts);
+    return '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+  }
+
   @override
   Widget build(BuildContext context) {
     return SubPage(
@@ -3302,6 +3210,11 @@ class TrackPage extends StatelessWidget {
         listenable: Store.I,
         builder: (context, _) {
           final s = Store.I;
+          final pts = s.partnerTrack
+              .where((e) => e['day'] == s.todayKey)
+              .toList()
+            ..sort((a, b) => (a['ts'] as int).compareTo(b['ts'] as int));
+          final myPts = s.myTrack.where((e) => e['day'] == s.todayKey).length;
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
@@ -3309,30 +3222,29 @@ class TrackPage extends StatelessWidget {
                 color: blueSoft,
                 child: Column(
                   children: [
-                    const StickerIcon('route', size: 84),
-                    const SizedBox(height: 12),
-                    const CuteTag(Text('即将上线')),
+                    const StickerIcon('route', size: 72),
                     const SizedBox(height: 10),
                     Text(
-                      s.bound ? '定位轨迹即将上线' : '还没绑定另一半',
+                      !s.bound
+                          ? '还没绑定另一半'
+                          : (pts.isEmpty
+                              ? '今天还没有收到对方轨迹'
+                              : '对方今天 ${pts.length} 个轨迹点'),
                       style: const TextStyle(
                           fontSize: 19,
                           fontWeight: FontWeight.w900,
                           color: ink),
                     ),
                     const SizedBox(height: 8),
-                    const Text(
-                      '轨迹存储后端还没接入，接入后对方的停留地点和轨迹会同步到这里。\n现在没有任何记录，不会显示假轨迹。实时位置可在「实时定位」看。',
+                    Text(
+                      '双方在双人绑定页同意「定位共享」并开定位权限后，位置点会真记录、真同步到这里。我今天已记录 $myPts 个点。',
                       textAlign: TextAlign.center,
-                      style: TextStyle(color: subInk, height: 1.6),
+                      style: const TextStyle(color: subInk, height: 1.6),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 14),
                     CuteButton(
-                      onPressed: () => push(
-                          context,
-                          s.bound
-                              ? const AuthPage()
-                              : const BindPage()),
+                      onPressed: () => push(context,
+                          s.bound ? const AuthPage() : const BindPage()),
                       icon: s.bound ? 'lock' : 'hearts',
                       child: Text(s.bound ? '去授权中心开定位' : '去双人绑定'),
                     ),
@@ -3343,447 +3255,101 @@ class TrackPage extends StatelessWidget {
               clayCard(
                 child: Row(
                   children: [
-                    const CuteRing(value: 0, size: 96, color: green,
+                    CuteRing(
+                      value: ((s.partnerSteps ?? 0) / 8000).clamp(0, 1),
+                      size: 96,
+                      color: green,
                       child: Text(
-                        '--\n步',
+                        '${s.partnerSteps ?? '--'}\n步',
                         textAlign: TextAlign.center,
-                        style: TextStyle(fontWeight: FontWeight.w800, color: ink),
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w800, color: ink),
                       ),
                     ),
                     const SizedBox(width: 16),
-                    const Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('今日运动', style: TextStyle(fontWeight: FontWeight.w800, color: ink, fontSize: 16)),
-                          SizedBox(height: 4),
-                          Text('步数统计即将上线，暂无运动数据', style: TextStyle(color: subInk)),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
-
-// ---------- Ta 的手机 ----------
-
-class StatsPage extends StatelessWidget {
-  const StatsPage({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return SubPage(
-      title: 'Ta 的手机',
-      child: ListenableBuilder(
-        listenable: Store.I,
-        builder: (context, _) {
-          final s = Store.I;
-          return ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              Row(
-                children: [
-                  Expanded(child: _bigStat('--', '屏幕时间')),
-                  const SizedBox(width: 12),
-                  Expanded(child: _bigStat('--', '解锁次数')),
-                  const SizedBox(width: 12),
-                  Expanded(child: _bigStat('--', '昨夜睡眠')),
-                ],
-              ),
-              const SizedBox(height: 14),
-              clayCard(
-                color: purpleSoft,
-                child: Column(
-                  children: [
-                    const StickerIcon('phone', size: 84),
-                    const SizedBox(height: 12),
-                    const CuteTag(Text('即将上线')),
-                    const SizedBox(height: 10),
-                    Text(
-                      s.bound ? 'App 使用统计即将上线' : '还没绑定另一半',
-                      style: const TextStyle(
-                          fontSize: 19,
-                          fontWeight: FontWeight.w900,
-                          color: ink),
-                    ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'App 使用统计的采集与同步后端还没接入，接入后对方开启「使用情况访问」这里才会显示真实数据。现在不显示示例数据；对方电量和 WiFi 已可同步，见下方。',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: subInk, height: 1.6),
-                    ),
-                    const SizedBox(height: 16),
-                    CuteButton(
-                      secondary: true,
-                      onPressed: () => push(context,
-                          s.bound ? const AuthPage() : const BindPage()),
-                      icon: s.bound ? 'lock' : 'hearts',
-                      child: Text(s.bound ? '去授权中心开启' : '去双人绑定'),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-              clayCard(
-                child: Row(
-                  children: [
-                    const StickerIcon('battery', size: 54),
-                    const SizedBox(width: 14),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            s.partnerBattery != null
-                                ? '对方电量 ${s.partnerBattery}%${s.partnerCharging ? ' · 充电中' : ''}'
-                                : '对方电量 --',
-                            style: const TextStyle(
-                                fontWeight: FontWeight.w900, color: ink),
-                          ),
+                          const Text('今日步数',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  color: ink,
+                                  fontSize: 16)),
                           const SizedBox(height: 4),
-                          Text('WiFi：${s.partnerWifiLabel}',
-                              style: const TextStyle(
-                                  color: subInk, fontSize: 13)),
+                          Text(
+                            '我 ${s.mySteps ?? '--'} 步 · 对方 ${s.partnerSteps ?? '--'} 步'
+                            '${s.partnerWeather.isNotEmpty ? ' · 对方天气 ${s.partnerWeather}' : ''}'
+                            '${s.myWeather.isNotEmpty ? ' · 我这边 ${s.myWeather}' : ''}',
+                            style: const TextStyle(color: subInk, height: 1.5),
+                          ),
+                          const SizedBox(height: 8),
+                          CuteButton(
+                            secondary: true,
+                            onPressed: () async {
+                              await s.requestStepsPermission();
+                              await s.refreshMyStatus();
+                              if (context.mounted) {
+                                toast(context, s.mySteps != null
+                                    ? '步数已读取：${s.mySteps} 步'
+                                    : '没读到步数，检查运动权限或本机有没有计步传感器');
+                              }
+                            },
+                            child: const Text('开启步数读取'),
+                          ),
                         ],
                       ),
                     ),
                   ],
                 ),
               ),
+              if (pts.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                clayCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('对方今日轨迹点',
+                          style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w900,
+                              color: ink)),
+                      const SizedBox(height: 10),
+                      for (final e in pts.reversed.take(30))
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Row(children: [
+                            const StickerIcon('pin', size: 28, bare: true),
+                            const SizedBox(width: 8),
+                            Text(_hhmm(e['ts'] as int),
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w800, color: ink)),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                '${(e['lat'] as num).toStringAsFixed(4)}, ${(e['lng'] as num).toStringAsFixed(4)}',
+                                style: const TextStyle(color: subInk),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: () => launchUrl(
+                                  Uri.parse(
+                                      'geo:${e['lat']},${e['lng']}?q=${e['lat']},${e['lng']}'),
+                                  mode: LaunchMode.externalApplication),
+                              child: const Text('地图看'),
+                            ),
+                          ]),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
             ],
           );
         },
       ),
     );
   }
-
-  Widget _bigStat(String v, String label) => clayCard(
-    child: Column(
-      children: [
-        Text(v, style: const TextStyle(fontWeight: FontWeight.w900, color: ink, fontSize: 16)),
-        const SizedBox(height: 4),
-        Text(label, style: const TextStyle(color: subInk, fontSize: 11)),
-      ],
-    ),
-  );
-}
-
-// ---------- 情侣工具 ----------
-
-class ToolsPage extends StatefulWidget {
-  const ToolsPage({super.key});
-  @override
-  State<ToolsPage> createState() => _ToolsPageState();
-}
-
-class _ToolsPageState extends State<ToolsPage> {
-  Future<void> _confirm(
-    String title,
-    String body,
-    String ok,
-    VoidCallback done,
-  ) async {
-    final r = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFFFFF9FB),
-        shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(32),
-            side: const BorderSide(color: Colors.white, width: 2)),
-        title: Row(children: [
-          const StickerIcon('wand', size: 46),
-          const SizedBox(width: 10),
-          Expanded(child: Text(title,
-              style: const TextStyle(fontWeight: FontWeight.w900, color: ink))),
-        ]),
-        content: Text(body, style: const TextStyle(color: subInk, height: 1.5)),
-        actions: [
-          CuteButton(
-            secondary: true,
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消'),
-          ),
-          CuteButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(ok),
-          ),
-        ],
-      ),
-    );
-    if (r == true && mounted) done();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SubPage(
-      title: '情侣工具',
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          _tool(
-            Icons.lock_outline,
-            '一键锁机 · 即将上线',
-            '系统级锁机接入后开放，现在还不能用',
-            yellowSoft,
-            yellow,
-            () => toast(context, '一键锁机即将上线，接入设备管理员授权后开放'),
-          ),
-          _tool(
-            Icons.screenshot_monitor_outlined,
-            '实时截屏 · 即将上线',
-            '截屏传图接入后开放，现在还不能用',
-            purpleSoft,
-            purple,
-            () => toast(context, '实时截屏即将上线，接入系统录屏授权后开放'),
-          ),
-          _tool(
-            Icons.mic_none_outlined,
-            '实时语音 · 即将上线',
-            '实时通话接入后开放，现在还不能用',
-            greenSoft,
-            green,
-            () => toast(context, '实时语音即将上线，接入通话通道后开放'),
-          ),
-          _tool(
-            Icons.movie_outlined,
-            '一起看片',
-            '绑定后自动配对 · 搜片同步播放',
-            pinkSoft,
-            pink,
-            () => push(
-              context,
-              WatchPage(
-                me: Store.I.displayMe,
-                ta: Store.I.displayTa,
-                defaultRoom: Store.I.bound ? Store.I.coupleCode : '',
-              ),
-            ),
-          ),
-          const SizedBox(height: 6),
-          clayCard(
-            child: Row(
-              children: [
-                const StickerIcon('camera', size: 72),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        '屏幕共享 · 即将上线',
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: ink),
-                      ),
-                      Text(
-                        '屏幕共享接入后开放，现在还不能用',
-                        style: const TextStyle(color: subInk, fontSize: 12),
-                      ),
-                    ],
-                  ),
-                ),
-                const CuteTag(Text('即将上线')),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          clayCard(
-            color: pinkSoft,
-            onTap: () => _confirm(
-              '紧急联系',
-              Store.I.partnerPhone.isEmpty
-                  ? '还没填对方手机号，先去双人绑定页填，之后这里一键拨打。'
-                  : '将拨打对方电话 ${Store.I.partnerPhone}。',
-              Store.I.partnerPhone.isEmpty ? '去填写' : '拨打',
-              () async {
-                if (Store.I.partnerPhone.isEmpty) {
-                  push(context, const BindPage());
-                } else {
-                  await launchUrl(Uri.parse('tel:${Store.I.partnerPhone}'));
-                }
-              },
-            ),
-            child: const Row(
-              children: [
-                StickerIcon('sos', size: 72),
-                SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '紧急联系',
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: ink),
-                      ),
-                      Text('静音也能响 · 一键找到 Ta', style: TextStyle(color: subInk, fontSize: 12)),
-                    ],
-                  ),
-                ),
-                StickerIcon('chevron', size: 26, bare: true),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _tool(
-    IconData icon,
-    String title,
-    String sub,
-    Color bg,
-    Color fg,
-    VoidCallback onTap,
-  ) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: clayCard(
-      color: bg,
-      onTap: onTap,
-      child: Row(
-        children: [
-          StickerIcon(
-              title.startsWith('一键锁机') ? 'lockYellow' : stickerKindFor(icon),
-              size: 72),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink),
-                ),
-                Text(sub, style: const TextStyle(color: subInk, fontSize: 12)),
-              ],
-            ),
-          ),
-          const StickerIcon('chevron', size: 26, bare: true),
-        ],
-      ),
-    ),
-  );
-}
-
-// ---------- 锁屏状态 ----------
-
-class LockPage extends StatelessWidget {
-  const LockPage({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final now = DateTime.now();
-    final hh = now.hour.toString().padLeft(2, '0');
-    final mm = now.minute.toString().padLeft(2, '0');
-    return SubPage(
-      title: '锁屏状态',
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Container(
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Color(0xFF2B2440), Color(0xFF574B7A)],
-            ),
-            borderRadius: BorderRadius.circular(40),
-          ),
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            children: [
-              const SizedBox(height: 30),
-              Text(
-                '$hh:$mm',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 64,
-                  fontWeight: FontWeight.w200,
-                ),
-              ),
-              Text(
-                Store.I.showDays
-                    ? '${now.month}月${now.day}日 · 在一起 ${Store.I.days} 天'
-                    : '${now.month}月${now.day}日',
-                style: const TextStyle(color: Colors.white70),
-              ),
-              const SizedBox(height: 36),
-              Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(26),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        CuteAvatar(
-                            name: Store.I.bound && Store.I.ta.isNotEmpty
-                                ? Store.I.ta
-                                : '?',
-                            imageBytes: Store.I.partnerAvatarBytes),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            Store.I.bound
-                                ? '${Store.I.displayTa}${Store.I.distanceKm != null ? ' · 相距 ${Store.I.distanceKm!.toStringAsFixed(0)} km' : ' · 等待定位同步'}'
-                                : '对方未绑定',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                        const StickerIcon('heart', size: 30, bare: true),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceAround,
-                      children: [
-                        const _LockStat(Icons.directions_walk, '-- 步'),
-                        _LockStat(Icons.battery_charging_full, '${Store.I.partnerBattery ?? '--'}%'),
-                        _LockStat(Icons.wifi, Store.I.partnerWifiLabel),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const Spacer(),
-              const CuteTag(Text('即将上线')),
-              const SizedBox(height: 10),
-              const Text(
-                '锁屏小组件即将上线 · 现在只是效果预览，还不能添加到锁屏',
-                style: TextStyle(color: Colors.white54, fontSize: 12),
-              ),
-              const SizedBox(height: 10),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _LockStat extends StatelessWidget {
-  const _LockStat(this.icon, this.text);
-  final IconData icon;
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      StickerIcon(stickerKindFor(icon), size: 36, bare: true),
-      const SizedBox(height: 4),
-      Text(text, style: const TextStyle(color: Colors.white, fontSize: 12)),
-    ],
-  );
 }
 
 // ---------- 双人绑定 ----------
@@ -3826,11 +3392,7 @@ class _BindPageState extends State<BindPage> {
   }
 
   String _inviteText(Store s) =>
-      '邀请你和我一起用 Aimely，我们的双人小空间\n'
-      '下载：$aimelyDownloadUrl\n'
-      '产品主页：$aimelyHomeUrl\n'
-      '装好后注册登录，在「双人绑定」输入我的配对码：${s.myCode}\n'
-      '绑定后就能一起打卡、记纪念日、传相册、完成100件小事啦。';
+      '邀请你和我一起用 Aimely\n下载：$aimelyHomeUrl\n配对码：${s.myCode}（装好后在双人绑定输入）';
 
   /// 解除绑定挽留弹窗: 先晒一起走过的日子, 再二次长按确认
   Future<void> _confirmUnbind(BuildContext context, Store s) async {
@@ -4026,21 +3588,12 @@ class _BindPageState extends State<BindPage> {
                             icon: 'share',
                             child: const Text('复制邀请'),
                           ),
-                          const SizedBox(width: 10),
-                          CuteButton(
-                            onPressed: () async {
-                              s.bindWithMyCode();
-                              await Share.share(_inviteText(s),
-                                  subject: '邀请你和我一起用 Aimely');
-                            },
-                            icon: 'hearts',
-                            child: const Text('分享给 Ta'),
-                          ),
+
                         ],
                       ),
                       const SizedBox(height: 10),
                       const Text(
-                          '邀请文案含下载链接和配对码，一键发给 Ta，对方装好输入配对码即可绑定。',
+                          '复制后发给 Ta，对方装好输入配对码即可绑定。',
                           textAlign: TextAlign.center,
                           style: TextStyle(color: subInk, fontSize: 12)),
                     ],
@@ -4221,10 +3774,7 @@ class _BindPageState extends State<BindPage> {
                 children: [
                   for (final k in Store.consentKeys)
                     CuteListTile(
-                      title: Text(
-                          (k == 'App 使用记录' || k == '屏幕共享')
-                              ? '$k（即将上线）'
-                              : k),
+                      title: Text(k),
                       subtitle: Text(s.consentLabel(k)),
                       trailing: CuteSwitch(
                         value: s.toggles[k] ?? false,
@@ -4250,7 +3800,7 @@ class _BindPageState extends State<BindPage> {
               ),
               const SizedBox(height: 12),
               const Text(
-                '公开使用说明：任何人下载后用随机配对码即可绑定自己的另一半；定位、报备、App 记录都需双方主动授权，随时可关。配对码别告诉外人。',
+                '定位、报备都需双方主动授权，随时可关。配对码别告诉外人。',
                 style: TextStyle(color: subInk, fontSize: 12, height: 1.5),
               ),
             ],
@@ -4271,7 +3821,6 @@ class AuthPage extends StatefulWidget {
 
 class _AuthPageState extends State<AuthPage> {
   String _loc = '未检查';
-  String _mic = '未检查';
   String _noti = '未检查';
 
   @override
@@ -4283,12 +3832,10 @@ class _AuthPageState extends State<AuthPage> {
   Future<void> _check() async {
     try {
       final loc = await Permission.locationWhenInUse.status;
-      final mic = await Permission.microphone.status;
       final noti = await Permission.notification.status;
       if (!mounted) return;
       setState(() {
         _loc = loc.isGranted ? '已开启' : '未开启';
-        _mic = mic.isGranted ? '已开启' : '未开启';
         _noti = noti.isGranted ? '已开启' : '未开启';
       });
     } catch (_) {}
@@ -4379,7 +3926,7 @@ class _AuthPageState extends State<AuthPage> {
             ),
           ),
           const SizedBox(height: 14),
-          _row('定位共享', '开启后双方位置与距离实时同步，轨迹按停留记录。', _loc,
+          _row('定位共享', '开启后双方位置、距离与轨迹点实时同步。', _loc,
               () async {
             final st = await Permission.locationWhenInUse.request();
             await _check();
@@ -4394,21 +3941,13 @@ class _AuthPageState extends State<AuthPage> {
             await _check();
             if (mounted) setState(() {});
           }),
-          _row('App 使用记录（即将上线）', '采集与同步后端接入后开放，届时在系统页给「Aimely」开「使用情况访问」。现在开启也不会同步。',
-              '即将上线',
-              () => _openSettings(
-                  'android.settings.USAGE_ACCESS_SETTINGS', '请在系统设置里搜「使用情况访问」')),
-          _row('一键锁机（即将上线）', '系统级锁机接入后开放，届时需设备管理员授权。现在还不能锁机。',
-              '即将上线',
-              () => _openSettings(
-                  'android.settings.SECURITY_SETTINGS', '请在系统设置里搜「设备管理员」')),
-          _row('实时截屏（即将上线）', '截屏传图接入后开放；安卓每次录屏都会弹系统确认框，无法绕过。现在还不能截屏。',
-              '即将上线', () => toast(context, '实时截屏即将上线，接入后开放')),
-          _row('实时语音（即将上线）', '实时通话通道接入后开放。现在开启麦克风也不会发起通话。', '即将上线', () async {
-            await Permission.microphone.request();
+          _row('步数', '读取本机计步传感器，同意自动报备后同步给对方。当前 ${s.mySteps ?? '--'} 步。',
+              s.mySteps != null ? '已读取' : '待授权', () async {
+            await s.requestStepsPermission();
             await _check();
+            if (mounted) setState(() {});
           }),
-          _row('通知', '报备、锁机截屏请求、紧急联系靠通知提醒。', _noti, () async {
+          _row('通知', '报备、权限请求、紧急联系靠通知提醒。', _noti, () async {
             await Permission.notification.request();
             await _check();
           }),
@@ -4524,6 +4063,38 @@ class _AccountPageState extends State<AccountPage> {
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              clayCard(
+                child: Row(children: [
+                  GestureDetector(
+                    onTap: () => pickAndSetAvatar(context),
+                    child: CuteAvatar(
+                        name: s.me.isEmpty ? '我' : s.me,
+                        blue: true,
+                        imageBytes: s.myAvatarBytes),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(s.displayMe,
+                            style: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w900,
+                                color: ink)),
+                        const Text('点头像更换 · 昵称在双人绑定页改',
+                            style: TextStyle(color: subInk, fontSize: 12)),
+                      ],
+                    ),
+                  ),
+                  CuteButton(
+                    secondary: true,
+                    onPressed: () => pickAndSetAvatar(context),
+                    child: const Text('换头像'),
+                  ),
+                ]),
+              ),
+              const SizedBox(height: 14),
               if (s.loggedIn) ...[
                 clayCard(
                   color: greenSoft,
@@ -4706,35 +4277,13 @@ class MinePage extends StatelessWidget {
                   CuteGroup(
                     children: [
                       CuteListTile(
-                        leading: const StickerIcon('star', size: 52),
+                        leading: const StickerIcon('person', size: 52),
                         title: const Text('账号与登录'),
                         subtitle: Text(s.loggedIn
                             ? s.accountEmail
                             : '邮箱注册登录，情侣码跟账号走'),
                         trailing: const StickerIcon('chevron', size: 26, bare: true),
                         onTap: () => push(context, const AccountPage()),
-                      ),
-                      CuteListTile(
-                        leading: const StickerIcon('camera', size: 52),
-                        title: const Text('更换头像'),
-                        subtitle: const Text('选图裁剪，同步给对方'),
-                        trailing: const StickerIcon('chevron', size: 26, bare: true),
-                        onTap: () => pickAndSetAvatar(context),
-                      ),
-                      CuteListTile(
-                        leading: const StickerIcon('camera', size: 52),
-                        title: const Text('情侣相册'),
-                        subtitle: Text('${s.album.length} 张照片 · 双人可见'),
-                        trailing: const StickerIcon('chevron', size: 26, bare: true),
-                        onTap: () => push(context, const AlbumPage()),
-                      ),
-                      CuteListTile(
-                        leading: const StickerIcon('check', size: 52),
-                        title: const Text('一起做的事情'),
-                        subtitle: Text(
-                            '100件小事 · 已完成 ${s.todoDoneCount}/${s.todoTotal}'),
-                        trailing: const StickerIcon('chevron', size: 26, bare: true),
-                        onTap: () => push(context, const TodoPage()),
                       ),
                       CuteListTile(
                         leading: const StickerIcon('hearts', size: 52),
@@ -4745,55 +4294,27 @@ class MinePage extends StatelessWidget {
                       ),
                       CuteListTile(
                         leading: const StickerIcon('star', size: 52),
-                        title: const Text('会员中心'),
+                        title: const Text('Aimely 心动会员'),
                         subtitle: Text(s.memberLabel),
                         trailing: const StickerIcon('chevron', size: 26, bare: true),
                         onTap: () => push(context, const MemberPage()),
                       ),
                       CuteListTile(
-                        leading: const StickerIcon('check', size: 52),
-                        title: const Text('365天双人打卡'),
-                        subtitle: Text('连续 ${s.coupleStreak} 天 · ${s.points} 积分'),
-                        trailing: const StickerIcon('chevron', size: 26, bare: true),
-                        onTap: () => push(context, const CheckinPage()),
-                      ),
-                      CuteListTile(
-                        leading: const StickerIcon('lock', size: 52),
-                        title: const Text('锁屏状态 · 即将上线'),
-                        subtitle: const Text('锁屏小组件接入后开放，现在是预览'),
-                        trailing: const StickerIcon('chevron', size: 26, bare: true),
-                        onTap: () => push(context, const LockPage()),
-                      ),
-                      CuteListTile(
-                        leading: const StickerIcon('phone', size: 52),
-                        title: const Text('Ta 的手机 · 即将上线'),
-                        subtitle: const Text('App 使用统计后端接入后开放'),
-                        trailing: const StickerIcon('chevron', size: 26, bare: true),
-                        onTap: () => push(context, const StatsPage()),
-                      ),
-                      CuteListTile(
-                        leading: const StickerIcon('wand', size: 52),
-                        title: const Text('情侣工具'),
-                        subtitle: const Text('锁机、截屏、语音、一起看片'),
-                        trailing: const StickerIcon('chevron', size: 26, bare: true),
-                        onTap: () => push(context, const ToolsPage()),
-                      ),
-                      CuteListTile(
                         leading: const StickerIcon('lock', size: 52),
                         title: const Text('授权中心'),
-                        subtitle: const Text('定位 / WiFi / 使用记录 / 锁机 / 语音'),
+                        subtitle: const Text('定位 / WiFi / 步数 / 通知'),
                         trailing: const StickerIcon('chevron', size: 26, bare: true),
                         onTap: () => push(context, const AuthPage()),
                       ),
                       CuteListTile(
-                        leading: const StickerIcon('star', size: 52),
+                        leading: const StickerIcon('compass', size: 52),
                         title: const Text('检查更新'),
                         subtitle: const Text('当前版本 v$appVersion'),
                         trailing: const StickerIcon('chevron', size: 26, bare: true),
                         onTap: () => checkUpdate(context, manual: true),
                       ),
                       CuteListTile(
-                        leading: const StickerIcon('star', size: 52),
+                        leading: const StickerIcon('heart', size: 52),
                         title: const Text('关于与开源许可'),
                         subtitle: const Text('Aimely v$appVersion · 主要开源组件'),
                         trailing: const StickerIcon('chevron', size: 26, bare: true),
@@ -4803,7 +4324,7 @@ class MinePage extends StatelessWidget {
                   ),
                   const SizedBox(height: 14),
                   const Text(
-                    '已接入：邮箱验证码登录、会员兑换码、自动检查更新、一起看片同步、聊天与报备、WiFi/电量/位置同步。即将上线：定位轨迹、App 使用统计、锁屏小组件、锁机/截屏/实时语音（需后端与系统级授权，接入后开放，不会假装可用）。',
+                    'Aimely 由小方块信息技术工作室出品。',
                     style: TextStyle(color: subInk, fontSize: 12, height: 1.5),
                   ),
                 ],
@@ -5381,12 +4902,12 @@ class _TodoPageState extends State<TodoPage> {
 
 /// 奖品表: (名称, 概率%) 合计100
 const lotteryPrizes = <(String, int)>[
-  ('会员1天', 5),
+  ('心动会员1天', 5),
   ('补签卡1张', 15),
   ('积分20', 25),
   ('谢谢参与', 20),
   ('积分50', 15),
-  ('会员3天', 3),
+  ('心动会员3天', 3),
   ('补签卡2张', 7),
   ('积分100', 10),
 ];
@@ -5476,11 +4997,6 @@ class _LotteryPageState extends State<LotteryPage> {
                     height: 1.3,
                     color: active ? Colors.white : ink)),
           ),
-          Text('${lotteryPrizes[index].$2}%',
-              style: TextStyle(
-                  fontSize: 11,
-                  height: 1.3,
-                  color: active ? Colors.white70 : subInk)),
         ],
       ),
     );
@@ -5511,7 +5027,7 @@ class _LotteryPageState extends State<LotteryPage> {
                             color: ink)),
                     const SizedBox(height: 6),
                     const Text(
-                        '每次抽奖消耗 $lotteryCostPoints 积分；有抽奖资格时优先用资格免费抽。奖品概率写在每个格子里，合计100%。',
+                        '每次抽奖消耗 $lotteryCostPoints 积分；有抽奖资格时优先用资格免费抽。',
                         textAlign: TextAlign.center,
                         style: TextStyle(
                             color: subInk, fontSize: 12, height: 1.5)),
@@ -5571,8 +5087,8 @@ class _LotteryPageState extends State<LotteryPage> {
               ],
               const SizedBox(height: 16),
               const Text(
-                '规则：奖品为会员天数、补签卡或积分，抽中立即到账；会员天数两个人一起生效并同步给对方。'
-                '谢谢参与概率20%。积分可通过每日双人打卡获得，抽奖资格可用200积分在打卡页兑换。'
+                '规则：奖品为心动会员天数、补签卡或积分，抽中立即到账；心动会员天数两个人一起生效并同步给对方。'
+                '积分可通过每日双人打卡获得，抽奖资格可用200积分在打卡页兑换。'
                 '积分与奖品不是现金，不能提现。',
                 style: TextStyle(color: subInk, fontSize: 12, height: 1.6),
               ),
@@ -5602,7 +5118,7 @@ class AboutPage extends StatelessWidget {
     ('url_launcher / android_intent_plus', 'BSD 3-Clause / MIT', '打开链接 · 系统设置'),
     ('image_picker / path_provider', 'Apache 2.0 / BSD 3-Clause', '选图 · 本地存图'),
     ('image', 'MIT', '照片压缩与缩略图'),
-    ('share_plus', 'BSD 3-Clause', '系统分享邀请'),
+    ('pedometer', 'MIT', '步数读取'),
     ('站酷快乐体 ZCOOL KuaiLe', 'SIL OFL 1.1', '字体'),
     ('Noto Sans SC', 'SIL OFL 1.1', '字体'),
     ('Blender Foundation 开源电影', 'CC-BY', '一起看片预置片源'),
@@ -5627,30 +5143,14 @@ class AboutPage extends StatelessWidget {
                         fontWeight: FontWeight.w900,
                         color: ink)),
                 SizedBox(height: 4),
-                Text('版本 v$appVersion · 小方块信息技术工作室',
+                Text('版本 v$appVersion',
                     style: TextStyle(color: subInk)),
-                SizedBox(height: 4),
-                Text('用技术连接世界 · 让创意成就可能',
-                    style: TextStyle(
-                        color: subInk,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800)),
                 SizedBox(height: 6),
                 Text('手绘贴纸风 UI 为自绘实现。以下为主要开源组件与字体，感谢开源社区。',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: subInk, fontSize: 12, height: 1.6)),
               ],
             ),
-          ),
-          const SizedBox(height: 14),
-          CuteGroup(
-            children: [
-              for (final c in _components)
-                CuteListTile(
-                  title: Text(c.$1),
-                  subtitle: Text('${c.$3} · ${c.$2}'),
-                ),
-            ],
           ),
           const SizedBox(height: 14),
           clayCard(
@@ -5716,7 +5216,7 @@ class AboutPage extends StatelessWidget {
                               fontSize: 16,
                               fontWeight: FontWeight.w900,
                               color: ink)),
-                      Text(aimelyHomeUrl,
+                      Text('点开下载与介绍',
                           style: TextStyle(color: subInk, fontSize: 12)),
                     ],
                   ),
@@ -5725,6 +5225,17 @@ class AboutPage extends StatelessWidget {
               ],
             ),
           ),
+          const SizedBox(height: 14),
+          CuteGroup(
+            children: [
+              for (final c in _components)
+                CuteListTile(
+                  title: Text(c.$1),
+                  subtitle: Text('${c.$3} · ${c.$2}'),
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
           const SizedBox(height: 14),
           const Text(
             '各组件完整许可文本随其官方仓库与 pub.dev 页面分发；字体许可为 SIL Open Font License 1.1，可免费商用与再分发（不可单独出售字体本身）。',
@@ -5736,46 +5247,7 @@ class AboutPage extends StatelessWidget {
   }
 }
 
-// ---------- 广告位预留 / 会员 / 365双人打卡 / 支付入口 ----------
-// 广告: 未接广告联盟前 enabled=false, 只占位不展示假广告、不发假奖励。
-// 接入时填穿山甲/优量汇 AppID 与广告位ID, 激励视频回调验真后才发补签卡/积分。
-class AdConfig {
-  static const bool enabled = false;
-  static const String splashId = ''; // 开屏
-  static const String feedId = ''; // 信息流
-  static const String rewardedId = ''; // 激励视频(补签/抽奖)
-}
-
-class AdSlot extends StatelessWidget {
-  const AdSlot({super.key, required this.placement});
-  final String placement;
-  @override
-  Widget build(BuildContext context) {
-    // 会员免广告
-    if (Store.I.isMember) return const SizedBox.shrink();
-    if (!AdConfig.enabled) {
-      return Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.65),
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: pinkSoft, width: 2),
-        ),
-        child: Row(children: [
-          const CuteTag(Text('广告')),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text('$placement · 广告位预留（未接入广告联盟，不展示）',
-                style: const TextStyle(color: subInk, fontSize: 12)),
-          ),
-        ]),
-      );
-    }
-    return const SizedBox.shrink(); // 接入SDK后在此渲染真实广告
-  }
-}
-
+// ---------- 心动会员 / 365双人打卡 / 支付入口 ----------
 class _CheckinHomeCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
@@ -5822,9 +5294,9 @@ class _MemberHomeCard extends StatelessWidget {
         const SizedBox(width: 12),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(s.isMember ? '会员生效中' : '开通会员',
+            Text(s.isMember ? 'Aimely 心动会员生效中' : '开通 Aimely 心动会员',
                 style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
-            Text('${s.memberLabel} · 免广告 · 补签免费 · 积分双倍',
+            Text('${s.memberLabel} · 补签免费 · 积分双倍',
                 style: const TextStyle(color: subInk, fontSize: 12)),
           ]),
         ),
@@ -5895,23 +5367,17 @@ class CheckinPage extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 10),
-                Row(children: [
-                  Expanded(child: CuteButton(
+                SizedBox(
+                  width: double.infinity,
+                  child: CuteButton(
                     secondary: true,
                     onPressed: () {
                       if (!s.bound) { push(context, const BindPage()); return; }
                       toast(context, s.makeupYesterday());
                     },
-                    child: Text(s.isMember ? '补签昨天(会员免费)' : '补签昨天(卡/50积分)'),
-                  )),
-                  const SizedBox(width: 10),
-                  Expanded(child: CuteButton(
-                    secondary: true,
-                    onPressed: () => toast(context,
-                        AdConfig.enabled ? '正在加载激励视频' : '激励视频广告未接入，接入后看广告得补签卡'),
-                    child: const Text('看广告得补签卡'),
-                  )),
-                ]),
+                    child: Text(s.isMember ? '补签昨天(心动会员免费)' : '补签昨天(卡/50积分)'),
+                  ),
+                ),
               ]),
             ),
             const SizedBox(height: 14),
@@ -5983,10 +5449,10 @@ class CheckinPage extends StatelessWidget {
                   () => toast(context, s.exchangePoints('makeup'))),
               _exchangeRow(context, '抽奖资格 ×1', '200 积分 · 活动开启后参与抽奖',
                   () => toast(context, s.exchangePoints('lottery'))),
-              _exchangeRow(context, '会员月卡资格', '520 积分 · 运营核对后发会员兑换码',
+              _exchangeRow(context, '心动会员月卡资格', '520 积分 · 运营核对后发心动会员兑换码',
                   () => toast(context, s.exchangePoints('month'))),
               const SizedBox(height: 4),
-              const Text('积分来源：每日签到 +5（会员 +10），双方齐签 +10（会员 +20），里程碑 7/30/100/365 天分别 +70/+150/+300/+520。积分不是现金，不能提现。',
+              const Text('积分来源：每日签到 +5（心动会员 +10），双方齐签 +10（心动会员 +20），里程碑 7/30/100/365 天分别 +70/+150/+300/+520。积分不是现金，不能提现。',
                   style: TextStyle(color: subInk, fontSize: 12, height: 1.6)),
               const SizedBox(height: 12),
               SizedBox(width: double.infinity, child: CuteButton(
@@ -5996,12 +5462,10 @@ class CheckinPage extends StatelessWidget {
               )),
             ])),
             const SizedBox(height: 14),
-            const AdSlot(placement: '打卡页信息流'),
-            const SizedBox(height: 14),
             const Text(
               '活动规则：双方每天都签到才计连续天数；断签可用补签卡/50积分/会员免费补昨天。'
-              '积分兑换：50分=补签卡1张，200分=抽奖资格1次，520分=会员月卡资格1个；积分不是现金，不承诺必得现金奖励。'
-              '奖池与兑换由广告、会员等运营收入覆盖，具体兑换以运营核对与当期规则为准。'
+              '积分兑换：50分=补签卡1张，200分=抽奖资格1次，520分=心动会员月卡资格1个；积分不是现金，不承诺必得现金奖励。'
+              '奖池与兑换由心动会员等运营收入覆盖，具体兑换以运营核对与当期规则为准。'
               '刷签、改系统时间等作弊行为取消资格。',
               style: TextStyle(color: subInk, fontSize: 12, height: 1.6),
             ),
@@ -6062,7 +5526,7 @@ class _MemberPageState extends State<MemberPage> {
       return;
     }
     if (!Store.I.bound) {
-      _payDialog('兑换码', '请先绑定另一半，会员是开通给你们两个人的。');
+      _payDialog('兑换码', '请先绑定另一半，心动会员是开通给你们两个人的。');
       return;
     }
     setState(() => _redeeming = true);
@@ -6087,7 +5551,7 @@ class _MemberPageState extends State<MemberPage> {
         }
         _redeemCtrl.clear();
         if (mounted) {
-          _payDialog('兑换成功', '${data['message'] ?? '会员已开通'}，你们两个人都生效啦。');
+          _payDialog('兑换成功', '${data['message'] ?? '心动会员已开通'}，你们两个人都生效啦。');
         }
       } else if (mounted) {
         _payDialog('兑换码', '${data?['message'] ?? '兑换失败，稍后再试'}');
@@ -6118,7 +5582,7 @@ class _MemberPageState extends State<MemberPage> {
         _payDialog(
           '支付宝支付 · ${plan.$1} ${plan.$2}',
           '支付宝App支付签约中，签约通过填入APPID后开通。\n\n'
-          '现在可以先用微信支付开通；本次不会扣款，也不会开通会员。',
+          '现在可以先用微信支付开通；本次不会扣款，也不会开通心动会员。',
         );
       } else {
         // 已配置 APPID 与下单接口后, 在此接支付宝 SDK:
@@ -6127,7 +5591,7 @@ class _MemberPageState extends State<MemberPage> {
         _payDialog(
           '支付宝支付 · ${plan.$1} ${plan.$2}',
           '支付宝已配置 APPID，待接入支付宝 SDK 调起支付。\n\n'
-          '本次不会扣款，也不会开通会员；现在可以先用微信支付开通。',
+          '本次不会扣款，也不会开通心动会员；现在可以先用微信支付开通。',
         );
       }
       return;
@@ -6152,7 +5616,7 @@ class _MemberPageState extends State<MemberPage> {
         '没能拉起微信收款小程序。\n\n'
         '请确认：①本机已安装微信；②收款小程序已正式发布并声明明文 '
         'Scheme 拉起（发布前此按钮不会生效）。\n\n'
-        '本次没有扣款，也没有开通会员。',
+        '本次没有扣款，也没有开通心动会员。',
       );
     }
   }
@@ -6180,7 +5644,7 @@ class _MemberPageState extends State<MemberPage> {
   @override
   Widget build(BuildContext context) {
     return SubPage(
-      title: '会员中心',
+      title: 'Aimely 心动会员',
       child: ListenableBuilder(
         listenable: Store.I,
         builder: (context, _) {
@@ -6190,7 +5654,7 @@ class _MemberPageState extends State<MemberPage> {
               const StickerIcon('star', size: 62),
               const SizedBox(width: 12),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(s.isMember ? '会员生效中' : '免费版',
+                Text(s.isMember ? 'Aimely 心动会员生效中' : '免费版',
                     style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: ink)),
                 Text(s.memberLabel, style: const TextStyle(color: subInk)),
                 Text('积分 ${s.points} · 补签卡 ${s.makeupCards}',
@@ -6199,24 +5663,30 @@ class _MemberPageState extends State<MemberPage> {
             ])),
             const SizedBox(height: 14),
             clayCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('会员权益',
+              const Text('普通用户 vs Aimely 心动会员',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
               const SizedBox(height: 10),
-              for (final t in const [
-                '免广告（开屏/信息流/激励位）',
-                '365打卡补签免费、签到积分双倍',
-                '专属主题与贴纸（后续版本陆续开放）',
-                '定位轨迹更长回放（后端接入后开放）',
-                '一起看片优先同步通道（后端接入后开放）',
+              for (final r in const [
+                ('双人打卡积分', '签到+5 · 齐签+10', '双倍：签到+10 · 齐签+20'),
+                ('断签补签', '补签卡或50积分', '免费补签'),
+                ('定位轨迹', '今日轨迹点', '近7天轨迹回放'),
+                ('情侣相册', '双人可见', '双人可见 · 专属贴纸相框'),
+                ('一起看片', '同步播放', '优先同步通道'),
+                ('专属主题', '默认奶油粉', '心动专属主题与贴纸'),
               ])
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.only(bottom: 10),
                   child: Row(children: [
-                    const StickerIcon('check', size: 28, bare: true),
-                    const SizedBox(width: 8),
-                    Expanded(child: Text(t, style: const TextStyle(color: ink))),
+                    Expanded(flex: 2, child: Text(r.$1,
+                        style: const TextStyle(fontWeight: FontWeight.w800, color: ink))),
+                    Expanded(flex: 3, child: Text(r.$2,
+                        style: const TextStyle(color: subInk, fontSize: 12))),
+                    Expanded(flex: 3, child: Text(r.$3,
+                        style: const TextStyle(color: pink, fontSize: 12, fontWeight: FontWeight.w800))),
                   ]),
                 ),
+              const Text('心动会员两个人一起生效，一人开通、双人享受。',
+                  style: TextStyle(color: subInk, fontSize: 12)),
             ])),
             const SizedBox(height: 14),
             Row(children: [
@@ -6276,7 +5746,7 @@ class _MemberPageState extends State<MemberPage> {
               const Text('兑换码开通',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
               const SizedBox(height: 4),
-              const Text('有兑换码？输进来直接开通会员，两个人一起生效。',
+              const Text('有兑换码？输进来直接开通心动会员，两个人一起生效。',
                   style: TextStyle(color: subInk, fontSize: 12)),
               const SizedBox(height: 10),
               Row(children: [
@@ -6307,7 +5777,7 @@ class _MemberPageState extends State<MemberPage> {
                   children: [
                     Text('积分兑换 · 当前 ${s.points} 积分',
                         style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
-                    const Text('50分换补签卡 · 200分换抽奖资格 · 520分换会员月卡资格',
+                    const Text('50分换补签卡 · 200分换抽奖资格 · 520分换心动会员月卡资格',
                         style: TextStyle(color: subInk, fontSize: 12)),
                   ],
                 )),
@@ -6316,8 +5786,8 @@ class _MemberPageState extends State<MemberPage> {
             const SizedBox(height: 14),
             const Text(
               '收款说明：点「微信支付开通」会拉起微信收款小程序，在小程序里完成微信支付，'
-              '会员费经微信支付商户号结算到经营者结算账户（费率以签约类目为准）。'
-              '情侣码与所选套餐会自动带过去，付完切回 App，会员自动同步到你们的 Aimely；'
+              '心动会员费经微信支付商户号结算到经营者结算账户（费率以签约类目为准）。'
+              '情侣码与所选套餐会自动带过去，付完切回 App，心动会员自动同步到你们的 Aimely；'
               '开通以服务端支付回调验真为准。收款小程序正式发布后此按钮才生效，'
               '未发布前点击不会扣款、不会开通。支付宝App支付签约中，签约通过填入APPID后开通。'
               '价格为当前定价方案，正式售卖前可在后台调整。',

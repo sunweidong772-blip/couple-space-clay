@@ -568,7 +568,9 @@ String stickerKindFor(IconData icon) {
     Icons.call_outlined: 'sos', Icons.lock_open_outlined: 'lock',
     Icons.play_arrow: 'play', Icons.pause: 'pause',
     Icons.replay_10: 'back', Icons.forward_10: 'fwd',
-    Icons.chevron_right: 'chevron',
+    Icons.chevron_right: 'chevron', Icons.photo_library_outlined: 'camera',
+    Icons.checklist_outlined: 'check', Icons.star_outline: 'star',
+    Icons.star: 'star',
   };
   return m[icon] ?? 'heart';
 }
