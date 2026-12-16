@@ -264,7 +264,7 @@ class Store extends ChangeNotifier {
       memberUntil != null &&
       memberUntil!.isAfter(DateTime.now());
   String get memberLabel => isMember
-      ? '${{'month':'Aimely Plus','quarter':'Aimely 心动季','year':'Aimely 四季'}[memberPlan] ?? 'Aimely Plus'} · 至 ${memberUntil!.year}-${memberUntil!.month}-${memberUntil!.day}'
+      ? '${{'month':'Aimely 初心月','quarter':'Aimely 心动季','year':'Aimely 四季'}[memberPlan] ?? 'Aimely Plus'} · 至 ${memberUntil!.year}-${memberUntil!.month}-${memberUntil!.day}'
       : '普通用户';
   final Set<String> myCheckins = {};
   final Set<String> partnerCheckins = {};
@@ -6328,7 +6328,7 @@ class _MemberPageState extends State<MemberPage> {
     }
   }
   static const _plans = <String, (String, String, String)>{
-    'month': ('Aimely Plus', '¥12', '月卡·30天'),
+    'month': ('Aimely 初心月', '¥12', '月卡·30天'),
     'quarter': ('Aimely 心动季', '¥30', '季卡·90天·约10/月'),
     'year': ('Aimely 四季', '¥98', '年卡·365天·约8.2/月'),
   };
