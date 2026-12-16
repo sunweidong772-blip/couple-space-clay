@@ -49,13 +49,14 @@ jobs:
           EOF
           python3 - <<'PYEOF'
           p='android/app/build.gradle.kts';s=open(p).read()
-          header='''val keystoreProperties = java.util.Properties()
+          header='''val keystoreProperties = Properties()
           val keystorePropertiesFile = rootProject.file("key.properties")
           if (keystorePropertiesFile.exists()) {
-              keystoreProperties.load(java.io.FileInputStream(keystorePropertiesFile))
+              keystoreProperties.load(FileInputStream(keystorePropertiesFile))
           }
 
           '''
+          s='import java.io.FileInputStream\nimport java.util.Properties\n\n'+s
           if 'keystoreProperties' not in s:
               # insert after plugins block closing brace: before android {
               s=s.replace('android {', header+'android {',1)
