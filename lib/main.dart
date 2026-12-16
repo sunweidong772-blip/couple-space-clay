@@ -132,6 +132,7 @@ class Store extends ChangeNotifier {
   String accountEmail = '';
   bool get loggedIn => accountEmail.isNotEmpty;
   Timer? _accountSyncTimer;
+  bool _welcomeEmailChecking = false;
   // 对方同步过来的真实状态 (绑定+对方开着 App 时更新)
   String partnerWifi = '';
   int? partnerBattery;
@@ -380,11 +381,42 @@ class Store extends ChangeNotifier {
     accountEmail = sb.auth.currentUser?.email ?? '';
     sb.auth.onAuthStateChange.listen((data) {
       accountEmail = data.session?.user.email ?? '';
-      if (data.session != null) _restoreFromAccount(data.session!.user);
+      if (data.session != null) {
+        _restoreFromAccount(data.session!.user);
+        _maybeSendWelcomeEmail(data.session!.user);
+      }
       notifyListeners();
     });
     final u = sb.auth.currentUser;
-    if (u != null) _restoreFromAccount(u);
+    if (u != null) {
+      _restoreFromAccount(u);
+      _maybeSendWelcomeEmail(u);
+    }
+  }
+
+  /// 首次登录成功后发一封注册欢迎邮件 (只发一次, metadata 标记)
+  /// 服务端也会查标记并写回; 这里成功后再写一次兜底。失败静默, 下次登录重试。
+  Future<void> _maybeSendWelcomeEmail(User u) async {
+    if (_welcomeEmailChecking) return;
+    if (u.userMetadata?['welcomeEmailSent'] == true) return;
+    final sb = _sb;
+    if (sb == null) return;
+    _welcomeEmailChecking = true;
+    try {
+      final res = await sb.functions.invoke('welcome-email');
+      final data = res.data;
+      if (data is Map && data['ok'] == true) {
+        try {
+          await sb.auth.updateUser(UserAttributes(data: {
+            'welcomeEmailSent': true,
+          }));
+        } catch (_) {}
+      }
+    } catch (_) {
+      // 函数未部署/网络失败都不挡使用, 下次登录再试
+    } finally {
+      _welcomeEmailChecking = false;
+    }
   }
 
   /// 登录后从账号恢复情侣码与身份称呼 (换手机不丢)
