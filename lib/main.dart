@@ -71,15 +71,17 @@ class CoupleApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
+    return ListenableBuilder(
+      listenable: Store.I,
+      builder: (context, _) => MaterialApp(
       title: 'Aimely',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
-        scaffoldBackgroundColor: cream,
+        scaffoldBackgroundColor: Store.I.appBg,
         fontFamily: 'ZCOOLKuaiLe',
         fontFamilyFallback: const ['NotoSansSC'],
-        colorScheme: ColorScheme.fromSeed(seedColor: pink, surface: cream),
+        colorScheme: ColorScheme.fromSeed(seedColor: pink, surface: Store.I.appBg),
         textTheme: const TextTheme(
           bodyMedium: TextStyle(color: ink, fontSize: 15, height: 1.3),
           bodyLarge: TextStyle(color: ink, height: 1.3),
@@ -122,6 +124,7 @@ class CoupleApp extends StatelessWidget {
       },
       navigatorKey: navKey,
       home: const Shell(),
+      ),
     );
   }
 }
@@ -277,6 +280,14 @@ class Store extends ChangeNotifier {
   int jarTarget = 5200;
   int jarSaved = 0;
   final Set<String> jarDays = {};
+  String themeName = '奶油粉';
+  String albumFrame = '无相框';
+  Color get appBg => const {
+        '奶油粉': Color(0xFFFFF6F8),
+        '薄荷绿': Color(0xFFF2FBF4),
+        '葡萄紫': Color(0xFFF7F2FF),
+        '天空蓝': Color(0xFFF0F7FF),
+      }[themeName] ?? cream;
   int petExp = 0;
   int get petLevel => petExp ~/ 100 + 1;
   static String dayKey(DateTime d) =>
@@ -659,6 +670,8 @@ class Store extends ChangeNotifier {
     jarTarget = p.getInt('jarTarget') ?? 5200;
     jarSaved = p.getInt('jarSaved') ?? 0;
     jarDays.addAll(p.getStringList('jarDays') ?? []);
+    themeName = p.getString('themeName') ?? '奶油粉';
+    albumFrame = p.getString('albumFrame') ?? '无相框';
     todayDish = p.getString('dish');
     myVote = p.getString('myVote') ?? '';
     myVoteDay = p.getString('myVoteDay') ?? '';
@@ -750,6 +763,8 @@ class Store extends ChangeNotifier {
     await p.setInt('jarTarget', jarTarget);
     await p.setInt('jarSaved', jarSaved);
     await p.setStringList('jarDays', jarDays.toList());
+    await p.setString('themeName', themeName);
+    await p.setString('albumFrame', albumFrame);
     if (todayDish != null) await p.setString('dish', todayDish!);
     await p.setString('myVote', myVote);
     await p.setString('myVoteDay', myVoteDay);
@@ -1186,7 +1201,7 @@ class Store extends ChangeNotifier {
           'steps': consentEffective('自动报备') ? mySteps : null,
           'weather': consentEffective('自动报备') ? myWeather : '',
           'track': consentEffective('定位共享')
-              ? myTrack.where((e) => e['day'] == todayKey).toList()
+              ? myTrack.take(200).toList()
               : const [],
           'consent': {
             for (final k in consentKeys) k: toggles[k] ?? false
@@ -1268,9 +1283,13 @@ class Store extends ChangeNotifier {
               .map((e) => Map<String, dynamic>.from(e))
               .toList();
           if (pts.isNotEmpty) {
-            partnerTrack
-              ..removeWhere((e) => e['day'] == todayKey)
-              ..addAll(pts);
+            final cutoff = DateTime.now()
+                .subtract(const Duration(days: 7))
+                .millisecondsSinceEpoch;
+            partnerTrack.removeWhere((e) =>
+                (e['ts'] as num? ?? 0) < cutoff ||
+                pts.any((q) => q['ts'] == e['ts']));
+            partnerTrack.addAll(pts);
             save();
           }
         }
@@ -2034,7 +2053,7 @@ class _ShellState extends State<Shell> {
       const MinePage(),
     ];
     return Scaffold(
-      backgroundColor: cream,
+      backgroundColor: Store.I.appBg,
       body: CuteBackground(
         child: SafeArea(
         bottom: false,
@@ -2215,7 +2234,7 @@ class SubPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: cream,
+      backgroundColor: Store.I.appBg,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -2332,7 +2351,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: cream,
+      backgroundColor: Store.I.appBg,
       body: CuteBackground(
         child: SafeArea(
           child: ListView(
@@ -3744,8 +3763,15 @@ class LocationPage extends StatelessWidget {
   }
 }
 
-class TrackPage extends StatelessWidget {
+class TrackPage extends StatefulWidget {
   const TrackPage({super.key});
+  @override
+  State<TrackPage> createState() => _TrackPageState();
+}
+
+class _TrackPageState extends State<TrackPage> {
+  int _dayOffset = 0; // 0今天, 1昨天...
+  int _replay = 0;
 
   String _hhmm(int ts) {
     final t = DateTime.fromMillisecondsSinceEpoch(ts);
@@ -3760,11 +3786,14 @@ class TrackPage extends StatelessWidget {
         listenable: Store.I,
         builder: (context, _) {
           final s = Store.I;
+          final selDay = DateTime.now().subtract(Duration(days: _dayOffset));
+          final selKey =
+              '${selDay.year}-${selDay.month.toString().padLeft(2, '0')}-${selDay.day.toString().padLeft(2, '0')}';
           final pts = s.partnerTrack
-              .where((e) => e['day'] == s.todayKey)
+              .where((e) => e['day'] == selKey)
               .toList()
-            ..sort((a, b) => (a['ts'] as int).compareTo(b['ts'] as int));
-          final myPts = s.myTrack.where((e) => e['day'] == s.todayKey).length;
+            ..sort((a, b) => (a['ts'] as num).compareTo(b['ts'] as num));
+          final myPts = s.myTrack.where((e) => e['day'] == selKey).length;
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
@@ -3779,7 +3808,7 @@ class TrackPage extends StatelessWidget {
                           ? '还没绑定另一半'
                           : (pts.isEmpty
                               ? '今天还没有收到对方轨迹'
-                              : '对方今天 ${pts.length} 个轨迹点'),
+                              : '对方${_dayOffset == 0 ? '今天' : selKey} ${pts.length} 个轨迹点'),
                       style: const TextStyle(
                           fontSize: 19,
                           fontWeight: FontWeight.w900,
@@ -3798,6 +3827,47 @@ class TrackPage extends StatelessWidget {
                       icon: s.bound ? 'lock' : 'hearts',
                       child: Text(s.bound ? '去授权中心开定位' : '去双人绑定'),
                     ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              clayCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('近 7 天轨迹回放',
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
+                    const SizedBox(height: 4),
+                    Text(s.isMember ? 'Aimely Plus 已解锁 7 天回放' : '普通用户可看今天，Aimely Plus 解锁近 7 天',
+                        style: const TextStyle(color: subInk, fontSize: 12)),
+                    const SizedBox(height: 10),
+                    Wrap(spacing: 8, runSpacing: 8, children: [
+                      for (var i = 0; i < 7; i++)
+                        CuteButton(
+                          secondary: _dayOffset != i,
+                          onPressed: () {
+                            if (i > 0 && !s.isMember) {
+                              toast(context, '近 7 天轨迹回放是 Aimely Plus 权益');
+                              push(context, const MemberPage());
+                              return;
+                            }
+                            setState(() { _dayOffset = i; _replay = 0; });
+                          },
+                          child: Text(i == 0 ? '今天' : i == 1 ? '昨天' : '$i 天前${s.isMember ? '' : ' 🔒'}'),
+                        ),
+                    ]),
+                    if (pts.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Text('回放进度 ${_replay.clamp(0, pts.length - 1) + 1} / ${pts.length} · ${_hhmm((pts[_replay.clamp(0, pts.length - 1)]['ts'] as num).toInt())}',
+                          style: const TextStyle(color: subInk, fontSize: 12)),
+                      Slider(
+                        value: _replay.clamp(0, pts.length - 1).toDouble(),
+                        min: 0,
+                        max: (pts.length - 1).toDouble(),
+                        divisions: pts.length > 1 ? pts.length - 1 : null,
+                        onChanged: (v) => setState(() => _replay = v.round()),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -3859,7 +3929,7 @@ class TrackPage extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('对方今日轨迹点',
+                      Text('对方轨迹点 · $selKey',
                           style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w900,
@@ -5363,6 +5433,25 @@ class _AlbumPageState extends State<AlbumPage> {
                               Image.memory(thumb, fit: BoxFit.cover)
                             else
                               Container(color: pinkSoft),
+                            if (s.albumFrame != '无相框')
+                              Positioned(
+                                top: 4, right: 4,
+                                child: StickerIcon(
+                                    s.albumFrame == '星星贴纸' ? 'star' : 'heart',
+                                    size: 34, bare: true),
+                              ),
+                            if (s.albumFrame == '彩虹相框')
+                              Positioned.fill(
+                                child: IgnorePointer(
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(20),
+                                      border: Border.all(
+                                          color: purple, width: 5),
+                                    ),
+                                  ),
+                                ),
+                              ),
                             if (photo.caption.isNotEmpty)
                               Positioned(
                                 left: 0,
@@ -6501,7 +6590,13 @@ class _MemberPageState extends State<MemberPage> {
               child: const Text('支付宝开通'),
             )),
             const SizedBox(height: 14),
-            clayCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          CuteButton(
+                secondary: true,
+                onPressed: () => push(context, const BenefitsPage()),
+                child: const Text('专属贴纸相框与主题'),
+              ),
+              const SizedBox(height: 14),
+clayCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               const Text('兑换码开通',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
               const SizedBox(height: 4),
@@ -6910,6 +7005,80 @@ class _JarPageState extends State<JarPage> {
               }
             }
           }, child: const Text('设置目标')),
+        ]);
+      },
+    ));
+  }
+}
+
+class BenefitsPage extends StatelessWidget {
+  const BenefitsPage({super.key});
+  @override
+  Widget build(BuildContext context) {
+    return SubPage(title: '专属贴纸与主题', child: ListenableBuilder(
+      listenable: Store.I,
+      builder: (context, _) {
+        final s = Store.I;
+        Widget chip(String label, bool selected, bool locked, VoidCallback onTap) =>
+            CuteButton(secondary: !selected, onPressed: () {
+              if (locked) {
+                toast(context, '这是 Aimely Plus 专属权益');
+                push(context, const MemberPage());
+                return;
+              }
+              onTap();
+            }, child: Text(locked ? '$label 🔒' : label));
+        return ListView(padding: const EdgeInsets.all(16), children: [
+          clayCard(color: purpleSoft, child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('专属主题',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
+              const SizedBox(height: 4),
+              Text(s.isMember ? 'Aimely Plus 已解锁全部主题' : '奶油粉免费，其余主题 Aimely Plus 专属',
+                  style: const TextStyle(color: subInk, fontSize: 12)),
+              const SizedBox(height: 12),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final t in ['奶油粉', '薄荷绿', '葡萄紫', '天空蓝'])
+                  chip(t, s.themeName == t, t != '奶油粉' && !s.isMember, () {
+                    s.update(() => s.themeName = t);
+                    toast(context, '主题已切换为$t');
+                  }),
+              ]),
+            ])),
+          const SizedBox(height: 14),
+          clayCard(color: pinkSoft, child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('专属相册贴纸相框',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
+              const SizedBox(height: 4),
+              Text(s.isMember ? '选好后情侣相册照片自动带上' : '贴纸相框为 Aimely Plus 专属',
+                  style: const TextStyle(color: subInk, fontSize: 12)),
+              const SizedBox(height: 12),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final f in ['无相框', '爱心贴纸', '星星贴纸', '彩虹相框'])
+                  chip(f, s.albumFrame == f, f != '无相框' && !s.isMember, () {
+                    s.update(() => s.albumFrame = f);
+                    toast(context, '相框已切换为$f');
+                  }),
+              ]),
+              const SizedBox(height: 12),
+              CuteButton(secondary: true,
+                  onPressed: () => push(context, const AlbumPage()),
+                  child: const Text('去情侣相册看看')),
+            ])),
+          const SizedBox(height: 14),
+          clayCard(color: blueSoft, child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('近 7 天轨迹回放',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
+              const SizedBox(height: 4),
+              Text(s.isMember ? '已解锁，去定位轨迹选日期回放' : '普通用户可看今天，Aimely Plus 解锁近 7 天',
+                  style: const TextStyle(color: subInk, fontSize: 12)),
+              const SizedBox(height: 12),
+              CuteButton(secondary: true,
+                  onPressed: () => push(context, const TrackPage()),
+                  child: const Text('去定位轨迹')),
+            ])),
         ]);
       },
     ));
