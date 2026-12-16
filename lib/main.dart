@@ -5676,6 +5676,28 @@ class AboutPage extends StatelessWidget {
               ],
             ),
           ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: CuteButton(
+              onPressed: () async {
+                final ok = await launchUrl(
+                  Uri.parse(
+                      'mqqapi://card/show_pslcard?src_type=internal&version=1&uin=1109731425&card_type=group&source=qrcode'),
+                  mode: LaunchMode.externalApplication,
+                );
+                if (!ok && context.mounted) {
+                  await Clipboard.setData(
+                      const ClipboardData(text: '1109731425'));
+                  if (context.mounted) {
+                    toast(context, '没拉起 QQ，群号 1109731425 已复制');
+                  }
+                }
+              },
+              icon: 'chat',
+              child: const Text('一键加官方 QQ 群'),
+            ),
+          ),
           const SizedBox(height: 14),
           clayCard(
             color: yellowSoft,
