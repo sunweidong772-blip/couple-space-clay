@@ -1185,6 +1185,51 @@ class Store extends ChangeNotifier {
     }
   }
 
+  void _showConsentRequest(String name, String key) {
+    final ctx = navKey.currentContext;
+    if (ctx == null) return;
+    showDialog<bool>(
+      context: ctx,
+      builder: (dctx) => AlertDialog(
+        backgroundColor: const Color(0xFFFFF9FB),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(32)),
+        title: Row(children: [
+          const StickerIcon('lock', size: 44),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text('$name 请求开启「$key」',
+                style: const TextStyle(
+                    fontWeight: FontWeight.w900, color: ink, height: 1.3)),
+          ),
+        ]),
+        content: Text(
+            '对方已同意开启「$key」，你同意后双方才生效。之后任何一方在双人绑定页关掉开关，都会立即失效。',
+            style: const TextStyle(color: subInk, height: 1.6)),
+        actions: [
+          CuteButton(
+            secondary: true,
+            onPressed: () => Navigator.of(dctx).pop(false),
+            child: const Text('拒绝'),
+          ),
+          CuteButton(
+            onPressed: () => Navigator.of(dctx).pop(true),
+            icon: 'check',
+            child: const Text('同意开启'),
+          ),
+        ],
+      ),
+    ).then((ok) {
+      if (ok == true) {
+        setConsent(key, true);
+        SyncService.I.publish(
+            {'type': 'consent_reply', 'key': key, 'accepted': true});
+      } else {
+        SyncService.I.publish(
+            {'type': 'consent_reply', 'key': key, 'accepted': false});
+      }
+    });
+  }
+
   /// 采集本机真实状态: WiFi 名 / 电量 / 位置(已授权时), 同步给对方
   Future<void> refreshMyStatus({bool report = false}) async {
     try {
@@ -2278,6 +2323,7 @@ class HomePage extends StatelessWidget {
                           () => push(context, const TodoPage())),
                       _Entry(Icons.link, '双人绑定', yellowSoft, yellow,
                           () => push(context, const BindPage())),
+                    ],
                   ),
                   const SizedBox(height: 14),
                   _CheckinHomeCard(),
