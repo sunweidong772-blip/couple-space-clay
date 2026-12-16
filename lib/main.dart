@@ -5456,8 +5456,14 @@ class AboutPage extends StatelessWidget {
                         fontWeight: FontWeight.w900,
                         color: ink)),
                 SizedBox(height: 4),
-                Text('版本 v$appVersion · 小方块工作室',
+                Text('版本 v$appVersion · 小方块信息技术工作室',
                     style: TextStyle(color: subInk)),
+                SizedBox(height: 4),
+                Text('用技术连接世界 · 让创意成就可能',
+                    style: TextStyle(
+                        color: subInk,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800)),
                 SizedBox(height: 6),
                 Text('手绘贴纸风 UI 为自绘实现。以下为主要开源组件与字体，感谢开源社区。',
                     textAlign: TextAlign.center,
@@ -5474,6 +5480,30 @@ class AboutPage extends StatelessWidget {
                   subtitle: Text('${c.$3} · ${c.$2}'),
                 ),
             ],
+          ),
+          const SizedBox(height: 14),
+          clayCard(
+            color: greenSoft,
+            child: const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('小方块信息技术工作室',
+                    style: TextStyle(
+                        fontSize: 17,
+                        height: 1.3,
+                        fontWeight: FontWeight.w900,
+                        color: ink)),
+                SizedBox(height: 6),
+                Text('用技术连接世界 · 让创意成就可能',
+                    style: TextStyle(color: subInk, height: 1.5)),
+                SizedBox(height: 6),
+                Text('官方 QQ 群：1109731425',
+                    style: TextStyle(color: subInk, height: 1.5)),
+                Text('来群里反馈问题、提想法，还有新版本抢先体验。',
+                    style: TextStyle(
+                        color: subInk, fontSize: 12, height: 1.5)),
+              ],
+            ),
           ),
           const SizedBox(height: 14),
           clayCard(
