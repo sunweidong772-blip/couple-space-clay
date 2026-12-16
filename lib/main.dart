@@ -5028,13 +5028,6 @@ class MinePage extends StatelessWidget {
                       ),
                       CuteListTile(
                         leading: const StickerIcon('star', size: 52),
-                        title: const Text('Aimely Plus'),
-                        subtitle: Text(s.memberLabel),
-                        trailing: const StickerIcon('chevron', size: 26, bare: true),
-                        onTap: () => push(context, const MemberPage()),
-                      ),
-                      CuteListTile(
-                        leading: const StickerIcon('star', size: 52),
                         title: const Text('积分抽奖'),
                         subtitle: Text('当前 ${s.points} 积分 · 50积分抽一次'),
                         trailing: const StickerIcon('chevron', size: 26, bare: true),
@@ -6063,7 +6056,7 @@ class _MemberHomeCard extends StatelessWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(s.isMember ? 'Aimely Plus 生效中' : '开通 Aimely Plus',
                 style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
-            Text('${s.memberLabel} · 补签免费 · 积分双倍',
+            Text(s.isMember ? s.memberLabel : '开通享补签免费 · 积分双倍',
                 style: const TextStyle(color: subInk, fontSize: 12)),
           ]),
         ),
