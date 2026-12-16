@@ -38,6 +38,10 @@ class CoupleApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: HuxTheme.lightTheme.copyWith(
         scaffoldBackgroundColor: cream,
+        textTheme: HuxTheme.lightTheme.textTheme.apply(
+          fontFamily: 'NotoSansSC',
+          fontFamilyFallback: const ['NotoSansSC'],
+        ),
         colorScheme: ColorScheme.fromSeed(
           seedColor: pink,
           surface: cream,
@@ -57,7 +61,13 @@ class CoupleApp extends StatelessWidget {
           accent: pink,
           brightness: Brightness.light,
         ),
-        child: child!,
+        child: DefaultTextStyle.merge(
+          style: const TextStyle(
+            fontFamily: 'NotoSansSC',
+            fontFamilyFallback: ['NotoSansSC'],
+          ),
+          child: child!,
+        ),
       ),
       home: const Shell(),
     );
