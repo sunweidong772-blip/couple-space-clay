@@ -206,6 +206,14 @@ class SyncService {
     publish({'type': 'status', ...s});
   }
 
+  void publishProfile(String gender, String callName, String taCall) =>
+      publish({
+        'type': 'profile',
+        'gender': gender,
+        'callName': callName,
+        'taCall': taCall,
+      });
+
   void publishReport(String text) => publish({'type': 'report', 'text': text});
 
   void publishChat(String text) => publish({'type': 'chat', 'text': text});

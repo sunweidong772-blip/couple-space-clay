@@ -46,7 +46,7 @@ class CoupleApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: '情侣空间',
+      title: 'Aimely',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
@@ -94,10 +94,21 @@ class Store extends ChangeNotifier {
   // 公开版空状态: 不预置任何人的名字/日期, 新用户自己填
   String me = '';
   String ta = '';
+  // 身份与称呼: 男生/女生/不透露自由组合, 不默认男朋友/女朋友
+  String myGender = 'secret'; // male / female / secret
+  String partnerGender = ''; // 对方同步过来的身份, ''=未知
+  String taCall = ''; // 我对 Ta 的称呼(自定义, 界面优先显示)
+  String myCall = ''; // 希望 Ta 怎么称呼我(同步给对方)
+  String partnerCallMe = ''; // Ta 对我的称呼(对方同步过来)
+  static String genderLabel(String g) =>
+      {'male': '男生', 'female': '女生', 'secret': '不透露'}[g] ?? '不透露';
+  String get myGenderLabel => genderLabel(myGender);
+  String get partnerGenderLabel =>
+      partnerGender.isEmpty ? '未同步' : genderLabel(partnerGender);
   DateTime? startDay;
   bool loaded = false;
   String get displayMe => me.isEmpty ? '我' : me;
-  String get displayTa => ta.isEmpty ? '另一半' : ta;
+  String get displayTa => taCall.isNotEmpty ? taCall : (ta.isEmpty ? '另一半' : ta);
   bool get hasStartDay => startDay != null;
   // 配对码: myCode 随机生成发给另一半; coupleCode 是绑定后双方共用的频道码
   String myCode = '';
@@ -276,6 +287,11 @@ class Store extends ChangeNotifier {
     }
     coupleCode = p.getString('coupleCode') ?? '';
     partnerPhone = p.getString('partnerPhone') ?? '';
+    myGender = p.getString('myGender') ?? 'secret';
+    partnerGender = p.getString('partnerGender') ?? '';
+    taCall = p.getString('taCall') ?? '';
+    myCall = p.getString('myCall') ?? '';
+    partnerCallMe = p.getString('partnerCallMe') ?? '';
     checked.addAll(p.getStringList('checked') ?? []);
     points = p.getInt('points') ?? 0;
     makeupCards = p.getInt('makeupCards') ?? 0;
@@ -309,6 +325,11 @@ class Store extends ChangeNotifier {
     await p.setString('myCode', myCode);
     await p.setString('coupleCode', coupleCode);
     await p.setString('partnerPhone', partnerPhone);
+    await p.setString('myGender', myGender);
+    await p.setString('partnerGender', partnerGender);
+    await p.setString('taCall', taCall);
+    await p.setString('myCall', myCall);
+    await p.setString('partnerCallMe', partnerCallMe);
     await p.setStringList('checked', checked.toList());
     await p.setInt('points', points);
     await p.setInt('makeupCards', makeupCards);
@@ -358,6 +379,8 @@ class Store extends ChangeNotifier {
       partnerLng = null;
       timeline.clear();
       partnerCheckins.clear();
+      partnerGender = '';
+      partnerCallMe = '';
     });
   }
 
@@ -374,9 +397,19 @@ class Store extends ChangeNotifier {
     SyncService.I.publishChat(t);
   }
 
+  /// 身份/称呼变更后经情侣码同步给对方
+  void publishProfile() {
+    if (!bound) return;
+    SyncService.I.me = displayMe;
+    SyncService.I.publishProfile(myGender, myCall, taCall);
+  }
+
   void _startSync() {
     if (!bound) return;
     SyncService.I.statusProvider = () => {
+          'gender': myGender,
+          'callName': myCall,
+          'taCall': taCall,
           'wifi': myWifi,
           'battery': _myBattery,
           'charging': _myCharging,
@@ -405,6 +438,18 @@ class Store extends ChangeNotifier {
       ta = name;
       save();
     }
+    var profileChanged = false;
+    final g = m['gender'] as String? ?? '';
+    if (g.isNotEmpty && g != partnerGender) {
+      partnerGender = g;
+      profileChanged = true;
+    }
+    final pcm = (m['taCall'] as String?)?.trim() ?? '';
+    if (pcm.isNotEmpty && pcm != partnerCallMe) {
+      partnerCallMe = pcm;
+      profileChanged = true;
+    }
+    if (profileChanged) save();
     final displayName = name.isEmpty ? displayTa : name;
     switch (m['type']) {
       case 'status':
@@ -417,6 +462,8 @@ class Store extends ChangeNotifier {
         if (m['lat'] is num) partnerLat = (m['lat'] as num).toDouble();
         if (m['lng'] is num) partnerLng = (m['lng'] as num).toDouble();
         break;
+      case 'profile':
+        break; // 身份/称呼已在上面解析
       case 'report':
         final t = m['text'] as String? ?? '';
         if (t.isNotEmpty) {
@@ -539,7 +586,7 @@ class Store extends ChangeNotifier {
     notifyListeners();
     if (bound) SyncService.I.publishStatus();
     if (report && bound) {
-      SyncService.I.publishReport('$displayMe 打开了情侣空间');
+      SyncService.I.publishReport('$displayMe 打开了 Aimely');
     }
   }
 
@@ -860,6 +907,39 @@ class CountUp extends StatelessWidget {
   );
 }
 
+/// 身份选择: 男生 / 女生 / 不透露, 自由组合不预设
+class GenderPicker extends StatelessWidget {
+  const GenderPicker({super.key, required this.value, required this.onChanged});
+  final String value;
+  final ValueChanged<String> onChanged;
+  @override
+  Widget build(BuildContext context) {
+    const opts = [('male', '男生'), ('female', '女生'), ('secret', '不透露')];
+    return Wrap(
+      spacing: 10,
+      children: [
+        for (final (v, label) in opts)
+          GestureDetector(
+            onTap: () => onChanged(v),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+              decoration: BoxDecoration(
+                color: value == v ? pink : Colors.white,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                    color: value == v ? pink : pinkSoft, width: 2),
+              ),
+              child: Text(label,
+                  style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: value == v ? Colors.white : ink)),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 // ---------- 新用户引导: 填自己的名字 ----------
 
 class OnboardingPage extends StatefulWidget {
@@ -870,11 +950,16 @@ class OnboardingPage extends StatefulWidget {
 
 class _OnboardingPageState extends State<OnboardingPage> {
   final _nameCtrl = TextEditingController();
+  final _taCallCtrl = TextEditingController();
+  final _myCallCtrl = TextEditingController();
+  String _gender = 'secret';
   DateTime? _startDay;
 
   @override
   void dispose() {
     _nameCtrl.dispose();
+    _taCallCtrl.dispose();
+    _myCallCtrl.dispose();
     super.dispose();
   }
 
@@ -901,7 +986,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
               const SizedBox(height: 40),
               const Center(child: StickerIcon('hearts', size: 110)),
               const SizedBox(height: 18),
-              const Text('欢迎来到情侣空间',
+              const Text('欢迎来到 Aimely',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                       fontSize: 27, fontWeight: FontWeight.w900, color: ink)),
@@ -924,6 +1009,28 @@ class _OnboardingPageState extends State<OnboardingPage> {
                       controller: _nameCtrl,
                       maxLength: 12,
                       decoration: cuteInput('比如你的昵称'),
+                    ),
+                    const SizedBox(height: 14),
+                    const Text('你的身份',
+                        style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: ink)),
+                    const SizedBox(height: 10),
+                    GenderPicker(
+                        value: _gender,
+                        onChanged: (v) => setState(() => _gender = v)),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: _taCallCtrl,
+                      maxLength: 12,
+                      decoration: cuteInput('你对 Ta 的称呼（可选，比如宝宝）'),
+                    ),
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: _myCallCtrl,
+                      maxLength: 12,
+                      decoration: cuteInput('希望 Ta 怎么称呼你（可选）'),
                     ),
                     const SizedBox(height: 6),
                     Row(
@@ -955,6 +1062,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
                           }
                           Store.I.update(() {
                             Store.I.me = name;
+                            Store.I.myGender = _gender;
+                            Store.I.taCall = _taCallCtrl.text.trim();
+                            Store.I.myCall = _myCallCtrl.text.trim();
                             Store.I.startDay = _startDay;
                           });
                         },
@@ -1082,7 +1192,7 @@ class HomePage extends StatelessWidget {
                                   ),
                                   Text(
                                     s.partnerOnline
-                                        ? '刚刚打开了情侣空间'
+                                        ? '刚刚打开了 Aimely'
                                         : (s.bound ? '对方暂时不在线' : '绑定后这里显示对方状态'),
                                     style: const TextStyle(color: subInk, fontSize: 12),
                                   ),
@@ -2681,6 +2791,9 @@ class _BindPageState extends State<BindPage> {
   final _phoneCtrl = TextEditingController();
   final _meCtrl = TextEditingController();
   final _taCtrl = TextEditingController();
+  final _taCallCtrl = TextEditingController();
+  final _myCallCtrl = TextEditingController();
+  String _gender = 'secret';
 
   @override
   void initState() {
@@ -2688,6 +2801,9 @@ class _BindPageState extends State<BindPage> {
     _phoneCtrl.text = Store.I.partnerPhone;
     _meCtrl.text = Store.I.me;
     _taCtrl.text = Store.I.ta;
+    _taCallCtrl.text = Store.I.taCall;
+    _myCallCtrl.text = Store.I.myCall;
+    _gender = Store.I.myGender;
   }
 
   @override
@@ -2696,6 +2812,8 @@ class _BindPageState extends State<BindPage> {
     _phoneCtrl.dispose();
     _meCtrl.dispose();
     _taCtrl.dispose();
+    _taCallCtrl.dispose();
+    _myCallCtrl.dispose();
     super.dispose();
   }
 
@@ -2811,6 +2929,9 @@ class _BindPageState extends State<BindPage> {
                       const SizedBox(height: 4),
                       Text('对方 WiFi：${s.partnerWifiLabel}',
                           style: const TextStyle(color: subInk)),
+                      Text(
+                          '我是${s.myGenderLabel} · Ta 是${s.partnerGenderLabel}${s.partnerCallMe.isNotEmpty ? ' · Ta 称呼你为「${s.partnerCallMe}」' : ''}',
+                          style: const TextStyle(color: subInk)),
                       const SizedBox(height: 6),
                       const Text('一起看片、报备、定位都会用这个码自动配对，不用再输房间码',
                           textAlign: TextAlign.center,
@@ -2830,7 +2951,7 @@ class _BindPageState extends State<BindPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('我们的名字与紧急电话',
+                    const Text('我们的名字、身份与称呼',
                         style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w800,
@@ -2849,6 +2970,32 @@ class _BindPageState extends State<BindPage> {
                                 decoration: cuteInput('Ta 的名字'))),
                       ],
                     ),
+                    const SizedBox(height: 14),
+                    const Text('我的身份',
+                        style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: ink)),
+                    const SizedBox(height: 8),
+                    GenderPicker(
+                        value: _gender,
+                        onChanged: (v) => setState(() => _gender = v)),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                            child: TextField(
+                                controller: _taCallCtrl,
+                                maxLength: 12,
+                                decoration: cuteInput('我对 Ta 的称呼'))),
+                        const SizedBox(width: 10),
+                        Expanded(
+                            child: TextField(
+                                controller: _myCallCtrl,
+                                maxLength: 12,
+                                decoration: cuteInput('希望 Ta 称呼我'))),
+                      ],
+                    ),
                     const SizedBox(height: 10),
                     TextField(
                       controller: _phoneCtrl,
@@ -2865,10 +3012,13 @@ class _BindPageState extends State<BindPage> {
                         s.update(() {
                           s.me = _meCtrl.text.trim();
                           s.ta = _taCtrl.text.trim();
+                          s.myGender = _gender;
+                          s.taCall = _taCallCtrl.text.trim();
+                          s.myCall = _myCallCtrl.text.trim();
                           s.partnerPhone = _phoneCtrl.text.trim();
                         });
                         if (s.bound) {
-                          SyncService.I.me = s.displayMe;
+                          s.publishProfile();
                           SyncService.I.publishStatus();
                         }
                         toast(context, '已保存');
@@ -3019,7 +3169,7 @@ class _AuthPageState extends State<AuthPage> {
             await _check();
             if (mounted) setState(() {});
           }),
-          _row('App 使用记录', '在系统页给「情侣空间」开「使用情况访问」，对方才能看到你的 App 统计。',
+          _row('App 使用记录', '在系统页给「Aimely」开「使用情况访问」，对方才能看到你的 App 统计。',
               '去系统开启',
               () => _openSettings(
                   'android.settings.USAGE_ACCESS_SETTINGS', '请在系统设置里搜「使用情况访问」')),
@@ -3158,8 +3308,8 @@ class MinePage extends StatelessWidget {
                         trailing: const StickerIcon('chevron', size: 26, bare: true),
                         onTap: () => showLicensePage(
                           context: context,
-                          applicationName: '情侣空间',
-                          applicationVersion: '1.5.0',
+                          applicationName: 'Aimely',
+                          applicationVersion: '1.5.2',
                           applicationLegalese:
                               '全局手绘贴纸风 UI；字体 站酷快乐体 ZCOOL KuaiLe（SIL OFL 1.1）。',
                         ),
@@ -3601,7 +3751,7 @@ class _MemberPageState extends State<MemberPage> {
             const Text(
               '收款说明：点「微信支付开通」会拉起微信收款小程序，在小程序里完成微信支付，'
               '会员费经微信支付商户号结算到经营者结算账户（费率以签约类目为准）。'
-              '情侣码与所选套餐会自动带过去，付完切回 App，会员自动同步到你们的情侣空间；'
+              '情侣码与所选套餐会自动带过去，付完切回 App，会员自动同步到你们的 Aimely；'
               '开通以服务端支付回调验真为准。收款小程序正式发布后此按钮才生效，'
               '未发布前点击不会扣款、不会开通。支付宝App支付签约中，签约通过填入APPID后开通。'
               '价格为当前定价方案，正式售卖前可在后台调整。',
