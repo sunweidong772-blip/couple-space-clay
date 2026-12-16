@@ -269,6 +269,7 @@ class Store extends ChangeNotifier {
   final Set<String> myCheckins = {};
   final Set<String> partnerCheckins = {};
   final Set<String> claimedMilestones = {};
+  final Set<String> claimedTasks = {};
   static String dayKey(DateTime d) =>
       '${d.year.toString().padLeft(4,'0')}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
   String get todayKey => dayKey(DateTime.now());
@@ -362,6 +363,14 @@ class Store extends ChangeNotifier {
       default:
         return '未知兑换项';
     }
+  }
+
+  String claimTask(String id, int reward) {
+    if (claimedTasks.contains(id)) return '已经领取啦';
+    claimedTasks.add(id);
+    points += reward;
+    notifyListeners(); save();
+    return '领取成功 +$reward 积分';
   }
 
   // ---- 头像 / 情侣相册 / 100件小事 ----
@@ -555,6 +564,7 @@ class Store extends ChangeNotifier {
     myCheckins.addAll(p.getStringList('myCheckins') ?? []);
     partnerCheckins.addAll(p.getStringList('partnerCheckins') ?? []);
     claimedMilestones.addAll(p.getStringList('claimedMilestones') ?? []);
+    claimedTasks.addAll(p.getStringList('claimedTasks') ?? []);
     todayDish = p.getString('dish');
     myVote = p.getString('myVote') ?? '';
     myVoteDay = p.getString('myVoteDay') ?? '';
@@ -637,6 +647,7 @@ class Store extends ChangeNotifier {
     await p.setStringList('myCheckins', myCheckins.toList());
     await p.setStringList('partnerCheckins', partnerCheckins.toList());
     await p.setStringList('claimedMilestones', claimedMilestones.toList());
+    await p.setStringList('claimedTasks', claimedTasks.toList());
     if (todayDish != null) await p.setString('dish', todayDish!);
     await p.setString('myVote', myVote);
     await p.setString('myVoteDay', myVoteDay);
@@ -1737,7 +1748,7 @@ class _CapsuleNav extends StatelessWidget {
     const items = [
       ('home', '首页'),
       ('chat', '消息'),
-      ('compass', '发现'),
+      ('compass', '活动'),
       ('person', '我的'),
     ];
     return Padding(
@@ -2579,76 +2590,234 @@ class _ReportPageState extends State<ReportPage> {
   }
 }
 
-// ---------- 发现 ----------
-
+// ---------- 活动中心 ----------
 class DiscoverPage extends StatelessWidget {
   const DiscoverPage({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.only(bottom: 24),
-      children: [
-        pageTitle('发现', '一起吃、一起记、一起玩'),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Column(
-            children: [
-              _bigEntry(context, Icons.restaurant_outlined, '今天吃什么',
-                  '随机抽菜 · 投票定菜单', yellowSoft, yellow,
-                  () => push(context, const FoodPage())),
-              _bigEntry(context, Icons.favorite_border, '心动日常',
-                  '今日打卡 · 恋爱清单 · 双人留言', pinkSoft, pink,
-                  () => push(context, const DailyPage())),
-              _bigEntry(context, Icons.movie_outlined, '一起看片',
-                  '绑定后自动配对 · 搜片同步播放', purpleSoft, purple,
-                  () => push(context, WatchPage(
-                        me: Store.I.displayMe,
-                        ta: Store.I.displayTa,
-                        defaultRoom:
-                            Store.I.bound ? Store.I.coupleCode : '',
-                      ))),
-              _bigEntry(context, Icons.star_outline, '积分抽奖',
-                  '50积分抽Aimely Plus 天数、补签卡、积分', purpleSoft, purple,
-                  () => push(context, const LotteryPage())),
-              _bigEntry(context, Icons.favorite, '情侣纪念日',
-                  '在一起天数 · 重要日子倒数', pinkSoft, pink,
-                  () => push(context, const AnniversaryPage())),
-            ],
-          ),
-        ),
-      ],
+    return ListenableBuilder(
+      listenable: Store.I,
+      builder: (context, _) {
+        final s = Store.I;
+        final now = DateTime.now();
+        final weekKey =
+            '${now.year}-w${(now.difference(DateTime(now.year)).inDays / 7).floor()}';
+        // (id, 标题, 说明, 奖励积分, 是否达成, 去完成)
+        final tasks = <(String, String, String, int, bool, VoidCallback)>[
+          ('daily-checkin-${s.todayKey}', '今日双人打卡', '今天签到后领取', 10,
+              s.checkedToday, () => push(context, const CheckinPage())),
+          ('daily-vote-${s.todayKey}', '今天吃什么投票', '投出今天想吃的菜', 5,
+              s.myVoteToday.isNotEmpty, () => push(context, const FoodPage())),
+          ('weekly-album-$weekKey', '本周传一张合照', '情侣相册有照片即可领取', 20,
+              s.album.isNotEmpty, () => push(context, const AlbumPage())),
+          ('weekly-todo-$weekKey', '完成一件小事', '100件小事完成任意一件', 20,
+              s.todoDoneCount > 0, () => push(context, const TodoPage())),
+          ('weekly-streak-$weekKey', '连续打卡满3天', '当前连续 ${s.coupleStreak} 天', 30,
+              s.coupleStreak >= 3, () => push(context, const CheckinPage())),
+          ('weekend-watch-$weekKey', '周末一起看片', '周六周日打开一起看片后领取', 30,
+              now.weekday >= 6,
+              () => push(context, WatchPage(me: s.displayMe, ta: s.displayTa,
+                  defaultRoom: s.bound ? s.coupleCode : ''))),
+          ('anniversary-$weekKey', '纪念日活动', '设置在一起的日子', 20,
+              s.hasStartDay, () => push(context, const AnniversaryPage())),
+          ('lottery-day-$weekKey', '周五抽奖日', '每周五领取50积分免费抽一次', 50,
+              now.weekday == 5, () => push(context, const LotteryPage())),
+        ];
+        return ListView(
+          padding: const EdgeInsets.only(bottom: 24),
+          children: [
+            pageTitle('活动中心', '打卡、任务、抽奖、兑换都在这里'),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Column(children: [
+                _CheckinHomeCard(),
+                const SizedBox(height: 14),
+                clayCard(
+                  color: purpleSoft,
+                  onTap: () => push(context, const LotteryPage()),
+                  child: Row(children: [
+                    const StickerIcon('star', size: 58),
+                    const SizedBox(width: 12),
+                    Expanded(child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('积分抽奖',
+                            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
+                        Text('当前 ${s.points} 积分 · 50积分抽一次 · 抽奖次数 ${s.lotteryTickets}',
+                            style: const TextStyle(color: subInk, fontSize: 12)),
+                      ],
+                    )),
+                    const StickerIcon('chevron', size: 26, bare: true),
+                  ]),
+                ),
+                const SizedBox(height: 14),
+                clayCard(color: pinkSoft, onTap: () => push(context, const CheckinPage()),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const Text('365天挑战',
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
+                    const SizedBox(height: 6),
+                    Text('连续双人打卡 ${s.coupleStreak} / 365 天 · 累计 ${s.coupleCheckinDays} 天，满365天得520积分',
+                        style: const TextStyle(color: subInk, fontSize: 12)),
+                    const SizedBox(height: 10),
+                    CuteProgressBar(value: s.coupleStreak / 365),
+                  ])),
+                const SizedBox(height: 14),
+                Row(children: [
+                  Expanded(child: clayCard(
+                    onTap: () => push(context, const TodoPage()),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      const Text('100件小事',
+                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: ink)),
+                      const SizedBox(height: 6),
+                      Text('已完成 ${s.todoDoneCount} / 100',
+                          style: const TextStyle(color: subInk, fontSize: 12)),
+                      const SizedBox(height: 10),
+                      CuteProgressBar(value: s.todoDoneCount / 100),
+                    ]))),
+                  const SizedBox(width: 12),
+                  Expanded(child: clayCard(color: yellowSoft,
+                    onTap: () => push(context, const AnniversaryPage()),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      const Text('纪念日活动',
+                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: ink)),
+                      const SizedBox(height: 6),
+                      Text(s.showDays
+                              ? '在一起 ${s.days} 天 · 下个纪念日还有 ${s.toAnniversary ?? 0} 天'
+                              : '设置在一起的日子，倒数重要日子',
+                          style: const TextStyle(color: subInk, fontSize: 12, height: 1.5)),
+                    ]))),
+                ]),
+                const SizedBox(height: 14),
+                clayCard(color: greenSoft, child: Row(children: [
+                  const StickerIcon('hearts', size: 54),
+                  const SizedBox(width: 12),
+                  Expanded(child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: const [
+                      Text('邀请好友得积分',
+                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
+                      Text('复制邀请发给好友，每周首次分享 +20积分',
+                          style: TextStyle(color: subInk, fontSize: 12)),
+                    ],
+                  )),
+                  CuteButton(
+                    onPressed: () async {
+                      await Clipboard.setData(ClipboardData(
+                          text: '邀请你和我一起用 Aimely\n下载：$aimelyHomeUrl'));
+                      if (context.mounted) {
+                        toast(context, s.claimTask('invite-$weekKey', 20));
+                      }
+                    },
+                    child: const Text('复制邀请'),
+                  ),
+                ])),
+                const SizedBox(height: 14),
+                clayCard(child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('限时任务',
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
+                    const SizedBox(height: 4),
+                    const Text('每日任务零点刷新，每周任务周一刷新',
+                        style: TextStyle(color: subInk, fontSize: 12)),
+                    const SizedBox(height: 12),
+                    for (final t in tasks)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Row(children: [
+                          Expanded(child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(t.$2,
+                                  style: const TextStyle(fontWeight: FontWeight.w900, color: ink)),
+                              Text('${t.$3} · +${t.$4}积分',
+                                  style: const TextStyle(color: subInk, fontSize: 12)),
+                            ],
+                          )),
+                          if (s.claimedTasks.contains(t.$1))
+                            const CuteTag(Text('已领取'))
+                          else if (t.$5)
+                            CuteButton(
+                              onPressed: () => toast(context, s.claimTask(t.$1, t.$4)),
+                              child: const Text('领取'),
+                            )
+                          else
+                            CuteButton(
+                              secondary: true,
+                              onPressed: t.$6,
+                              child: const Text('去完成'),
+                            ),
+                        ]),
+                      ),
+                  ],
+                )),
+                const SizedBox(height: 14),
+                clayCard(color: yellowSoft, child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('积分兑换 · 当前 ${s.points} 积分',
+                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
+                    const SizedBox(height: 12),
+                    _exchange(context, '补签卡 ×1', '50 积分 · 立即到账',
+                        () => toast(context, s.exchangePoints('makeup'))),
+                    _exchange(context, '抽奖次数 ×1', '200 积分 · 在积分抽奖中使用',
+                        () => toast(context, s.exchangePoints('lottery'))),
+                    _exchange(context, 'Aimely Plus 30天', '520 积分 · 兑换后立即开通，两个人一起生效',
+                        () => toast(context, s.exchangePoints('month'))),
+                    const Text('积分仅限 Aimely 内使用。',
+                        style: TextStyle(color: subInk, fontSize: 12)),
+                  ],
+                )),
+                const SizedBox(height: 14),
+                Row(children: [
+                  _mini(context, Icons.restaurant_outlined, '吃什么', yellowSoft, yellow,
+                      () => push(context, const FoodPage())),
+                  _mini(context, Icons.favorite_border, '心动日常', pinkSoft, pink,
+                      () => push(context, const DailyPage())),
+                  _mini(context, Icons.movie_outlined, '一起看片', purpleSoft, purple,
+                      () => push(context, WatchPage(
+                            me: s.displayMe, ta: s.displayTa,
+                            defaultRoom: s.bound ? s.coupleCode : ''))),
+                  _mini(context, Icons.favorite, '纪念日', pinkSoft, pink,
+                      () => push(context, const AnniversaryPage())),
+                ]),
+              ]),
+            ),
+          ],
+        );
+      },
     );
   }
 
-  Widget _bigEntry(BuildContext context, IconData icon, String title,
-          String sub, Color bg, Color fg, VoidCallback onTap) =>
+  Widget _exchange(BuildContext context, String title, String sub, VoidCallback onTap) =>
       Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: clayCard(
-          color: bg,
-          onTap: onTap,
-          child: Row(children: [
-            iconTile(icon, Colors.white, fg, 58),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title,
-                      style: const TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w800,
-                          color: ink)),
-                  Text(sub,
-                      style: const TextStyle(color: subInk, fontSize: 12)),
-                ],
-              ),
-            ),
-            const StickerIcon('chevron', size: 26, bare: true),
-          ]),
-        ),
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Row(children: [
+          Expanded(child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: const TextStyle(fontWeight: FontWeight.w900, color: ink)),
+              Text(sub, style: const TextStyle(color: subInk, fontSize: 12)),
+            ],
+          )),
+          CuteButton(onPressed: onTap, child: const Text('兑换')),
+        ]),
       );
+
+  Widget _mini(BuildContext context, IconData icon, String title, Color bg,
+          Color fg, VoidCallback onTap) =>
+      Expanded(child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 3),
+        child: clayCard(color: bg, onTap: onTap,
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 2),
+          child: Column(children: [
+            Icon(icon, color: fg, size: 26),
+            const SizedBox(height: 5),
+            Text(title, maxLines: 1,
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: ink)),
+          ])),
+      ));
 }
 
 class FoodPage extends StatefulWidget {
@@ -4425,6 +4594,13 @@ class MinePage extends StatelessWidget {
                         subtitle: Text(s.memberLabel),
                         trailing: const StickerIcon('chevron', size: 26, bare: true),
                         onTap: () => push(context, const MemberPage()),
+                      ),
+                      CuteListTile(
+                        leading: const StickerIcon('star', size: 52),
+                        title: const Text('积分抽奖'),
+                        subtitle: Text('当前 ${s.points} 积分 · 50积分抽一次'),
+                        trailing: const StickerIcon('chevron', size: 26, bare: true),
+                        onTap: () => push(context, const LotteryPage()),
                       ),
                       CuteListTile(
                         leading: const StickerIcon('lock', size: 52),
