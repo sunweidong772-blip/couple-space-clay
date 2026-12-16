@@ -1,0 +1,32 @@
+name: build-apk
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - uses: subosito/flutter-action@v2
+        with: {channel: stable, flutter-version: '3.47.6'}
+      - name: scaffold android+web (keep our lib/pubspec)
+        run: |
+          cp -r lib /tmp/libbak
+          cp pubspec.yaml /tmp/pubspec.bak
+          flutter create --platforms=android,web --org com.xiaofangkuai --project-name couple_space .
+          rm -rf lib
+          cp -r /tmp/libbak lib
+          cp /tmp/pubspec.bak pubspec.yaml
+          sed -i 's/android:label="couple_space"/android:label="情侣空间"/' android/app/src/main/AndroidManifest.xml || true
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings || true
+      - run: flutter build apk --release
+      - run: flutter build web --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: couple-space-apk
+          path: build/app/outputs/flutter-apk/*.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: couple-space-web
+          path: build/web
