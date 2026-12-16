@@ -28,6 +28,52 @@ jobs:
               s=s.replace('<application','<application android:usesCleartextTraffic="true"',1)
           open(p,'w').write(s);print(open(p).read())
           PYEOF
+      - name: install Aimely launcher icon
+        run: |
+          rm -rf android/app/src/main/res/mipmap-anydpi-v26
+          cp -r android-icons/mipmap-* android/app/src/main/res/
+          ls android/app/src/main/res/mipmap-xxxhdpi/
+      - name: configure fixed release signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app/release.jks
+          cat > android/key.properties <<EOF
+          storePassword=$KEYSTORE_PASSWORD
+          keyPassword=$KEY_PASSWORD
+          keyAlias=$KEY_ALIAS
+          storeFile=release.jks
+          EOF
+          python3 - <<'PYEOF'
+          p='android/app/build.gradle.kts';s=open(p).read()
+          header='''val keystoreProperties = java.util.Properties()
+          val keystorePropertiesFile = rootProject.file("key.properties")
+          if (keystorePropertiesFile.exists()) {
+              keystoreProperties.load(java.io.FileInputStream(keystorePropertiesFile))
+          }
+
+          '''
+          if 'keystoreProperties' not in s:
+              # insert after plugins block closing brace: before android {
+              s=s.replace('android {', header+'android {',1)
+          signing='''    signingConfigs {
+                  create("release") {
+                      keyAlias = keystoreProperties["keyAlias"] as String
+                      keyPassword = keystoreProperties["keyPassword"] as String
+                      storeFile = file(keystoreProperties["storeFile"] as String)
+                      storePassword = keystoreProperties["storePassword"] as String
+                  }
+              }
+
+          '''
+          if 'create("release")' not in s:
+              s=s.replace('    buildTypes {', signing+'    buildTypes {',1)
+          s=s.replace('signingConfigs.getByName("debug")','signingConfigs.getByName("release")')
+          open(p,'w').write(s);print(s)
+          PYEOF
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings || true
       - run: flutter build apk --release
