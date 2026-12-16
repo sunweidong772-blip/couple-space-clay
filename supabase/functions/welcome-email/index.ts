@@ -71,7 +71,7 @@ const htmlBody = `<!doctype html>
 <div style="font-weight:900;font-size:17px;margin-bottom:8px;">🐧 官方 QQ 群</div>
 <div style="line-height:1.9;">
 群号 <b style="font-size:20px;letter-spacing:2px;">1109731425</b><br>
-<a href="mqqapi://card/show_pslcard?src_type=internal&amp;version=1&amp;uin=1109731425&amp;card_type=group&amp;source=qrcode" style="display:inline-block;margin:10px 0;padding:12px 28px;background:#F06A93;color:#FFFFFF;border-radius:999px;text-decoration:none;font-weight:900;">一键加群</a><br>
+<a href="https://qun.qq.com/universal-share/share?ac=1&amp;groupCode=1109731425" style="display:inline-block;margin:10px 0;padding:12px 28px;background:#F06A93;color:#FFFFFF;border-radius:999px;text-decoration:none;font-weight:900;">一键加群</a><br>
 来群里反馈问题、提想法，还有新版本抢先体验。
 </div>
 </div>
