@@ -131,7 +131,7 @@ class CuteTag extends StatelessWidget {
   final bool solid;
   @override
   Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
         decoration: BoxDecoration(
           color: solid ? cutePink2 : Colors.white,
           borderRadius: BorderRadius.circular(999),
@@ -146,8 +146,9 @@ class CuteTag extends StatelessWidget {
           style: TextStyle(
               color: solid ? Colors.white : const Color(0xFFF06A93),
               fontSize: 11.5,
+              height: 1.3,
               fontWeight: FontWeight.w800),
-          child: child,
+          child: FittedBox(fit: BoxFit.scaleDown, child: child),
         ),
       );
 }
@@ -167,7 +168,7 @@ class CuteButton extends StatelessWidget {
         onTap: onPressed,
         borderRadius: BorderRadius.circular(999),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           decoration: BoxDecoration(
             gradient: secondary
                 ? const LinearGradient(colors: [Colors.white, Color(0xFFFFF3F6)])
@@ -196,12 +197,20 @@ class CuteButton extends StatelessWidget {
                 icon as Widget,
                 const SizedBox(width: 7),
               ],
-              DefaultTextStyle.merge(
-                style: TextStyle(
-                    color: secondary ? const Color(0xFFF06A93) : Colors.white,
-                    fontWeight: FontWeight.w900,
-                    fontSize: 15),
-                child: child,
+              Flexible(
+                child: DefaultTextStyle.merge(
+                  style: TextStyle(
+                      color: secondary ? const Color(0xFFF06A93) : Colors.white,
+                      fontWeight: FontWeight.w900,
+                      height: 1.3,
+                      fontSize: 15),
+                  child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: child is Text
+                          ? Text((child as Text).data ?? '',
+                              maxLines: 1, softWrap: false)
+                          : child),
+                ),
               ),
             ],
           ),
@@ -449,6 +458,7 @@ class CuteListTile extends StatelessWidget {
                       DefaultTextStyle.merge(
                           style: const TextStyle(
                               fontSize: 15.5,
+                              height: 1.3,
                               fontWeight: FontWeight.w800,
                               color: cuteInk),
                           child: title),
@@ -457,7 +467,7 @@ class CuteListTile extends StatelessWidget {
                           padding: const EdgeInsets.only(top: 2),
                           child: DefaultTextStyle.merge(
                               style: const TextStyle(
-                                  fontSize: 12, color: cuteSub),
+                                  fontSize: 12, height: 1.35, color: cuteSub),
                               child: subtitle!),
                         ),
                     ],

@@ -81,8 +81,11 @@ class CoupleApp extends StatelessWidget {
         fontFamilyFallback: const ['NotoSansSC'],
         colorScheme: ColorScheme.fromSeed(seedColor: pink, surface: cream),
         textTheme: const TextTheme(
-          bodyMedium: TextStyle(color: ink, fontSize: 15),
-          bodyLarge: TextStyle(color: ink),
+          bodyMedium: TextStyle(color: ink, fontSize: 15, height: 1.3),
+          bodyLarge: TextStyle(color: ink, height: 1.3),
+          titleLarge: TextStyle(color: ink, height: 1.3),
+          titleMedium: TextStyle(color: ink, height: 1.3),
+          labelLarge: TextStyle(height: 1.3),
         ),
         sliderTheme: const SliderThemeData(
           activeTrackColor: cutePink, thumbColor: Colors.white,
@@ -98,14 +101,25 @@ class CoupleApp extends StatelessWidget {
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      builder: (context, child) => DefaultTextStyle.merge(
-        style: const TextStyle(
-          fontFamily: 'ZCOOLKuaiLe',
-          fontFamilyFallback: ['NotoSansSC'],
-          color: ink,
-        ),
-        child: child!,
-      ),
+      builder: (context, child) {
+        // 站酷快乐体字形偏大: 全局行高放宽 + 系统字号缩放封顶, 防数字/按钮文字出框截断
+        final mq = MediaQuery.of(context);
+        return MediaQuery(
+          data: mq.copyWith(
+            textScaler: mq.textScaler.clamp(
+                minScaleFactor: 0.9, maxScaleFactor: 1.15),
+          ),
+          child: DefaultTextStyle.merge(
+            style: const TextStyle(
+              fontFamily: 'ZCOOLKuaiLe',
+              fontFamilyFallback: ['NotoSansSC'],
+              color: ink,
+              height: 1.3,
+            ),
+            child: child!,
+          ),
+        );
+      },
       navigatorKey: navKey,
       home: const Shell(),
     );
@@ -314,6 +328,80 @@ class Store extends ChangeNotifier {
   final Set<String> todoDone = {}; // 预置 p0..p99 + 自定义 id
   final Set<String> todoDeleted = {}; // 删掉的预置/自定义 id
   final List<TodoCustom> todoCustom = [];
+
+  /// 积分抽奖: 优先用抽奖资格, 否则扣50积分; 返回奖品下标, -1=不够
+  int startLottery() {
+    if (lotteryTickets > 0) {
+      lotteryTickets--;
+    } else if (points >= lotteryCostPoints) {
+      points -= lotteryCostPoints;
+    } else {
+      return -1;
+    }
+    notifyListeners();
+    save();
+    var roll = Random.secure().nextInt(100);
+    for (var i = 0; i < lotteryPrizes.length; i++) {
+      if (roll < lotteryPrizes[i].$2) return i;
+      roll -= lotteryPrizes[i].$2;
+    }
+    return 3; // 谢谢参与兜底
+  }
+
+  String applyLotteryPrize(int index) {
+    String msg;
+    switch (index) {
+      case 0:
+        _grantMemberDays(1);
+        msg = '抽中会员1天，已开通，两个人一起生效';
+        break;
+      case 5:
+        _grantMemberDays(3);
+        msg = '抽中会员3天，已开通，两个人一起生效';
+        break;
+      case 1:
+        makeupCards += 1;
+        msg = '抽中补签卡1张，已到账（现有 $makeupCards 张）';
+        break;
+      case 6:
+        makeupCards += 2;
+        msg = '抽中补签卡2张，已到账（现有 $makeupCards 张）';
+        break;
+      case 2:
+        points += 20;
+        msg = '抽中积分20，已到账（现有 $points 积分）';
+        break;
+      case 4:
+        points += 50;
+        msg = '抽中积分50，已到账（现有 $points 积分）';
+        break;
+      case 7:
+        points += 100;
+        msg = '抽中积分100，已到账（现有 $points 积分）';
+        break;
+      default:
+        msg = '谢谢参与，明天打卡攒够积分再来';
+    }
+    notifyListeners();
+    save();
+    return msg;
+  }
+
+  void _grantMemberDays(int days) {
+    final now = DateTime.now();
+    final base = (memberUntil != null && memberUntil!.isAfter(now))
+        ? memberUntil!
+        : now;
+    memberUntil = base.add(Duration(days: days));
+    if (memberPlan.isEmpty) memberPlan = 'month';
+    if (bound) {
+      SyncService.I.publish({
+        'type': 'member',
+        'plan': memberPlan,
+        'memberUntil': memberUntil!.toIso8601String(),
+      });
+    }
+  }
 
   final List<String> messages = [];
   String? todayDish;
@@ -1842,7 +1930,7 @@ class HomePage extends StatelessWidget {
                                         fontSize: 40,
                                         fontWeight: FontWeight.w900,
                                         color: ink,
-                                        height: 1.1,
+                                        height: 1.3,
                                       ),
                                     ),
                                     const Padding(
@@ -1971,8 +2059,8 @@ class HomePage extends StatelessWidget {
                           () => push(context, const TodoPage())),
                       _Entry(Icons.celebration_outlined, '365打卡', yellowSoft, yellow,
                           () => push(context, const CheckinPage())),
-                      _Entry(Icons.star_outline, '会员中心', purpleSoft, purple,
-                          () => push(context, const MemberPage())),
+                      _Entry(Icons.star_outline, '积分抽奖', purpleSoft, purple,
+                          () => push(context, const LotteryPage())),
                     ],
                   ),
                   const SizedBox(height: 14),
@@ -2048,8 +2136,19 @@ class _Stat extends StatelessWidget {
     children: [
       StickerIcon(stickerKindFor(icon), size: 38, bare: true),
       const SizedBox(height: 4),
-      Text(value, style: const TextStyle(fontWeight: FontWeight.w700, color: ink)),
-      Text(label, style: const TextStyle(fontSize: 11, color: subInk)),
+      FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(value,
+              maxLines: 1,
+              softWrap: false,
+              style: const TextStyle(
+                  fontWeight: FontWeight.w700, height: 1.3, color: ink))),
+      FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(label,
+              maxLines: 1,
+              softWrap: false,
+              style: const TextStyle(fontSize: 11, height: 1.3, color: subInk))),
     ],
   );
 }
@@ -2071,11 +2170,16 @@ class _Entry extends StatelessWidget {
       children: [
         iconTile(icon, bg, fg, 50),
         const SizedBox(height: 8),
-        Text(
-          label,
-          textAlign: TextAlign.center,
-          maxLines: 1,
-          style: const TextStyle(fontSize: 12, color: ink, fontWeight: FontWeight.w900),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            softWrap: false,
+            style: const TextStyle(
+                fontSize: 12, height: 1.3, color: ink, fontWeight: FontWeight.w900),
+          ),
         ),
       ],
     ),
@@ -2339,6 +2443,15 @@ class DiscoverPage extends StatelessWidget {
                 greenSoft,
                 green,
                 () => push(context, const TodoPage()),
+              ),
+              _bigEntry(
+                context,
+                Icons.star_outline,
+                '积分抽奖',
+                '50积分抽会员天数、补签卡、积分',
+                purpleSoft,
+                purple,
+                () => push(context, const LotteryPage()),
               ),
               _bigEntry(
                 context,
@@ -5033,6 +5146,213 @@ class _TodoPageState extends State<TodoPage> {
   }
 }
 
+// ---------- 积分抽奖(九宫格) ----------
+
+/// 奖品表: (名称, 概率%) 合计100
+const lotteryPrizes = <(String, int)>[
+  ('会员1天', 5),
+  ('补签卡1张', 15),
+  ('积分20', 25),
+  ('谢谢参与', 20),
+  ('积分50', 15),
+  ('会员3天', 3),
+  ('补签卡2张', 7),
+  ('积分100', 10),
+];
+const lotteryCostPoints = 50;
+
+class LotteryPage extends StatefulWidget {
+  const LotteryPage({super.key});
+  @override
+  State<LotteryPage> createState() => _LotteryPageState();
+}
+
+class _LotteryPageState extends State<LotteryPage> {
+  int _highlight = -1;
+  bool _spinning = false;
+  String _result = '';
+
+  Future<void> _spin() async {
+    if (_spinning) return;
+    final s = Store.I;
+    // 先扣费/资格并定奖, 动画只负责揭晓
+    final prize = s.startLottery();
+    if (prize < 0) {
+      toast(context, '积分不够$lotteryCostPoints，先去打卡攒积分');
+      return;
+    }
+    setState(() {
+      _spinning = true;
+      _result = '';
+    });
+    // 九宫格顺序: 0 1 2 / 7 中 3 / 6 5 4
+    const order = [0, 1, 2, 3, 4, 5, 6, 7];
+    final targetPos = order.indexOf(prize);
+    final totalSteps = 24 + targetPos;
+    for (var step = 0; step <= totalSteps; step++) {
+      if (!mounted) return;
+      setState(() => _highlight = order[step % 8]);
+      final t = step / totalSteps;
+      await Future<void>.delayed(
+          Duration(milliseconds: (60 + 320 * t * t).round()));
+    }
+    if (!mounted) return;
+    final msg = s.applyLotteryPrize(prize);
+    setState(() {
+      _spinning = false;
+      _result = msg;
+    });
+  }
+
+  Widget _cell(int index) {
+    final active = _highlight == index;
+    final colors = [pinkSoft, yellowSoft, purpleSoft, greenSoft];
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 120),
+      decoration: BoxDecoration(
+        color: active ? cutePink : colors[index % colors.length],
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(
+            color: active ? Colors.white : Colors.white, width: 3),
+        boxShadow: active
+            ? [
+                BoxShadow(
+                    color: cutePink.withValues(alpha: 0.55),
+                    blurRadius: 22,
+                    offset: const Offset(0, 8))
+              ]
+            : [],
+      ),
+      alignment: Alignment.center,
+      padding: const EdgeInsets.all(6),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          StickerIcon(
+              index == 0 || index == 5
+                  ? 'star'
+                  : (index == 1 || index == 6 ? 'check' : 'heart'),
+              size: 40,
+              bare: true),
+          const SizedBox(height: 4),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(lotteryPrizes[index].$1,
+                maxLines: 1,
+                softWrap: false,
+                style: TextStyle(
+                    fontWeight: FontWeight.w900,
+                    height: 1.3,
+                    color: active ? Colors.white : ink)),
+          ),
+          Text('${lotteryPrizes[index].$2}%',
+              style: TextStyle(
+                  fontSize: 11,
+                  height: 1.3,
+                  color: active ? Colors.white70 : subInk)),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // 九宫格布局顺序
+    const layout = [0, 1, 2, 7, -1, 3, 6, 5, 4];
+    return SubPage(
+      title: '积分抽奖',
+      child: ListenableBuilder(
+        listenable: Store.I,
+        builder: (context, _) {
+          final s = Store.I;
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              clayCard(
+                color: purpleSoft,
+                child: Column(
+                  children: [
+                    Text('当前 ${s.points} 积分 · 抽奖资格 ${s.lotteryTickets} 次',
+                        style: const TextStyle(
+                            fontSize: 17,
+                            height: 1.3,
+                            fontWeight: FontWeight.w900,
+                            color: ink)),
+                    const SizedBox(height: 6),
+                    const Text(
+                        '每次抽奖消耗 $lotteryCostPoints 积分；有抽奖资格时优先用资格免费抽。奖品概率写在每个格子里，合计100%。',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                            color: subInk, fontSize: 12, height: 1.5)),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              GridView.count(
+                crossAxisCount: 3,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                mainAxisSpacing: 10,
+                crossAxisSpacing: 10,
+                children: [
+                  for (final i in layout)
+                    if (i < 0)
+                      GestureDetector(
+                        onTap: _spinning ? null : _spin,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                                colors: [Color(0xFFFF9EB8), cutePink]),
+                            borderRadius: BorderRadius.circular(24),
+                            border: Border.all(color: Colors.white, width: 3),
+                            boxShadow: [
+                              BoxShadow(
+                                  color: cutePink.withValues(alpha: 0.45),
+                                  blurRadius: 20,
+                                  offset: const Offset(0, 8))
+                            ],
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(_spinning ? '抽奖中…' : '开始抽奖',
+                              style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 17,
+                                  height: 1.3,
+                                  fontWeight: FontWeight.w900)),
+                        ),
+                      )
+                    else
+                      _cell(i),
+                ],
+              ),
+              if (_result.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                clayCard(
+                  color: yellowSoft,
+                  child: Text(_result,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                          fontSize: 16,
+                          height: 1.4,
+                          fontWeight: FontWeight.w900,
+                          color: ink)),
+                ),
+              ],
+              const SizedBox(height: 16),
+              const Text(
+                '规则：奖品为会员天数、补签卡或积分，抽中立即到账；会员天数两个人一起生效并同步给对方。'
+                '谢谢参与概率20%。积分可通过每日双人打卡获得，抽奖资格可用200积分在打卡页兑换。'
+                '积分与奖品不是现金，不能提现。',
+                style: TextStyle(color: subInk, fontSize: 12, height: 1.6),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
 // ---------- 关于与开源许可(简洁版) ----------
 
 class AboutPage extends StatelessWidget {
@@ -5385,6 +5705,12 @@ class CheckinPage extends StatelessWidget {
               const SizedBox(height: 4),
               const Text('积分来源：每日签到 +5（会员 +10），双方齐签 +10（会员 +20），里程碑 7/30/100/365 天分别 +70/+150/+300/+520。积分不是现金，不能提现。',
                   style: TextStyle(color: subInk, fontSize: 12, height: 1.6)),
+              const SizedBox(height: 12),
+              SizedBox(width: double.infinity, child: CuteButton(
+                onPressed: () => push(context, const LotteryPage()),
+                icon: 'star',
+                child: const Text('去积分抽奖（50积分/次）'),
+              )),
             ])),
             const SizedBox(height: 14),
             const AdSlot(placement: '打卡页信息流'),
@@ -5420,7 +5746,7 @@ class CheckinPage extends StatelessWidget {
         ]),
       );
   Widget _bigNum(String v, String label) => Column(children: [
-        Text(v, style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: ink)),
+        Text(v, style: const TextStyle(fontSize: 30, height: 1.3, fontWeight: FontWeight.w900, color: ink)),
         Text(label, style: const TextStyle(color: subInk, fontSize: 12)),
       ]);
 }
@@ -5491,8 +5817,8 @@ class _MemberPageState extends State<MemberPage> {
   }
   static const _plans = <String, (String, String, String)>{
     'month': ('月卡', '¥12', '30天'),
-    'quarter': ('季卡', '¥30', '90天 · 约¥10/月'),
-    'year': ('年卡', '¥98', '365天 · 约¥8.2/月'),
+    'quarter': ('季卡', '¥30', '90天·约10/月'),
+    'year': ('年卡', '¥98', '365天·约8.2/月'),
   };
 
   // 支付宝 App 支付可配置接入骨架：签约通过后构建时注入
@@ -5625,12 +5951,26 @@ class _MemberPageState extends State<MemberPage> {
                     child: Column(children: [
                       Text(e.value.$1,
                           style: const TextStyle(fontWeight: FontWeight.w900, color: ink)),
-                      Text(e.value.$2,
-                          style: const TextStyle(
-                              fontSize: 22, fontWeight: FontWeight.w900, color: ink)),
-                      Text(e.value.$3,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(color: subInk, fontSize: 11)),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(e.value.$2,
+                            maxLines: 1,
+                            softWrap: false,
+                            style: const TextStyle(
+                                fontSize: 22,
+                                height: 1.3,
+                                fontWeight: FontWeight.w900,
+                                color: ink)),
+                      ),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(e.value.$3,
+                            maxLines: 1,
+                            softWrap: false,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                                color: subInk, fontSize: 11, height: 1.3)),
+                      ),
                     ]),
                   ),
                 )),
