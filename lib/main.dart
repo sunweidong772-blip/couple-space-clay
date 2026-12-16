@@ -3279,7 +3279,7 @@ class _AuthPageState extends State<AuthPage> {
 
 // ---------- 我的 ----------
 
-// ---------- 邮箱账号 (Supabase Auth) ----------
+// ---------- 邮箱账号 (Supabase Auth, 验证码模式) ----------
 class AccountPage extends StatefulWidget {
   const AccountPage({super.key});
   @override
@@ -3288,14 +3288,17 @@ class AccountPage extends StatefulWidget {
 
 class _AccountPageState extends State<AccountPage> {
   final _emailCtrl = TextEditingController();
-  final _pwdCtrl = TextEditingController();
-  bool _isRegister = false;
+  final _codeCtrl = TextEditingController();
+  bool _codeSent = false;
   bool _busy = false;
+  int _cooldown = 0;
+  Timer? _timer;
 
   @override
   void dispose() {
     _emailCtrl.dispose();
-    _pwdCtrl.dispose();
+    _codeCtrl.dispose();
+    _timer?.cancel();
     super.dispose();
   }
 
@@ -3309,44 +3312,38 @@ class _AccountPageState extends State<AccountPage> {
 
   String _err(Object e) {
     final m = e.toString();
-    if (m.contains('Invalid login credentials')) return '邮箱或密码不对';
-    if (m.contains('Email not confirmed')) return '邮箱还没确认，去收件箱点确认链接';
-    if (m.contains('already registered')) return '这个邮箱已注册，直接登录';
-    if (m.contains('Password should be')) return '密码至少 6 位';
-    if (m.contains('rate limit') || m.contains('over_email')) {
-      return '邮件发太频繁，稍等几分钟再试';
+    if (m.contains('expired') || m.contains('invalid')) {
+      return '验证码不对或已过期，重新发一个';
+    }
+    if (m.contains('rate limit') || m.contains('over_email') ||
+        m.contains('security purposes')) {
+      return '发太频繁，稍等一会儿再试';
     }
     return '失败了，检查网络再试';
   }
 
-  Future<void> _submit() async {
+  void _startCooldown() {
+    _cooldown = 60;
+    _timer?.cancel();
+    _timer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) { t.cancel(); return; }
+      setState(() => _cooldown--);
+      if (_cooldown <= 0) t.cancel();
+    });
+  }
+
+  Future<void> _sendCode() async {
     final sb = _sb;
-    if (sb == null) {
-      toast(context, '账号服务没连上，检查网络');
-      return;
-    }
+    if (sb == null) { toast(context, '账号服务没连上，检查网络'); return; }
     final email = _emailCtrl.text.trim();
-    final pwd = _pwdCtrl.text;
-    if (!email.contains('@') || pwd.length < 6) {
-      toast(context, '填对邮箱，密码至少 6 位');
-      return;
-    }
+    if (!email.contains('@')) { toast(context, '先填对邮箱'); return; }
     setState(() => _busy = true);
     try {
-      if (_isRegister) {
-        final res = await sb.auth.signUp(email: email, password: pwd);
-        if (!mounted) return;
-        if (res.session == null) {
-          toast(context, '注册成功，去邮箱点确认链接再登录');
-          setState(() => _isRegister = false);
-        } else {
-          toast(context, '注册并登录成功');
-        }
-      } else {
-        await sb.auth.signInWithPassword(email: email, password: pwd);
-        if (!mounted) return;
-        toast(context, '登录成功，情侣码与称呼已跟账号绑定');
-      }
+      await sb.auth.signInWithOtp(email: email);
+      if (!mounted) return;
+      setState(() => _codeSent = true);
+      _startCooldown();
+      toast(context, '验证码已发到邮箱，填 6 位数字');
     } catch (e) {
       if (mounted) toast(context, _err(e));
     } finally {
@@ -3354,18 +3351,22 @@ class _AccountPageState extends State<AccountPage> {
     }
   }
 
-  Future<void> _forgot() async {
+  Future<void> _verify() async {
     final sb = _sb;
+    if (sb == null) { toast(context, '账号服务没连上，检查网络'); return; }
     final email = _emailCtrl.text.trim();
-    if (sb == null || !email.contains('@')) {
-      toast(context, '先填你的邮箱');
-      return;
-    }
+    final code = _codeCtrl.text.trim();
+    if (code.length != 6) { toast(context, '填邮箱里的 6 位验证码'); return; }
+    setState(() => _busy = true);
     try {
-      await sb.auth.resetPasswordForEmail(email);
-      if (mounted) toast(context, '找回密码邮件已发，去邮箱点链接');
+      await sb.auth.verifyOTP(
+          email: email, token: code, type: OtpType.email);
+      if (!mounted) return;
+      toast(context, '登录成功，情侣码与称呼已跟账号绑定');
     } catch (e) {
       if (mounted) toast(context, _err(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -3417,13 +3418,13 @@ class _AccountPageState extends State<AccountPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(_isRegister ? '邮箱注册' : '邮箱登录',
-                          style: const TextStyle(
+                      const Text('邮箱验证码登录',
+                          style: TextStyle(
                               fontSize: 18,
                               fontWeight: FontWeight.w900,
                               color: ink)),
                       const SizedBox(height: 6),
-                      const Text('登录后情侣码、身份与称呼跟账号绑定，换手机不丢。',
+                      const Text('不用密码：填邮箱收 6 位验证码，输码即登录，新邮箱自动注册。登录后情侣码、身份与称呼跟账号绑定，换手机不丢。',
                           style: TextStyle(color: subInk, fontSize: 12, height: 1.5)),
                       const SizedBox(height: 14),
                       TextField(
@@ -3432,40 +3433,36 @@ class _AccountPageState extends State<AccountPage> {
                         decoration: cuteInput('邮箱'),
                       ),
                       const SizedBox(height: 10),
-                      TextField(
-                        controller: _pwdCtrl,
-                        obscureText: true,
-                        decoration: cuteInput('密码（至少 6 位）'),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _codeCtrl,
+                              keyboardType: TextInputType.number,
+                              maxLength: 6,
+                              decoration: cuteInput('6 位验证码'),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          CuteButton(
+                            secondary: true,
+                            onPressed: (_busy || _cooldown > 0)
+                                ? null
+                                : _sendCode,
+                            child: Text(_cooldown > 0
+                                ? '${_cooldown}s 后重发'
+                                : (_codeSent ? '重新发送' : '发送验证码')),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 16),
                       SizedBox(
                         width: double.infinity,
                         child: CuteButton(
-                          onPressed: _busy ? null : _submit,
+                          onPressed: _busy ? null : _verify,
                           icon: 'heart',
-                          child: Text(_busy
-                              ? '处理中…'
-                              : (_isRegister ? '注册' : '登录')),
+                          child: Text(_busy ? '处理中…' : '输码登录 / 注册'),
                         ),
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          GestureDetector(
-                            onTap: () =>
-                                setState(() => _isRegister = !_isRegister),
-                            child: Text(_isRegister ? '已有账号，去登录' : '没有账号，去注册',
-                                style: const TextStyle(
-                                    color: pink, fontWeight: FontWeight.w800)),
-                          ),
-                          GestureDetector(
-                            onTap: _forgot,
-                            child: const Text('忘记密码',
-                                style: TextStyle(
-                                    color: subInk, fontWeight: FontWeight.w800)),
-                          ),
-                        ],
                       ),
                     ],
                   ),
