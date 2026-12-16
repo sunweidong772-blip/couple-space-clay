@@ -642,6 +642,9 @@ class Store extends ChangeNotifier {
       partnerCheckins.clear();
       partnerGender = '';
       partnerCallMe = '';
+      partnerAvatarB64 = '';
+      // 解除绑定后积分清空; 相册与100件小事只断开同步, 本地记录保留
+      points = 0;
     });
   }
 
@@ -3511,6 +3514,115 @@ class _BindPageState extends State<BindPage> {
     super.dispose();
   }
 
+  /// 解除绑定挽留弹窗: 先晒一起走过的日子, 再二次长按确认
+  Future<void> _confirmUnbind(BuildContext context, Store s) async {
+    final daysText = s.showDays ? '${s.days} 天' : '还没设置天数';
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (dctx) => AlertDialog(
+        backgroundColor: const Color(0xFFFFF9FB),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(32)),
+        title: const Row(
+          children: [
+            StickerIcon('heart', size: 44),
+            SizedBox(width: 10),
+            Expanded(
+              child: Text('真的要解除绑定吗？',
+                  style: TextStyle(
+                      fontWeight: FontWeight.w900, color: ink)),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+                '你们已经一起走过这么多啦，${s.displayTa} 会舍不得的 🥺',
+                style: const TextStyle(color: subInk, height: 1.6)),
+            const SizedBox(height: 14),
+            _unbindStat('已恋爱', daysText),
+            _unbindStat('一起完成', '${s.todoDoneCount} 件事'),
+            _unbindStat('双人打卡', '${s.coupleCheckinDays} 天'),
+            _unbindStat('相册照片', '${s.album.length} 张'),
+            _unbindStat('当前积分', '${s.points} 分'),
+            const SizedBox(height: 14),
+            const Text(
+                '解除后积分会清空，相册和100件小事的双人同步会断开，聊天与报备也停下来。要不再想想？',
+                style: TextStyle(color: subInk, height: 1.6, fontSize: 13)),
+          ],
+        ),
+        actions: [
+          CuteButton(
+            secondary: true,
+            onPressed: () => Navigator.of(dctx).pop(true),
+            child: const Text('还是解除'),
+          ),
+          CuteButton(
+            onPressed: () => Navigator.of(dctx).pop(false),
+            icon: 'heart',
+            child: const Text('我再想想'),
+          ),
+        ],
+      ),
+    );
+    if (go != true || !context.mounted) return;
+    // 二次确认: 必须长按按钮才真的解除, 防误触
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dctx) => AlertDialog(
+        backgroundColor: const Color(0xFFFFF9FB),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(32)),
+        title: const Text('最后确认一下',
+            style: TextStyle(fontWeight: FontWeight.w900, color: ink)),
+        content: const Text(
+            '长按下面「长按解除绑定」按钮才会真的解除。解除后积分清空、双人同步断开，重新绑定需要对方再次输入配对码确认。',
+            style: TextStyle(color: subInk, height: 1.6)),
+        actions: [
+          CuteButton(
+            onPressed: () => Navigator.of(dctx).pop(false),
+            icon: 'heart',
+            child: const Text('我再想想'),
+          ),
+          GestureDetector(
+            onLongPress: () => Navigator.of(dctx).pop(true),
+            child: Container(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: pinkSoft, width: 2),
+              ),
+              child: const Text('长按解除绑定',
+                  style: TextStyle(
+                      color: subInk, fontWeight: FontWeight.w800)),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && context.mounted) {
+      s.unbind();
+      toast(context, '已解除绑定，积分已清空，双人同步已断开');
+    }
+  }
+
+  Widget _unbindStat(String label, String value) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Row(
+          children: [
+            const StickerIcon('heart', size: 28, bare: true),
+            const SizedBox(width: 8),
+            Expanded(
+                child: Text(label, style: const TextStyle(color: subInk))),
+            Text(value,
+                style: const TextStyle(
+                    fontWeight: FontWeight.w900, color: ink)),
+          ],
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     return SubPage(
@@ -3664,7 +3776,7 @@ class _BindPageState extends State<BindPage> {
                       const SizedBox(height: 14),
                       CuteButton(
                         secondary: true,
-                        onPressed: () => s.unbind(),
+                        onPressed: () => _confirmUnbind(context, s),
                         child: const Text('解除绑定'),
                       ),
                     ],
