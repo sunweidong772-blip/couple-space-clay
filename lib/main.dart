@@ -405,7 +405,32 @@ class Store extends ChangeNotifier {
 
   final List<String> messages = [];
   String? todayDish;
-  final Map<String, int> votes = {};
+  // 今天吃什么投票: 每人每天1票, 可改票不能刷票, 双人同步
+  String myVote = '';
+  String myVoteDay = '';
+  String partnerVote = '';
+  String partnerVoteDay = '';
+  String get myVoteToday => myVoteDay == todayKey ? myVote : '';
+  String get partnerVoteToday =>
+      partnerVoteDay == todayKey ? partnerVote : '';
+  int voteCount(String dish) =>
+      (myVoteToday == dish ? 1 : 0) + (partnerVoteToday == dish ? 1 : 0);
+  String castVote(String dish) {
+    if (myVoteToday == dish) return '你今天已经投「$dish」啦，每人每天只能投1票';
+    final changed = myVoteToday.isNotEmpty;
+    myVote = dish;
+    myVoteDay = todayKey;
+    notifyListeners();
+    save();
+    publishVote();
+    return changed ? '已改投「$dish」' : '已投「$dish」，等 Ta 也来投';
+  }
+
+  void publishVote() {
+    if (coupleCode.isEmpty || myVoteToday.isEmpty) return;
+    SyncService.I.publish(
+        {'type': 'food_vote', 'dish': myVoteToday, 'day': todayKey});
+  }
 
   int get days =>
       startDay == null ? 0 : DateTime.now().difference(startDay!).inDays + 1;
@@ -475,6 +500,10 @@ class Store extends ChangeNotifier {
     partnerCheckins.addAll(p.getStringList('partnerCheckins') ?? []);
     claimedMilestones.addAll(p.getStringList('claimedMilestones') ?? []);
     todayDish = p.getString('dish');
+    myVote = p.getString('myVote') ?? '';
+    myVoteDay = p.getString('myVoteDay') ?? '';
+    partnerVote = p.getString('partnerVote') ?? '';
+    partnerVoteDay = p.getString('partnerVoteDay') ?? '';
     myAvatarB64 = p.getString('myAvatarB64') ?? '';
     partnerAvatarB64 = p.getString('partnerAvatarB64') ?? '';
     todoDone.addAll(p.getStringList('todoDone') ?? []);
@@ -533,6 +562,10 @@ class Store extends ChangeNotifier {
     await p.setStringList('partnerCheckins', partnerCheckins.toList());
     await p.setStringList('claimedMilestones', claimedMilestones.toList());
     if (todayDish != null) await p.setString('dish', todayDish!);
+    await p.setString('myVote', myVote);
+    await p.setString('myVoteDay', myVoteDay);
+    await p.setString('partnerVote', partnerVote);
+    await p.setString('partnerVoteDay', partnerVoteDay);
     await p.setString('myAvatarB64', myAvatarB64);
     await p.setString('partnerAvatarB64', partnerAvatarB64);
     await p.setStringList('todoDone', todoDone.toList());
@@ -826,6 +859,7 @@ class Store extends ChangeNotifier {
       publishAvatar();
       _publishAlbumIds();
       publishTodoState();
+      publishVote();
     }
     switch (m['type']) {
       case 'status':
@@ -921,6 +955,15 @@ class Store extends ChangeNotifier {
             (m['ids'] as List? ?? []).map((e) => e.toString()).toSet();
         for (final photo in album.where((e) => e.mine && wantIds.contains(e.id))) {
           SyncService.I.publish({'type': 'photo', 'photo': photo.toJson()});
+        }
+        break;
+      case 'food_vote':
+        final dish = m['dish'] as String? ?? '';
+        final day = m['day'] as String? ?? '';
+        if (dish.isNotEmpty && day == todayKey) {
+          partnerVote = dish;
+          partnerVoteDay = day;
+          save();
         }
         break;
       case 'todo_state':
@@ -2607,7 +2650,7 @@ class _FoodPageState extends State<FoodPage> {
             ),
             const SizedBox(height: 16),
             const Text(
-              '菜单投票',
+              '菜单投票（每人每天1票，可改票）',
               style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: ink),
             ),
             const SizedBox(height: 10),
@@ -2642,31 +2685,48 @@ class _FoodPageState extends State<FoodPage> {
   }
 
   Widget _voteRow(String dish) {
-    final v = Store.I.votes[dish] ?? 0;
-    final total = Store.I.votes.values.fold(0, (a, b) => a + b);
-    final pct = total == 0 ? 0.0 : v / total;
+    final s = Store.I;
+    final v = s.voteCount(dish);
+    final mine = s.myVoteToday == dish;
+    final partners = s.partnerVoteToday == dish;
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: clayCard(
-        onTap: () => Store.I.update(
-          () => Store.I.votes[dish] = (Store.I.votes[dish] ?? 0) + 1,
-        ),
+        color: mine ? yellowSoft : null,
+        onTap: () => toast(context, s.castVote(dish)),
         child: Row(
           children: [
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(dish, style: const TextStyle(fontWeight: FontWeight.w700, color: ink)),
+                  Row(
+                    children: [
+                      Text(dish,
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              height: 1.3,
+                              color: ink)),
+                      if (mine) ...[
+                        const SizedBox(width: 8),
+                        const CuteTag(Text('我投的')),
+                      ],
+                      if (partners) ...[
+                        const SizedBox(width: 8),
+                        const CuteTag(Text('Ta投的')),
+                      ],
+                    ],
+                  ),
                   const SizedBox(height: 6),
-                  CuteProgressBar(value: pct, color: yellow),
+                  CuteProgressBar(value: v / 2, color: yellow),
                 ],
               ),
             ),
             const SizedBox(width: 14),
             Text(
-              '$v 票 · ${(pct * 100).round()}%',
-              style: const TextStyle(color: subInk, fontSize: 12),
+              '$v 票',
+              style: const TextStyle(
+                  color: subInk, fontSize: 12, height: 1.3),
             ),
           ],
         ),
