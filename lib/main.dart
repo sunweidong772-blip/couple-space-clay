@@ -194,6 +194,56 @@ class Store extends ChangeNotifier {
     '纪念日每天提醒': false,
     '开屏显示天数': false,
   };
+  // 权限同意: 我的开关=我已同意, partnerConsent=对方同意状态,
+  // 双方都同意才生效, 任一方关掉立即失效。
+  static const consentKeys = ['定位共享', '自动报备', 'App 使用记录', '屏幕共享'];
+  final Map<String, bool> partnerConsent = {
+    for (final k in consentKeys) k: false,
+  };
+  bool consentEffective(String k) =>
+      bound && (toggles[k] ?? false) && (partnerConsent[k] ?? false);
+  String consentLabel(String k) {
+    if (!bound) return pendingBind ? '等待绑定确认后生效' : '未绑定，绑定后双方同意才生效';
+    final mine = toggles[k] ?? false;
+    final theirs = partnerConsent[k] ?? false;
+    if (mine && theirs) return '双方已同意 · 已生效';
+    if (mine) return '我已同意 · 等对方同意';
+    if (theirs) return '对方已同意 · 等我同意';
+    return '未开启，双方同意才生效';
+  }
+
+  /// 开/关我的同意: 开启时发请求给对方弹窗确认, 关闭立即失效并同步
+  void setConsent(String k, bool v) {
+    toggles[k] = v;
+    notifyListeners();
+    save();
+    publishConsentState();
+    if (v && bound && !(partnerConsent[k] ?? false)) {
+      SyncService.I.publish({'type': 'consent_request', 'key': k});
+    }
+    if (k == '定位共享' || k == '自动报备') {
+      refreshMyStatus();
+      SyncService.I.publishStatus();
+    }
+  }
+
+  void publishConsentState() {
+    if (coupleCode.isEmpty) return;
+    SyncService.I.publish({
+      'type': 'consent_state',
+      'consent': {for (final k in consentKeys) k: toggles[k] ?? false},
+    });
+  }
+
+  void _onConsentMap(Object? raw) {
+    if (raw is Map) {
+      for (final k in consentKeys) {
+        if (raw[k] is bool) partnerConsent[k] = raw[k] as bool;
+      }
+      save();
+    }
+  }
+
   final Set<String> checked = {};
   // ---- 会员 / 365双人打卡 / 积分 / 广告预留 ----
   int points = 0;
@@ -519,6 +569,9 @@ class Store extends ChangeNotifier {
     for (final k in toggles.keys.toList()) {
       toggles[k] = p.getBool('tg_$k') ?? toggles[k]!;
     }
+    for (final k in consentKeys) {
+      partnerConsent[k] = p.getBool('pc_$k') ?? false;
+    }
     loaded = true;
     notifyListeners();
     _initAuth();
@@ -574,6 +627,9 @@ class Store extends ChangeNotifier {
         'todoCustom', jsonEncode(todoCustom.map((e) => e.toJson()).toList()));
     for (final e in toggles.entries) {
       await p.setBool('tg_${e.key}', e.value);
+    }
+    for (final k in consentKeys) {
+      await p.setBool('pc_$k', partnerConsent[k] ?? false);
     }
     _syncToAccount();
   }
@@ -771,6 +827,9 @@ class Store extends ChangeNotifier {
       partnerGender = '';
       partnerCallMe = '';
       partnerAvatarB64 = '';
+      for (final k in consentKeys) {
+        partnerConsent[k] = false;
+      }
       // 解除绑定后积分清空; 相册与100件小事只断开同步, 本地记录保留
       points = 0;
     });
@@ -802,11 +861,15 @@ class Store extends ChangeNotifier {
           'gender': myGender,
           'callName': myCall,
           'taCall': taCall,
-          'wifi': myWifi,
-          'battery': _myBattery,
-          'charging': _myCharging,
-          'lat': myLat,
-          'lng': myLng,
+          // 双方同意才同步: 自动报备管 WiFi/电量, 定位共享管位置
+          'wifi': consentEffective('自动报备') ? myWifi : '',
+          'battery': consentEffective('自动报备') ? _myBattery : null,
+          'charging': consentEffective('自动报备') && _myCharging,
+          'lat': consentEffective('定位共享') ? myLat : null,
+          'lng': consentEffective('定位共享') ? myLng : null,
+          'consent': {
+            for (final k in consentKeys) k: toggles[k] ?? false
+          },
         };
     SyncService.I.onConn = (ok) {
       syncConnected = ok;
@@ -860,10 +923,12 @@ class Store extends ChangeNotifier {
       _publishAlbumIds();
       publishTodoState();
       publishVote();
+      publishConsentState();
     }
     switch (m['type']) {
       case 'status':
       case 'hello':
+        _onConsentMap(m['consent']);
         if (m['wifi'] is String && (m['wifi'] as String).isNotEmpty) {
           partnerWifi = m['wifi'] as String;
         }
@@ -957,6 +1022,27 @@ class Store extends ChangeNotifier {
           SyncService.I.publish({'type': 'photo', 'photo': photo.toJson()});
         }
         break;
+      case 'consent_state':
+        _onConsentMap(m['consent']);
+        break;
+      case 'consent_request':
+        final key = m['key'] as String? ?? '';
+        if (consentKeys.contains(key)) {
+          if (toggles[key] ?? false) {
+            publishConsentState();
+          } else {
+            _showConsentRequest(displayName, key);
+          }
+        }
+        break;
+      case 'consent_reply':
+        final key = m['key'] as String? ?? '';
+        final ctx = navKey.currentContext;
+        if (ctx != null && key.isNotEmpty) {
+          toast(ctx,
+              m['accepted'] == true ? '$displayName 同意了「$key」，已生效' : '$displayName 拒绝了「$key」');
+        }
+        break;
       case 'food_vote':
         final dish = m['dish'] as String? ?? '';
         final day = m['day'] as String? ?? '';
@@ -1015,13 +1101,58 @@ class Store extends ChangeNotifier {
     ).then((ok) => SyncService.I.publishToolReply(tool, ok == true));
   }
 
+  void _showConsentRequest(String name, String key) {
+    final ctx = navKey.currentContext;
+    if (ctx == null) return;
+    showDialog<bool>(
+      context: ctx,
+      builder: (dctx) => AlertDialog(
+        backgroundColor: const Color(0xFFFFF9FB),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(32)),
+        title: Row(children: [
+          const StickerIcon('lock', size: 44),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text('$name 请求开启「$key」',
+                style: const TextStyle(
+                    fontWeight: FontWeight.w900, color: ink, height: 1.3)),
+          ),
+        ]),
+        content: Text(
+            '对方已同意开启「$key」，你同意后双方才生效。之后任何一方在双人绑定页关掉开关，都会立即失效。',
+            style: const TextStyle(color: subInk, height: 1.6)),
+        actions: [
+          CuteButton(
+            secondary: true,
+            onPressed: () => Navigator.of(dctx).pop(false),
+            child: const Text('拒绝'),
+          ),
+          CuteButton(
+            onPressed: () => Navigator.of(dctx).pop(true),
+            icon: 'check',
+            child: const Text('同意开启'),
+          ),
+        ],
+      ),
+    ).then((ok) {
+      if (ok == true) {
+        setConsent(key, true);
+        SyncService.I.publish(
+            {'type': 'consent_reply', 'key': key, 'accepted': true});
+      } else {
+        SyncService.I.publish(
+            {'type': 'consent_reply', 'key': key, 'accepted': false});
+      }
+    });
+  }
+
   /// 采集本机真实状态: WiFi 名 / 电量 / 位置(已授权时), 同步给对方
   Future<void> refreshMyStatus({bool report = false}) async {
     try {
       final wifi = await NetworkInfo().getWifiName();
       final clean = (wifi ?? '').replaceAll('"', '').trim();
       if (clean.isNotEmpty && clean != '<unknown ssid>') {
-        if (report && clean != myWifi && bound) {
+        if (report && clean != myWifi && consentEffective('自动报备')) {
           SyncService.I.publishReport('$displayMe 连接了 WiFi「$clean」');
         }
         myWifi = clean;
@@ -1045,7 +1176,7 @@ class Store extends ChangeNotifier {
     } catch (_) {}
     notifyListeners();
     if (coupleCode.isNotEmpty) SyncService.I.publishStatus();
-    if (report && bound) {
+    if (report && consentEffective('自动报备')) {
       SyncService.I.publishReport('$displayMe 打开了 Aimely');
     }
   }
@@ -4077,28 +4208,37 @@ class _BindPageState extends State<BindPage> {
               ),
               const SizedBox(height: 14),
               const Text(
-                '权限开关（双方同意才生效）',
+                '权限同意（双方都同意才生效）',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: ink),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                '打开开关会给对方发请求，对方弹窗同意后才生效；任何一方关掉立即失效。',
+                style: TextStyle(color: subInk, fontSize: 12, height: 1.5),
               ),
               const SizedBox(height: 10),
               CuteGroup(
                 children: [
-                  for (final k in ['定位共享', '自动报备'])
+                  for (final k in Store.consentKeys)
                     CuteListTile(
-                      title: Text(k),
-                      subtitle: Text(s.toggles[k]! ? '已开启' : '已关闭'),
+                      title: Text(
+                          (k == 'App 使用记录' || k == '屏幕共享')
+                              ? '$k（即将上线）'
+                              : k),
+                      subtitle: Text(s.consentLabel(k)),
                       trailing: CuteSwitch(
-                        value: s.toggles[k]!,
-                        onChanged: (v) => s.update(() => s.toggles[k] = v),
+                        value: s.toggles[k] ?? false,
+                        onChanged: (v) {
+                          s.setConsent(k, v);
+                          toast(
+                              context,
+                              v
+                                  ? (s.bound
+                                      ? '已发送请求，等对方同意'
+                                      : '已记录你的同意，绑定后对方确认才生效')
+                                  : '已关闭，立即失效并同步给对方');
+                        },
                       ),
-                    ),
-                  for (final k in ['App 使用记录', '屏幕共享'])
-                    CuteListTile(
-                      title: Text(k),
-                      subtitle: const Text('即将上线，后端与系统授权接入后开放'),
-                      trailing: const CuteTag(Text('即将上线')),
-                      onTap: () =>
-                          toast(context, '$k 即将上线，现在还不能用'),
                     ),
                 ],
               ),
@@ -4204,8 +4344,39 @@ class _AuthPageState extends State<AuthPage> {
         padding: const EdgeInsets.all(16),
         children: [
           const Text(
-            '这些功能要在各自手机上授权后才生效。开启后状态会经情侣码自动同步给对方。',
+            '系统授权在各自手机上开启；双人权限还要双方都同意才生效，在「双人绑定」页开关管理。',
             style: TextStyle(color: subInk, height: 1.5),
+          ),
+          const SizedBox(height: 14),
+          ListenableBuilder(
+            listenable: Store.I,
+            builder: (context, _) => clayCard(
+              color: greenSoft,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('双人权限同意状态',
+                      style: TextStyle(
+                          fontSize: 16,
+                          height: 1.3,
+                          fontWeight: FontWeight.w900,
+                          color: ink)),
+                  const SizedBox(height: 8),
+                  for (final k in Store.consentKeys)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Row(
+                        children: [
+                          Expanded(child: Text(k)),
+                          Text(Store.I.consentLabel(k),
+                              style: const TextStyle(
+                                  color: subInk, fontSize: 12, height: 1.3)),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ),
           const SizedBox(height: 14),
           _row('定位共享', '开启后双方位置与距离实时同步，轨迹按停留记录。', _loc,
