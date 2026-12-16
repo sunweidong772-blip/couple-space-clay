@@ -497,6 +497,17 @@ class _WatchPageState extends State<WatchPage> {
         backgroundColor: Colors.transparent,
         elevation: 0,
         foregroundColor: _ink,
+        leading: Builder(
+          builder: (ctx) => GestureDetector(
+            onTap: () => Navigator.of(ctx).maybePop(),
+            child: const Center(
+              child: RotatedBox(
+                quarterTurns: 2,
+                child: StickerIcon('chevron', size: 30, bare: true),
+              ),
+            ),
+          ),
+        ),
         title: const Row(children: [
           Text('一起看片',
               style: TextStyle(fontWeight: FontWeight.w900, fontSize: 21, color: _ink)),

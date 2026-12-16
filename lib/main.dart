@@ -340,6 +340,17 @@ class SubPage extends StatelessWidget {
         backgroundColor: Colors.transparent,
         elevation: 0,
         foregroundColor: ink,
+        leading: Builder(
+          builder: (ctx) => GestureDetector(
+            onTap: () => Navigator.of(ctx).maybePop(),
+            child: const Center(
+              child: RotatedBox(
+                quarterTurns: 2,
+                child: StickerIcon('chevron', size: 30, bare: true),
+              ),
+            ),
+          ),
+        ),
         title: Row(
           children: [
             Text(title,
@@ -905,7 +916,7 @@ class DiscoverPage extends StatelessWidget {
                 context,
                 Icons.build_outlined,
                 '情侣工具',
-                '一键锁机 · 实时截屏 · 实时语音 · 一起看片',
+                '锁机 · 截屏 · 语音 · 一起看片',
                 greenSoft,
                 green,
                 () => push(context, const ToolsPage()),
@@ -2107,30 +2118,35 @@ class MinePage extends StatelessWidget {
                   CuteGroup(
                     children: [
                       CuteListTile(
+                        leading: const StickerIcon('hearts', size: 52),
                         title: const Text('双人绑定'),
                         subtitle: const Text('同步码、权限开关'),
                         trailing: const StickerIcon('chevron', size: 26, bare: true),
                         onTap: () => push(context, const BindPage()),
                       ),
                       CuteListTile(
+                        leading: const StickerIcon('lock', size: 52),
                         title: const Text('锁屏状态'),
                         subtitle: const Text('锁屏也能看 Ta'),
                         trailing: const StickerIcon('chevron', size: 26, bare: true),
                         onTap: () => push(context, const LockPage()),
                       ),
                       CuteListTile(
+                        leading: const StickerIcon('phone', size: 52),
                         title: const Text('Ta 的手机'),
                         subtitle: const Text('屏幕时间、App 统计'),
                         trailing: const StickerIcon('chevron', size: 26, bare: true),
                         onTap: () => push(context, const StatsPage()),
                       ),
                       CuteListTile(
+                        leading: const StickerIcon('wand', size: 52),
                         title: const Text('情侣工具'),
                         subtitle: const Text('锁机、截屏、语音、一起看片'),
                         trailing: const StickerIcon('chevron', size: 26, bare: true),
                         onTap: () => push(context, const ToolsPage()),
                       ),
                       CuteListTile(
+                        leading: const StickerIcon('star', size: 52),
                         title: const Text('关于与开源许可'),
                         subtitle: const Text('手绘贴纸风 · 站酷快乐体 (OFL)'),
                         trailing: const StickerIcon('chevron', size: 26, bare: true),
