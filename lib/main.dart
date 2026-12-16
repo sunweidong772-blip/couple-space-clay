@@ -21,6 +21,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'sticker.dart';
 import 'sync.dart';
+import 'update.dart';
 import 'watch.dart';
 
 final navKey = GlobalKey<NavigatorState>();
@@ -743,6 +744,9 @@ class _ShellState extends State<Shell> {
   void initState() {
     super.initState();
     Store.I.load();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) checkUpdate(context);
+    });
     // 截图/预览用: ?tab=1..3 ?page=bind|auth|tools|watch|location|stats|lock
     final q = Uri.base.queryParameters;
     tab = int.tryParse(q['tab'] ?? '') ?? 0;
@@ -3625,13 +3629,20 @@ class MinePage extends StatelessWidget {
                       ),
                       CuteListTile(
                         leading: const StickerIcon('star', size: 52),
+                        title: const Text('检查更新'),
+                        subtitle: const Text('当前版本 v$appVersion'),
+                        trailing: const StickerIcon('chevron', size: 26, bare: true),
+                        onTap: () => checkUpdate(context, manual: true),
+                      ),
+                      CuteListTile(
+                        leading: const StickerIcon('star', size: 52),
                         title: const Text('关于与开源许可'),
                         subtitle: const Text('手绘贴纸风 · 站酷快乐体 (OFL)'),
                         trailing: const StickerIcon('chevron', size: 26, bare: true),
                         onTap: () => showLicensePage(
                           context: context,
                           applicationName: 'Aimely',
-                          applicationVersion: '1.5.2',
+                          applicationVersion: appVersion,
                           applicationLegalese:
                               '全局手绘贴纸风 UI；字体 站酷快乐体 ZCOOL KuaiLe（SIL OFL 1.1）。',
                         ),
