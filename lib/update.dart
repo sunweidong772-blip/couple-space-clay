@@ -1,9 +1,14 @@
-// 自动检查更新: 启动时查仓库 version.json, 有新版弹窗跳浏览器下载 APK
+// 自动检查更新: 启动时查仓库 version.json, 有新版在 App 内直下 APK 文件
+// 并拉起安装, 不跳 GitHub 页面; Web/失败时用浏览器直下 APK 文件链接兜底。
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:open_filex/open_filex.dart';
 import 'package:url_launcher/url_launcher.dart';
+
+import 'download_store.dart';
 
 const appVersion = '1.5.4';
 const appBuild = 14;
@@ -34,19 +39,16 @@ Future<void> checkUpdate(BuildContext context, {bool manual = false}) async {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('发现新版本 v$latestVersion'),
-        content: Text(changelog.isEmpty ? '有新版本可以更新啦～' : changelog),
+        content: Text(changelog.isEmpty ? '有新版本可以更新啦' : changelog),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
             child: const Text('稍后再说'),
           ),
           FilledButton(
-            onPressed: () async {
+            onPressed: () {
               Navigator.pop(ctx);
-              final uri = Uri.tryParse(downloadUrl);
-              if (uri != null) {
-                await launchUrl(uri, mode: LaunchMode.externalApplication);
-              }
+              _downloadAndInstall(context, downloadUrl);
             },
             child: const Text('下载更新'),
           ),
@@ -59,5 +61,81 @@ Future<void> checkUpdate(BuildContext context, {bool manual = false}) async {
         const SnackBar(content: Text('检查更新失败，稍后再试')),
       );
     }
+  }
+}
+
+/// App 内直下 APK 文件(带进度), 下完拉起系统安装; 不打开 GitHub 页面。
+Future<void> _downloadAndInstall(
+    BuildContext context, String downloadUrl) async {
+  final progress = ValueNotifier<double?>(null);
+  var cancelled = false;
+  showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (ctx) => AlertDialog(
+      title: const Text('正在下载更新'),
+      content: ValueListenableBuilder<double?>(
+        valueListenable: progress,
+        builder: (_, v, _) => Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            LinearProgressIndicator(value: v),
+            const SizedBox(height: 12),
+            Text(v == null
+                ? '连接中…'
+                : '已下载 ${(v * 100).round()}%，下完自动打开安装'),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () {
+            cancelled = true;
+            Navigator.pop(ctx);
+          },
+          child: const Text('取消'),
+        ),
+      ],
+    ),
+  );
+  try {
+    final client = http.Client();
+    final req = http.Request('GET', Uri.parse(downloadUrl));
+    final resp = await client.send(req);
+    if (resp.statusCode != 200) throw Exception('http ${resp.statusCode}');
+    final total = resp.contentLength ?? 0;
+    final chunks = <int>[];
+    await for (final chunk in resp.stream) {
+      if (cancelled) {
+        client.close();
+        return;
+      }
+      chunks.addAll(chunk);
+      if (total > 0) progress.value = chunks.length / total;
+    }
+    client.close();
+    final path = await saveApkBytes(Uint8List.fromList(chunks));
+    if (!context.mounted) return;
+    Navigator.of(context).pop(); // 关进度框
+    if (path == null) {
+      // Web 等平台: 浏览器直下 APK 文件
+      await launchUrl(Uri.parse(downloadUrl),
+          mode: LaunchMode.externalApplication);
+      return;
+    }
+    final result = await OpenFilex.open(path,
+        type: 'application/vnd.android.package-archive');
+    if (result.type != ResultType.done && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text('安装没拉起来，请允许 Aimely 安装应用后重试')),
+      );
+    }
+  } catch (_) {
+    if (!context.mounted || cancelled) return;
+    Navigator.of(context).pop();
+    // 兜底: 浏览器直下 APK 文件链接(不是 GitHub 发布页)
+    await launchUrl(Uri.parse(downloadUrl),
+        mode: LaunchMode.externalApplication);
   }
 }
