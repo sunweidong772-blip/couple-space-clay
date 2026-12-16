@@ -3444,15 +3444,32 @@ class _MemberPageState extends State<MemberPage> {
     'year': ('年卡', '¥98', '365天 · 约¥8.2/月'),
   };
 
+  // 支付宝 App 支付可配置接入骨架：签约通过后构建时注入
+  // --dart-define=ALIPAY_APP_ID=<开放平台移动应用APPID>
+  // --dart-define=ALIPAY_ORDER_API=<服务端下单接口, 返回签名后订单串>
+  // 私钥只放服务端, 绝不进 App。未配置时只弹框说明, 不假扣款假开通。
+  static const _alipayAppId = String.fromEnvironment('ALIPAY_APP_ID');
+  static const _alipayOrderApi = String.fromEnvironment('ALIPAY_ORDER_API');
+
   Future<void> _pay(String channel) async {
     final plan = _plans[_plan]!;
     if (channel != '微信') {
-      _payDialog(
-        '支付宝暂不可用',
-        '当前只支持微信支付：点「微信支付开通」会拉起微信收款小程序付款，'
-        '付完切回 App，会员自动同步到你们的情侣空间。\n\n'
-        '支付宝通道暂未开通，不会扣款、不会开通会员。',
-      );
+      if (_alipayAppId.isEmpty || _alipayOrderApi.isEmpty) {
+        _payDialog(
+          '支付宝支付 · ${plan.$1} ${plan.$2}',
+          '支付宝App支付签约中，签约通过填入APPID后开通。\n\n'
+          '现在可以先用微信支付开通；本次不会扣款，也不会开通会员。',
+        );
+      } else {
+        // 已配置 APPID 与下单接口后, 在此接支付宝 SDK:
+        // POST _alipayOrderApi {plan, coupleCode} -> 服务端签名订单串
+        // -> SDK 调起支付宝 -> 服务端异步回调验真后开通会员并同步。
+        _payDialog(
+          '支付宝支付 · ${plan.$1} ${plan.$2}',
+          '支付宝已配置 APPID，待接入支付宝 SDK 调起支付。\n\n'
+          '本次不会扣款，也不会开通会员；现在可以先用微信支付开通。',
+        );
+      }
       return;
     }
     // 明文 URL Scheme 拉起收款小程序（免微信开放平台移动应用认证）：
@@ -3578,7 +3595,7 @@ class _MemberPageState extends State<MemberPage> {
             SizedBox(width: double.infinity, child: CuteButton(
               secondary: true,
               onPressed: () => _pay('支付宝'),
-              child: const Text('支付宝开通（暂不可用）'),
+              child: const Text('支付宝开通'),
             )),
             const SizedBox(height: 14),
             const Text(
@@ -3586,7 +3603,7 @@ class _MemberPageState extends State<MemberPage> {
               '会员费经微信支付商户号结算到经营者结算账户（费率以签约类目为准）。'
               '情侣码与所选套餐会自动带过去，付完切回 App，会员自动同步到你们的情侣空间；'
               '开通以服务端支付回调验真为准。收款小程序正式发布后此按钮才生效，'
-              '未发布前点击不会扣款、不会开通。支付宝通道暂未开通。'
+              '未发布前点击不会扣款、不会开通。支付宝App支付签约中，签约通过填入APPID后开通。'
               '价格为当前定价方案，正式售卖前可在后台调整。',
               style: TextStyle(color: subInk, fontSize: 12, height: 1.6),
             ),
