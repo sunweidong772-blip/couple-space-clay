@@ -690,6 +690,8 @@ class Store extends ChangeNotifier {
       accountEmail = data.session?.user.email ?? '';
       if (data.session != null) {
         _restoreFromAccount(data.session!.user);
+        registerMyCode();
+        syncServerAssets();
         // 只在刚登录成功时触发欢迎邮件; 会话恢复/刷新 token 不重复触发
         if (data.event == AuthChangeEvent.signedIn) {
           _maybeSendWelcomeEmail(data.session!.user);
@@ -799,6 +801,178 @@ class Store extends ChangeNotifier {
         }));
       } catch (_) {}
     });
+  }
+
+
+  // ---- 服务端校验 (配对码登记 / 积分会员记账) ----
+  String _serverErr(Object e) {
+    final m = e.toString();
+    if (m.contains('CODE_NOT_FOUND')) return '这个配对码不存在，检查一下再输';
+    if (m.contains('CODE_IS_MINE')) return '这是你自己的配对码，要输 Ta 的哦';
+    if (m.contains('ALREADY_BOUND')) return '已经绑定过了，不能重复绑定';
+    if (m.contains('CODE_TAKEN')) return '这个配对码已被占用，换一个试试';
+    if (m.contains('POINTS_NOT_ENOUGH')) return '积分不够';
+    if (m.contains('NOT_LOGGED_IN')) return '先登录再操作';
+    return '服务暂时不可用，稍后再试';
+  }
+
+  void _applyAssets(Object? data) {
+    if (data is Map) {
+      if (data['points'] is num) points = (data['points'] as num).toInt();
+      if (data['makeupCards'] is num) {
+        makeupCards = (data['makeupCards'] as num).toInt();
+      }
+      if (data['lotteryTickets'] is num) {
+        lotteryTickets = (data['lotteryTickets'] as num).toInt();
+      }
+      final plan = data['memberPlan'] as String?;
+      final until = DateTime.tryParse('${data['memberUntil'] ?? ''}');
+      if (plan != null && plan.isNotEmpty && until != null) {
+        memberPlan = plan;
+        memberUntil = until;
+      }
+      notifyListeners();
+      save();
+    }
+  }
+
+  Future<String?> registerMyCode() async {
+    final sb = _sb;
+    if (sb == null || sb.auth.currentUser == null) return '先登录，配对码才能登记';
+    try {
+      await sb.rpc('register_pair_code', params: {'p_code': myCode});
+      return null;
+    } catch (e) {
+      return _serverErr(e);
+    }
+  }
+
+  Future<String> bindWithCodeServer(String code) async {
+    final c = code.replaceAll(RegExp(r'\s+'), '');
+    if (!RegExp(r'^\d{6}$').hasMatch(c)) return '配对码是 6 位数字，检查一下';
+    if (bound) return '已经绑定过了，不能重复绑定';
+    final sb = _sb;
+    if (sb == null || sb.auth.currentUser == null) return '先登录再绑定';
+    try {
+      await sb.rpc('bind_pair_code', params: {'p_code': c});
+    } catch (e) {
+      return _serverErr(e);
+    }
+    update(() {
+      coupleCode = c;
+      partnerConfirmed = false;
+    });
+    _startSync();
+    publishProfile();
+    refreshMyStatus();
+    return '绑定成功，等对方打开 App 就能一起用了';
+  }
+
+  Future<void> syncServerAssets() async {
+    final sb = _sb;
+    if (sb == null || sb.auth.currentUser == null) return;
+    try {
+      _applyAssets(await sb.rpc('get_my_assets'));
+    } catch (_) {}
+  }
+
+  Future<String> checkInServer() async {
+    if (checkedToday) return '今天已经签到啦';
+    final sb = _sb;
+    if (sb == null || sb.auth.currentUser == null) return '先登录再打卡';
+    try {
+      final data = await sb.rpc('server_checkin',
+          params: {'p_couple_code': syncCode});
+      myCheckins.add(todayKey);
+      SyncService.I.publishCheckin(todayKey);
+      _applyAssets(data);
+      notifyListeners();
+      save();
+      return (data is Map && data['already'] == true)
+          ? '今天已经签到啦' : '签到成功，积分已到账';
+    } catch (e) {
+      return _serverErr(e);
+    }
+  }
+
+  Future<String> makeupServer() async {
+    final sb = _sb;
+    if (sb == null || sb.auth.currentUser == null) return '先登录再补签';
+    try {
+      final data = await sb.rpc('server_makeup',
+          params: {'p_couple_code': syncCode});
+      final y = dayKey(DateTime.now().subtract(const Duration(days: 1)));
+      myCheckins.add(y);
+      SyncService.I.publishCheckin(y);
+      _applyAssets(data);
+      notifyListeners();
+      save();
+      return (data is Map && data['already'] == true) ? '昨天已经签过啦' : '补签成功';
+    } catch (e) {
+      return _serverErr(e);
+    }
+  }
+
+  Future<String> exchangeServer(String kind) async {
+    final sb = _sb;
+    if (sb == null || sb.auth.currentUser == null) return '先登录再兑换';
+    try {
+      final idem = 'ex-$kind-${DateTime.now().millisecondsSinceEpoch}';
+      final data = await sb.rpc('exchange_item', params: {
+        'p_kind': kind, 'p_idem': idem, 'p_couple_code': syncCode,
+      });
+      _applyAssets(data);
+      if (kind == 'month') await syncServerAssets();
+      return kind == 'makeup'
+          ? '兑换成功，补签卡 +1'
+          : kind == 'lottery'
+              ? '兑换成功，抽奖次数 +1'
+              : '兑换成功，Aimely Plus 已开通 30 天';
+    } catch (e) {
+      return _serverErr(e);
+    }
+  }
+
+  Future<String> claimTaskServer(String id, int reward) async {
+    if (claimedTasks.contains(id)) return '已经领取啦';
+    final sb = _sb;
+    if (sb == null || sb.auth.currentUser == null) return '先登录再领取';
+    try {
+      final data = await sb.rpc('claim_task',
+          params: {'p_task': id, 'p_reward': reward});
+      claimedTasks.add(id);
+      _applyAssets(data);
+      notifyListeners();
+      save();
+      return '领取成功 +$reward 积分';
+    } catch (e) {
+      return _serverErr(e);
+    }
+  }
+
+  /// 服务端抽奖: 返回奖品下标, -1 失败(原因放 lastServerMsg)
+  String lastServerMsg = '';
+  Future<int> lotteryServer() async {
+    final sb = _sb;
+    if (sb == null || sb.auth.currentUser == null) {
+      lastServerMsg = '先登录再抽奖';
+      return -1;
+    }
+    try {
+      final idem = 'lot-${DateTime.now().millisecondsSinceEpoch}';
+      final data = await sb.rpc('lottery_draw',
+          params: {'p_idem': idem, 'p_couple_code': syncCode});
+      _applyAssets(data);
+      await syncServerAssets();
+      if (data is Map && data['prize'] is num) {
+        return (data['prize'] as num).toInt();
+      }
+      lastServerMsg = '抽奖失败，稍后再试';
+      return -1;
+    } catch (e) {
+      lastServerMsg = _serverErr(e);
+      return -1;
+    }
   }
 
   void regenerateMyCode() {
@@ -2706,7 +2880,7 @@ class DiscoverPage extends StatelessWidget {
                       await Clipboard.setData(ClipboardData(
                           text: '邀请你和我一起用 Aimely\n下载：$aimelyHomeUrl'));
                       if (context.mounted) {
-                        toast(context, s.claimTask('invite-$weekKey', 20));
+                        s.claimTaskServer('invite-$weekKey', 20).then((m) { if (context.mounted) toast(context, m); });
                       }
                     },
                     child: const Text('复制邀请'),
@@ -2739,7 +2913,7 @@ class DiscoverPage extends StatelessWidget {
                             const CuteTag(Text('已领取'))
                           else if (t.$5)
                             CuteButton(
-                              onPressed: () => toast(context, s.claimTask(t.$1, t.$4)),
+                              onPressed: () => s.claimTaskServer(t.$1, t.$4).then((m) { if (context.mounted) toast(context, m); }),
                               child: const Text('领取'),
                             )
                           else
@@ -2760,11 +2934,11 @@ class DiscoverPage extends StatelessWidget {
                         style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
                     const SizedBox(height: 12),
                     _exchange(context, '补签卡 ×1', '50 积分 · 立即到账',
-                        () => toast(context, s.exchangePoints('makeup'))),
+                        () => s.exchangeServer('makeup').then((m) { if (context.mounted) toast(context, m); })),
                     _exchange(context, '抽奖次数 ×1', '200 积分 · 在积分抽奖中使用',
-                        () => toast(context, s.exchangePoints('lottery'))),
+                        () => s.exchangeServer('lottery').then((m) { if (context.mounted) toast(context, m); })),
                     _exchange(context, 'Aimely Plus 30天', '520 积分 · 兑换后立即开通，两个人一起生效',
-                        () => toast(context, s.exchangePoints('month'))),
+                        () => s.exchangeServer('month').then((m) { if (context.mounted) toast(context, m); })),
                     const Text('积分仅限 Aimely 内使用。',
                         style: TextStyle(color: subInk, fontSize: 12)),
                   ],
@@ -3697,6 +3871,7 @@ class _BindPageState extends State<BindPage> {
     );
     if (confirmed == true && context.mounted) {
       s.unbind();
+      Supabase.instance.client.rpc('unbind_pair_code').catchError((_) => null);
       toast(context, '已解除绑定，积分已清空，双人同步已断开');
     }
   }
@@ -3782,7 +3957,13 @@ class _BindPageState extends State<BindPage> {
                         children: [
                           CuteButton(
                             secondary: true,
-                            onPressed: s.regenerateMyCode,
+                            onPressed: () async {
+                              s.regenerateMyCode();
+                              final err = await s.registerMyCode();
+                              if (err != null && context.mounted) {
+                                toast(context, err);
+                              }
+                            },
                             icon: 'dice',
                             child: const Text('换一个'),
                           ),
@@ -3790,6 +3971,11 @@ class _BindPageState extends State<BindPage> {
                           CuteButton(
                             secondary: true,
                             onPressed: () async {
+                              final err = await s.registerMyCode();
+                              if (err != null) {
+                                if (context.mounted) toast(context, err);
+                                return;
+                              }
                               s.bindWithMyCode();
                               await Clipboard.setData(
                                   ClipboardData(text: _inviteText(s)));
@@ -3836,13 +4022,10 @@ class _BindPageState extends State<BindPage> {
                           ),
                           const SizedBox(width: 10),
                           CuteButton(
-                            onPressed: () {
-                              if (s.bindWithCode(_codeCtrl.text)) {
-                                toast(context,
-                                    '已提交配对码，等待对方打开 App 确认绑定');
-                              } else {
-                                toast(context, '配对码是 6 位数字，检查一下');
-                              }
+                            onPressed: () async {
+                              final msg =
+                                  await s.bindWithCodeServer(_codeCtrl.text);
+                              if (context.mounted) toast(context, msg);
                             },
                             icon: 'hearts',
                             child: const Text('绑定'),
@@ -5230,10 +5413,9 @@ class _LotteryPageState extends State<LotteryPage> {
   Future<void> _spin() async {
     if (_spinning) return;
     final s = Store.I;
-    // 先扣费/资格并定奖, 动画只负责揭晓
-    final prize = s.startLottery();
+    final prize = await s.lotteryServer();
     if (prize < 0) {
-      toast(context, '积分不够$lotteryCostPoints，先去打卡攒积分');
+      if (mounted) toast(context, s.lastServerMsg);
       return;
     }
     setState(() {
@@ -5252,7 +5434,7 @@ class _LotteryPageState extends State<LotteryPage> {
           Duration(milliseconds: (60 + 320 * t * t).round()));
     }
     if (!mounted) return;
-    final msg = s.applyLotteryPrize(prize);
+    final msg = '抽中 ${lotteryPrizes[prize].$1}，已到账';
     setState(() {
       _spinning = false;
       _result = msg;
@@ -5576,7 +5758,7 @@ class _CheckinHomeCard extends StatelessWidget {
         CuteButton(
           onPressed: () {
             if (!s.bound) { push(context, const BindPage()); return; }
-            toast(context, s.checkInToday());
+            s.checkInServer().then((m) { if (context.mounted) toast(context, m); });
           },
           child: Text(!s.bound ? '先绑定' : (s.checkedToday ? '已签到' : '签到')),
         ),
@@ -5663,7 +5845,7 @@ class CheckinPage extends StatelessWidget {
                   child: CuteButton(
                     onPressed: () {
                       if (!s.bound) { push(context, const BindPage()); return; }
-                      toast(context, s.checkInToday());
+                      s.checkInServer().then((m) { if (context.mounted) toast(context, m); });
                     },
                     icon: 'heart',
                     child: Text(!s.bound ? '先绑定另一半' : (s.checkedToday ? '今天已签到' : '今日签到')),
@@ -5676,7 +5858,7 @@ class CheckinPage extends StatelessWidget {
                     secondary: true,
                     onPressed: () {
                       if (!s.bound) { push(context, const BindPage()); return; }
-                      toast(context, s.makeupYesterday());
+                      s.makeupServer().then((m) { if (context.mounted) toast(context, m); });
                     },
                     child: Text(s.isMember ? '补签昨天(Aimely Plus 免费)' : '补签昨天(卡/50积分)'),
                   ),
@@ -5749,11 +5931,11 @@ class CheckinPage extends StatelessWidget {
                   style: const TextStyle(color: subInk, fontSize: 12)),
               const SizedBox(height: 12),
               _exchangeRow(context, '补签卡 ×1', '50 积分 · 立即到账，断签时补昨天',
-                  () => toast(context, s.exchangePoints('makeup'))),
+                  () => s.exchangeServer('makeup').then((m) { if (context.mounted) toast(context, m); })),
               _exchangeRow(context, '抽奖次数 ×1', '200 积分 · 在积分抽奖中使用',
-                  () => toast(context, s.exchangePoints('lottery'))),
+                  () => s.exchangeServer('lottery').then((m) { if (context.mounted) toast(context, m); })),
               _exchangeRow(context, 'Aimely Plus 30天', '520 积分 · 兑换后立即开通，两个人一起生效',
-                  () => toast(context, s.exchangePoints('month'))),
+                  () => s.exchangeServer('month').then((m) { if (context.mounted) toast(context, m); })),
               const SizedBox(height: 4),
               const Text('积分来源：每日签到 +5（Aimely Plus +10），双方齐签 +10（Aimely Plus +20），里程碑 7/30/100/365 天分别 +70/+150/+300/+520。积分仅限 Aimely 内使用。',
                   style: TextStyle(color: subInk, fontSize: 12, height: 1.6)),
