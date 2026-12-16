@@ -256,16 +256,16 @@ class Store extends ChangeNotifier {
   // ---- Aimely Plus / 365双人打卡 / 积分 ----
   int points = 0;
   int makeupCards = 0;
-  int lotteryTickets = 0; // 积分兑换的抽奖资格
-  int monthCardQuals = 0; // 积分兑换的Aimely Plus 月卡资格(运营核对后发兑换码)
-  String memberPlan = ''; // ''=免费版; month/quarter/year (仅服务端支付回调验真后写入)
+  int lotteryTickets = 0; // 积分兑换的抽奖次数
+  int monthCardQuals = 0; // 历史字段, 保留兼容旧数据
+  String memberPlan = ''; // ''=普通用户; month/quarter/year
   DateTime? memberUntil;
   bool get isMember =>
       memberPlan.isNotEmpty &&
       memberUntil != null &&
       memberUntil!.isAfter(DateTime.now());
   String get memberLabel => isMember
-      ? 'Aimely Plus${{'month':'月卡','quarter':'季卡','year':'年卡'}[memberPlan] ?? ''} · 至 ${memberUntil!.year}-${memberUntil!.month}-${memberUntil!.day}'
+      ? '${{'month':'Aimely Plus','quarter':'Aimely 心动季','year':'Aimely 四季'}[memberPlan] ?? 'Aimely Plus'} · 至 ${memberUntil!.year}-${memberUntil!.month}-${memberUntil!.day}'
       : '普通用户';
   final Set<String> myCheckins = {};
   final Set<String> partnerCheckins = {};
@@ -339,8 +339,7 @@ class Store extends ChangeNotifier {
     notifyListeners(); save();
     return '补签成功';
   }
-  /// 积分兑换中心: 50分=补签卡1张(立即到账) / 200分=抽奖资格1次 /
-  /// 520分=Aimely Plus 月卡资格1个(运营核对后发兑换码)。积分不是现金。
+  /// 积分兑换: 50分=补签卡 / 200分=抽奖次数 / 520分=Aimely Plus 30天。
   String exchangePoints(String kind) {
     switch (kind) {
       case 'makeup':
@@ -354,13 +353,13 @@ class Store extends ChangeNotifier {
         points -= 200;
         lotteryTickets++;
         notifyListeners(); save();
-        return '兑换成功, 抽奖资格 +1 (现有 $lotteryTickets 次, 活动开启后使用)';
+        return '兑换成功，抽奖次数 +1（现有 $lotteryTickets 次）';
       case 'month':
         if (points < 520) return '积分不够520';
         points -= 520;
-        monthCardQuals++;
+        _grantMemberDays(30);
         notifyListeners(); save();
-        return '已登记月卡资格, 运营核对后发Aimely Plus 兑换码到官方群/邮箱';
+        return '兑换成功，Aimely Plus 已开通 30 天，两个人一起生效';
       default:
         return '未知兑换项';
     }
@@ -387,7 +386,7 @@ class Store extends ChangeNotifier {
   final Set<String> todoDeleted = {}; // 删掉的预置/自定义 id
   final List<TodoCustom> todoCustom = [];
 
-  /// 积分抽奖: 优先用抽奖资格, 否则扣50积分; 返回奖品下标, -1=不够
+  /// 积分抽奖: 优先用抽奖次数, 否则扣50积分; 返回奖品下标, -1=不够
   int startLottery() {
     if (lotteryTickets > 0) {
       lotteryTickets--;
@@ -5065,7 +5064,7 @@ class _LotteryPageState extends State<LotteryPage> {
                 color: purpleSoft,
                 child: Column(
                   children: [
-                    Text('当前 ${s.points} 积分 · 抽奖资格 ${s.lotteryTickets} 次',
+                    Text('当前 ${s.points} 积分 · 抽奖次数 ${s.lotteryTickets} 次',
                         style: const TextStyle(
                             fontSize: 17,
                             height: 1.3,
@@ -5073,7 +5072,7 @@ class _LotteryPageState extends State<LotteryPage> {
                             color: ink)),
                     const SizedBox(height: 6),
                     const Text(
-                        '每次抽奖消耗 $lotteryCostPoints 积分；有抽奖资格时优先用资格免费抽。',
+                        '每次抽奖消耗 $lotteryCostPoints 积分；有抽奖次数时优先使用。',
                         textAlign: TextAlign.center,
                         style: TextStyle(
                             color: subInk, fontSize: 12, height: 1.5)),
@@ -5134,8 +5133,8 @@ class _LotteryPageState extends State<LotteryPage> {
               const SizedBox(height: 16),
               const Text(
                 '规则：奖品为Aimely Plus 天数、补签卡或积分，抽中立即到账；Aimely Plus 天数两个人一起生效并同步给对方。'
-                '积分可通过每日双人打卡获得，抽奖资格可用200积分在打卡页兑换。'
-                '积分与奖品不是现金，不能提现。',
+                '积分可通过每日双人打卡获得，抽奖次数可用200积分在打卡页兑换。'
+                '积分仅限 Aimely 内使用。',
                 style: TextStyle(color: subInk, fontSize: 12, height: 1.6),
               ),
             ],
@@ -5192,7 +5191,7 @@ class AboutPage extends StatelessWidget {
                 Text('版本 v$appVersion',
                     style: TextStyle(color: subInk)),
                 SizedBox(height: 6),
-                Text('手绘贴纸风 UI 为自绘实现。以下为主要开源组件与字体，感谢开源社区。',
+                Text('感谢以下开源组件与字体。',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: subInk, fontSize: 12, height: 1.6)),
               ],
@@ -5216,7 +5215,7 @@ class AboutPage extends StatelessWidget {
                 SizedBox(height: 6),
                 Text('官方 QQ 群：1109731425',
                     style: TextStyle(color: subInk, height: 1.5)),
-                Text('来群里反馈问题、提想法，还有新版本抢先体验。',
+                Text('来群里反馈问题、提想法，第一时间收到新版本消息。',
                     style: TextStyle(
                         color: subInk, fontSize: 12, height: 1.5)),
               ],
@@ -5488,17 +5487,17 @@ class CheckinPage extends StatelessWidget {
               const Text('积分能换什么',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
               const SizedBox(height: 4),
-              Text('当前 ${s.points} 积分 · 补签卡 ${s.makeupCards} 张 · 抽奖资格 ${s.lotteryTickets} 次 · 月卡资格 ${s.monthCardQuals} 个',
+              Text('当前 ${s.points} 积分 · 补签卡 ${s.makeupCards} 张 · 抽奖次数 ${s.lotteryTickets} 次',
                   style: const TextStyle(color: subInk, fontSize: 12)),
               const SizedBox(height: 12),
               _exchangeRow(context, '补签卡 ×1', '50 积分 · 立即到账，断签时补昨天',
                   () => toast(context, s.exchangePoints('makeup'))),
-              _exchangeRow(context, '抽奖资格 ×1', '200 积分 · 活动开启后参与抽奖',
+              _exchangeRow(context, '抽奖次数 ×1', '200 积分 · 在积分抽奖中使用',
                   () => toast(context, s.exchangePoints('lottery'))),
-              _exchangeRow(context, 'Aimely Plus 月卡资格', '520 积分 · 运营核对后发Aimely Plus 兑换码',
+              _exchangeRow(context, 'Aimely Plus 30天', '520 积分 · 兑换后立即开通，两个人一起生效',
                   () => toast(context, s.exchangePoints('month'))),
               const SizedBox(height: 4),
-              const Text('积分来源：每日签到 +5（Aimely Plus +10），双方齐签 +10（Aimely Plus +20），里程碑 7/30/100/365 天分别 +70/+150/+300/+520。积分不是现金，不能提现。',
+              const Text('积分来源：每日签到 +5（Aimely Plus +10），双方齐签 +10（Aimely Plus +20），里程碑 7/30/100/365 天分别 +70/+150/+300/+520。积分仅限 Aimely 内使用。',
                   style: TextStyle(color: subInk, fontSize: 12, height: 1.6)),
               const SizedBox(height: 12),
               SizedBox(width: double.infinity, child: CuteButton(
@@ -5509,10 +5508,8 @@ class CheckinPage extends StatelessWidget {
             ])),
             const SizedBox(height: 14),
             const Text(
-              '活动规则：双方每天都签到才计连续天数；断签可用补签卡/50积分/会员免费补昨天。'
-              '积分兑换：50分=补签卡1张，200分=抽奖资格1次，520分=Aimely Plus 月卡资格1个；积分不是现金，不承诺必得现金奖励。'
-              '奖池与兑换由Aimely Plus 等运营收入覆盖，具体兑换以运营核对与当期规则为准。'
-              '刷签、改系统时间等作弊行为取消资格。',
+              '双方每天都签到才计连续天数；断签可用补签卡、50积分或 Aimely Plus 免费补昨天。'
+              '积分可兑换补签卡、抽奖次数和 Aimely Plus。积分仅限 Aimely 内使用。',
               style: TextStyle(color: subInk, fontSize: 12, height: 1.6),
             ),
           ]);
@@ -5627,8 +5624,7 @@ class _MemberPageState extends State<MemberPage> {
       if (_alipayAppId.isEmpty || _alipayOrderApi.isEmpty) {
         _payDialog(
           '支付宝支付 · ${plan.$1} ${plan.$2}',
-          '支付宝App支付签约中，签约通过填入APPID后开通。\n\n'
-          '现在可以先用微信支付开通；本次不会扣款，也不会开通Aimely Plus。',
+          '支付宝支付暂未开放，请使用微信支付开通。',
         );
       } else {
         // 已配置 APPID 与下单接口后, 在此接支付宝 SDK:
@@ -5636,8 +5632,7 @@ class _MemberPageState extends State<MemberPage> {
         // -> SDK 调起支付宝 -> 服务端异步回调验真后开通会员并同步。
         _payDialog(
           '支付宝支付 · ${plan.$1} ${plan.$2}',
-          '支付宝已配置 APPID，待接入支付宝 SDK 调起支付。\n\n'
-          '本次不会扣款，也不会开通Aimely Plus；现在可以先用微信支付开通。',
+          '支付宝支付暂未开放，请使用微信支付开通。',
         );
       }
       return;
@@ -5659,10 +5654,7 @@ class _MemberPageState extends State<MemberPage> {
     if (!launched && mounted) {
       _payDialog(
         '微信支付 · ${plan.$1} ${plan.$2}',
-        '没能拉起微信收款小程序。\n\n'
-        '请确认：①本机已安装微信；②收款小程序已正式发布并声明明文 '
-        'Scheme 拉起（发布前此按钮不会生效）。\n\n'
-        '本次没有扣款，也没有开通Aimely Plus。',
+        '没能打开微信，请确认已安装微信后重试。',
       );
     }
   }
@@ -5700,7 +5692,7 @@ class _MemberPageState extends State<MemberPage> {
               const StickerIcon('star', size: 62),
               const SizedBox(width: 12),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(s.isMember ? 'Aimely Plus 生效中' : '免费版',
+                Text(s.isMember ? 'Aimely Plus 生效中' : '普通用户',
                     style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: ink)),
                 Text(s.memberLabel, style: const TextStyle(color: subInk)),
                 Text('积分 ${s.points} · 补签卡 ${s.makeupCards}',
@@ -5748,8 +5740,14 @@ class _MemberPageState extends State<MemberPage> {
                           color: _plan == e.key ? cutePink : pinkSoft, width: 2.5),
                     ),
                     child: Column(children: [
-                      Text(e.value.$1,
-                          style: const TextStyle(fontWeight: FontWeight.w900, color: ink)),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(e.value.$1,
+                            maxLines: 1,
+                            softWrap: false,
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w900, color: ink)),
+                      ),
                       FittedBox(
                         fit: BoxFit.scaleDown,
                         child: Text(e.value.$2,
@@ -5823,7 +5821,7 @@ class _MemberPageState extends State<MemberPage> {
                   children: [
                     Text('积分兑换 · 当前 ${s.points} 积分',
                         style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
-                    const Text('50分换补签卡 · 200分换抽奖资格 · 520分换Aimely Plus 月卡资格',
+                    const Text('50分换补签卡 · 200分换抽奖次数 · 520分换 Aimely Plus 30天',
                         style: TextStyle(color: subInk, fontSize: 12)),
                   ],
                 )),
@@ -5831,12 +5829,7 @@ class _MemberPageState extends State<MemberPage> {
               ])),
             const SizedBox(height: 14),
             const Text(
-              '收款说明：点「微信支付开通」会拉起微信收款小程序，在小程序里完成微信支付，'
-              'Aimely Plus 费经微信支付商户号结算到经营者结算账户（费率以签约类目为准）。'
-              '情侣码与所选套餐会自动带过去，付完切回 App，Aimely Plus 自动同步到你们的 Aimely；'
-              '开通以服务端支付回调验真为准。收款小程序正式发布后此按钮才生效，'
-              '未发布前点击不会扣款、不会开通。支付宝App支付签约中，签约通过填入APPID后开通。'
-              '价格为当前定价方案，正式售卖前可在后台调整。',
+              'Aimely Plus 开通后两个人一起生效。支付完成返回 Aimely，即可查看生效状态。',
               style: TextStyle(color: subInk, fontSize: 12, height: 1.6),
             ),
           ]);

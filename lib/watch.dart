@@ -163,7 +163,7 @@ const _presets = [
       'https://archive.org/download/ElephantsDream/ed_1024.mp4'),
   _Preset('钢铁之泪 Tears of Steel',
       'https://archive.org/download/Tears-of-Steel/tears_of_steel_720p.mp4'),
-  _Preset('花开延时（短片测试）',
+  _Preset('花开延时（短片）',
       'https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4'),
 ];
 
