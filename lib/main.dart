@@ -29,6 +29,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'photo_store.dart';
 import 'sticker.dart';
+import 'amap_config.dart';
 import 'sync.dart';
 import 'update.dart';
 import 'watch.dart';
@@ -3684,7 +3685,21 @@ class LocationPage extends StatelessWidget {
               height: 380,
               child: Stack(
                 children: [
-                  Positioned.fill(child: CustomPaint(painter: _MapPainter())),
+                  Positioned.fill(
+                    child: AmapConfig.hasWebKey && Store.I.myLat != null
+                        ? Image.network(
+                            AmapConfig.staticMapUrl(
+                              lat: Store.I.myLat!,
+                              lng: Store.I.myLng!,
+                              partnerLat: Store.I.partnerLat,
+                              partnerLng: Store.I.partnerLng,
+                            ),
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) =>
+                                CustomPaint(painter: _MapPainter()),
+                          )
+                        : CustomPaint(painter: _MapPainter()),
+                  ),
                   if (Store.I.myLat != null)
                     Positioned(left: 70, top: 190, child: _pin(Store.I.displayMe, blue)),
                   if (Store.I.partnerLat != null)
