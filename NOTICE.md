@@ -15,3 +15,7 @@
 - **shared_preferences**：BSD 3-Clause License（Flutter 官方插件）
 
 各库的完整许可文本随 pub 依赖一同分发，可在 App 内「我的 → 关于与开源许可」查看 Flutter 自动汇总的许可页。
+- **video_player**（Flutter 官方插件，BSD 3-Clause）：一起看片视频播放
+- **web_socket_channel**（BSD 3-Clause）：一起看片同步通道
+- 一起看片同步走 EMQX 公开 MQTT 服务器 broker.emqx.io（公共服务，房间码即频道）；
+  预置片子为 Blender Foundation 开源电影（CC-BY）直链。

@@ -12,6 +12,8 @@ import 'package:hux/hux.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:ui_core/ui_core.dart' as ui;
 
+import 'watch.dart';
+
 const cream = Color(0xFFFFF8F0);
 const ink = Color(0xFF3A3340);
 const subInk = Color(0xFF8A7F92);
@@ -877,6 +879,22 @@ class DiscoverPage extends StatelessWidget {
               ),
               _bigEntry(
                 context,
+                Icons.movie_outlined,
+                '一起看片',
+                '同房间同步播放 · 弹幕聊天',
+                pinkSoft,
+                pink,
+                () => push(
+                  context,
+                  WatchPage(
+                    me: Store.I.me,
+                    ta: Store.I.ta,
+                    defaultRoom: Store.I.syncCode.replaceAll(' ', ''),
+                  ),
+                ),
+              ),
+              _bigEntry(
+                context,
                 Icons.celebration_outlined,
                 '情侣纪念日',
                 '在一起天数 · 重要日子倒数',
@@ -1722,10 +1740,17 @@ class _ToolsPageState extends State<ToolsPage> {
           _tool(
             Icons.movie_outlined,
             '一起看片',
-            '同步播放 · 连麦吐槽',
+            '同房间同步播放 · 弹幕聊天',
             pinkSoft,
             pink,
-            () => toast(context, '已创建一起看房间（演示）'),
+            () => push(
+              context,
+              WatchPage(
+                me: Store.I.me,
+                ta: Store.I.ta,
+                defaultRoom: Store.I.syncCode.replaceAll(' ', ''),
+              ),
+            ),
           ),
           const SizedBox(height: 6),
           clayCard(

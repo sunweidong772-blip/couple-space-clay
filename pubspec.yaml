@@ -1,7 +1,7 @@
 name: couple_space
 description: "情侣空间 — 公开使用的双人空间：定位轨迹、自动报备、点菜、心动日常、纪念日。UI 基于开源 clay_ui (BSD-3) 与 Hux (MIT)。"
 publish_to: "none"
-version: 1.0.0+1
+version: 1.1.0+2
 
 environment:
   sdk: ^3.13.0
@@ -17,6 +17,8 @@ dependencies:
   ui_core: ^3.7.0
   lucide_icons_flutter: ^4.0.5
   shared_preferences: ^2.3.4
+  video_player: ^2.9.0
+  web_socket_channel: ^3.0.1
 
 flutter:
   uses-material-design: true

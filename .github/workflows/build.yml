@@ -18,6 +18,7 @@ jobs:
           cp -r /tmp/libbak lib
           cp /tmp/pubspec.bak pubspec.yaml
           sed -i 's/android:label="couple_space"/android:label="情侣空间"/' android/app/src/main/AndroidManifest.xml || true
+          python3 -c "p='android/app/src/main/AndroidManifest.xml';s=open(p).read();s=s if 'INTERNET' in s else s.replace('<application','<uses-permission android:name=\"android.permission.INTERNET\"/>\\n    <application',1);s=s if 'usesCleartextTraffic' in s else s.replace('<application','<application android:usesCleartextTraffic=\"true\"',1);open(p,'w').write(s);print(open(p).read())"
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings || true
       - run: flutter build apk --release
