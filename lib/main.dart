@@ -260,7 +260,9 @@ class _CapsuleNav extends StatelessWidget {
 
 // ---------- 通用小件 ----------
 
-Widget pageTitle(String title, [String? sub]) => Padding(
+Widget pageTitle(String title, [String? sub]) => Align(
+  alignment: Alignment.centerLeft,
+  child: Padding(
   padding: const EdgeInsets.fromLTRB(20, 14, 20, 6),
   child: Column(
     crossAxisAlignment: CrossAxisAlignment.start,
@@ -280,10 +282,11 @@ Widget pageTitle(String title, [String? sub]) => Padding(
         ),
     ],
   ),
+  ),
 );
 
-Widget clayCard({required Widget child, Color? color, VoidCallback? onTap}) =>
-    clay.ClayCard(color: color, onTap: onTap, child: child);
+Widget clayCard({required Widget child, Color? color, VoidCallback? onTap, EdgeInsetsGeometry? padding}) =>
+    clay.ClayCard(color: color, onTap: onTap, padding: padding ?? const EdgeInsets.all(20), child: child);
 
 Widget iconTile(IconData icon, Color bg, Color fg, [double size = 44]) =>
     clay.ClayIconTile(
@@ -609,6 +612,7 @@ class _Entry extends StatelessWidget {
   @override
   Widget build(BuildContext context) => clayCard(
     onTap: onTap,
+    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
     child: Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
@@ -616,7 +620,9 @@ class _Entry extends StatelessWidget {
         const SizedBox(height: 8),
         Text(
           label,
-          style: const TextStyle(fontSize: 12, color: ink, fontWeight: FontWeight.w600),
+          textAlign: TextAlign.center,
+          maxLines: 1,
+          style: const TextStyle(fontSize: 11.5, color: ink, fontWeight: FontWeight.w600),
         ),
       ],
     ),
