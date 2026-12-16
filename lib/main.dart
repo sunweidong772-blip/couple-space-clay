@@ -272,7 +272,7 @@ Widget pageTitle(String title, [String? sub]) => Padding(
   ),
 );
 
-Widget clayCard(Widget child, {Color? color, VoidCallback? onTap}) =>
+Widget clayCard({required Widget child, Color? color, VoidCallback? onTap}) =>
     clay.ClayCard(color: color, onTap: onTap, child: child);
 
 Widget iconTile(IconData icon, Color bg, Color fg, [double size = 44]) =>
