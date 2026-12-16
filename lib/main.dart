@@ -3921,6 +3921,62 @@ class MemberPage extends StatefulWidget {
 
 class _MemberPageState extends State<MemberPage> {
   String _plan = 'quarter';
+  final _redeemCtrl = TextEditingController();
+  bool _redeeming = false;
+
+  @override
+  void dispose() {
+    _redeemCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _redeem() async {
+    final code = _redeemCtrl.text.trim();
+    if (code.isEmpty) {
+      _payDialog('兑换码', '先输入兑换码再点兑换哦。');
+      return;
+    }
+    if (!Store.I.loggedIn) {
+      _payDialog('兑换码', '请先到「我的 → 账号与登录」用邮箱验证码登录，再回来兑换。');
+      return;
+    }
+    if (!Store.I.bound) {
+      _payDialog('兑换码', '请先绑定另一半，会员是开通给你们两个人的。');
+      return;
+    }
+    setState(() => _redeeming = true);
+    try {
+      final res = await Supabase.instance.client.functions.invoke(
+        'redeem-code',
+        body: {'code': code, 'coupleCode': Store.I.coupleCode},
+      );
+      final data = res.data as Map<String, dynamic>?;
+      if (data?['ok'] == true) {
+        final plan = data!['plan'] as String? ?? 'month';
+        final until = DateTime.tryParse(data['memberUntil'] as String? ?? '');
+        if (until != null) {
+          Store.I.memberPlan = plan;
+          Store.I.memberUntil = until;
+          await Store.I.save();
+          SyncService.I.publish({
+            'type': 'member',
+            'plan': plan,
+            'memberUntil': until.toIso8601String(),
+          });
+        }
+        _redeemCtrl.clear();
+        if (mounted) {
+          _payDialog('兑换成功', '${data['message'] ?? '会员已开通'}，你们两个人都生效啦。');
+        }
+      } else if (mounted) {
+        _payDialog('兑换码', '${data?['message'] ?? '兑换失败，稍后再试'}');
+      }
+    } catch (_) {
+      if (mounted) _payDialog('兑换码', '兑换失败，检查网络后稍后再试。');
+    } finally {
+      if (mounted) setState(() => _redeeming = false);
+    }
+  }
   static const _plans = <String, (String, String, String)>{
     'month': ('月卡', '¥12', '30天'),
     'quarter': ('季卡', '¥30', '90天 · 约¥10/月'),
@@ -4080,6 +4136,32 @@ class _MemberPageState extends State<MemberPage> {
               onPressed: () => _pay('支付宝'),
               child: const Text('支付宝开通'),
             )),
+            const SizedBox(height: 14),
+            clayCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('兑换码开通',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
+              const SizedBox(height: 4),
+              const Text('有兑换码？输进来直接开通会员，两个人一起生效。',
+                  style: TextStyle(color: subInk, fontSize: 12)),
+              const SizedBox(height: 10),
+              Row(children: [
+                Expanded(child: TextField(
+                  controller: _redeemCtrl,
+                  textCapitalization: TextCapitalization.characters,
+                  decoration: const InputDecoration(
+                    hintText: '输入兑换码',
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.all(Radius.circular(16))),
+                    isDense: true,
+                  ),
+                )),
+                const SizedBox(width: 10),
+                CuteButton(
+                  onPressed: _redeeming ? null : _redeem,
+                  child: Text(_redeeming ? '兑换中…' : '兑换'),
+                ),
+              ]),
+            ])),
             const SizedBox(height: 14),
             const Text(
               '收款说明：点「微信支付开通」会拉起微信收款小程序，在小程序里完成微信支付，'
