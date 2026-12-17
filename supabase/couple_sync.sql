@@ -53,6 +53,12 @@ begin
     delete from public.couple_sync_messages
      where sender = uid and type = p_type;
   end if;
+  -- 报备同文案只留最新一份, 回退重拉不再把打开/WiFi 刷屏
+  if p_type = 'report' then
+    delete from public.couple_sync_messages
+     where sender = uid and type = 'report'
+       and payload->>'text' = p_payload->>'text';
+  end if;
   if p_type = 'ack' then
     delete from public.couple_sync_messages
      where sender = uid and type = 'ack'

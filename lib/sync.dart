@@ -288,22 +288,21 @@ class SyncService {
       _pendingAck.remove('${m['ackMid'] ?? ''}');
       return;
     }
-    // 必须送达类消息收到就回执, 发送方没收到回执会重试
-    // (旧版 QoS1 发完就不管, 半开连接时聊天直接消失)
-    final ackMid = m['mid'] as String? ?? '';
-    if (ackMid.isNotEmpty &&
-        const {'chat', 'consent_request', 'consent_reply', 'checkin',
-          'consent_state'}.contains(m['type'])) {
-      publish({'type': 'ack', 'ackMid': ackMid});
-    }
     final mid = m['mid'] as String? ?? '';
     final key = mid.isNotEmpty
         ? 'mid:$mid'
         : '${m['from']}|${m['type']}|${m['ts']}';
     // member 是服务端保留消息(无 ts), 不去重, 每次开通都要处理
-    if (m['type'] != 'member' && !_seenKeys.add(key)) return;
+    final dup = m['type'] != 'member' && !_seenKeys.add(key);
     if (_seenKeys.length > 500) _seenKeys.remove(_seenKeys.first);
-    onPartner?.call(m);
+    if (!dup) onPartner?.call(m);
+    // 处理完再回执: 旧版先回执后处理, 处理被吞发送方也停重试
+    if (mid.isNotEmpty &&
+        const {'chat', 'consent_request', 'consent_reply', 'checkin',
+          'consent_state'}.contains(m['type'])) {
+      publish({'type': 'ack', 'ackMid': mid});
+    }
+    if (dup) return;
     final inboxTopic = m['_inboxTopic'] as String? ?? '';
     if (inboxTopic.isNotEmpty) _mqtt?.clearRetained(inboxTopic);
     // 对方上线/打招呼时回一份自己的状态, 让对方立刻看到 WiFi/电量/位置

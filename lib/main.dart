@@ -244,7 +244,8 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   // 数据库同步通道游标: 已拉到的最大消息 id, 持久化防重复/防漏
   int _syncCursor = 0;
   bool _syncCursorInit = false;
-  bool _syncRewindDone = false; // v1.5.26 一次性回退游标补收被跳过的聊天
+  bool _syncRewindDone = false; // v1.5.27 一次性回退游标补收漏掉的聊天
+  int _lastOpenReportAt = 0; // 打开 App 报备节流, 防反复开关刷屏
   bool _syncPolling = false;
   Timer? _syncPollTimer;
   bool dbSyncOk = false; // 数据库通道最近一次拉取是否成功
@@ -959,7 +960,9 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     unreadChat = p.getInt('unreadChat') ?? 0;
     _syncCursor = p.getInt('syncCursor') ?? 0;
     _syncCursorInit = p.getBool('syncCursorInit') ?? false;
-    _syncRewindDone = p.getBool('syncRewindV1526') ?? false;
+    _syncRewindDone = p.getBool('syncRewindV1527') ?? false;
+    myWifi = p.getString('myWifi') ?? '';
+    _lastOpenReportAt = p.getInt('lastOpenReportAt') ?? 0;
     if (!_syncRewindDone && _syncCursor > 0) {
       // v1.5.25 首次拉取把事件类(聊天)跳过却推进游标, 对方离线/
       // 升级期间发的聊天永久漏收。回退一段重拉, seenMids 去重。
@@ -1067,7 +1070,9 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     await p.setInt('unreadChat', unreadChat);
     await p.setInt('syncCursor', _syncCursor);
     await p.setBool('syncCursorInit', _syncCursorInit);
-    await p.setBool('syncRewindV1526', true);
+    await p.setBool('syncRewindV1527', true);
+    await p.setString('myWifi', myWifi);
+    await p.setInt('lastOpenReportAt', _lastOpenReportAt);
     await p.setStringList('seenMids', seenMids.toList());
     await p.setStringList('declinedConsent', declinedConsent.toList());
     _syncToAccount();
@@ -1870,6 +1875,9 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     if (coupleCode.isEmpty || _syncPolling) return;
     _syncPolling = true;
     try {
+      // 一次拉完所有页: 旧版每 5 秒只拉 100 条, 状态/报备多时
+      // 聊天排在后面要等好几轮, 看起来像发不过去
+      for (var page = 0; page < 5; page++) {
       final data = await sb.rpc('fetch_couple_messages',
           params: {'p_after_id': _syncCursor});
       if (data is! Map) return;
@@ -1909,6 +1917,8 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         save();
       }
       notifyListeners();
+      if (msgs is! List || msgs.length < 100) break;
+      }
     } catch (_) {
       dbSyncOk = false;
     } finally {
@@ -2055,23 +2065,41 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         break; // 身份/称呼已在上面解析
       case 'report':
         final t = m['text'] as String? ?? '';
-        if (t.isNotEmpty) {
-          _notifyIfBackground(t);
-          timeline.add(ChatItem(t,
-              mine: false, time: _hhmm(DateTime.now()), isReport: true));
-          save();
+        // 报备持久去重: 旧版无去重, 回退重拉/多通道把同一条
+        // 打开/WiFi 报备在时间线刷四五遍
+        if (t.isNotEmpty && !_seenMid(m['mid'] as String? ?? '')) {
+          final rts = (m['ts'] as num?)?.toInt() ?? 0;
+          final rtime = _hhmm(rts > 0
+              ? DateTime.fromMillisecondsSinceEpoch(rts)
+              : DateTime.now());
+          final dup = timeline.any((e) =>
+              e.isReport && !e.mine && e.text == t && e.time == rtime);
+          if (!dup) {
+            _notifyIfBackground(t);
+            timeline.add(ChatItem(t,
+                mine: false, time: rtime, isReport: true,
+                mid: m['mid'] as String? ?? ''));
+            save();
+          }
         }
         break;
       case 'chat':
         final t = m['text'] as String? ?? '';
-        if (t.isNotEmpty && !_seenMid(m['mid'] as String? ?? '')) {
+        final cmid = m['mid'] as String? ?? '';
+        final cts = (m['ts'] as num?)?.toInt() ?? 0;
+        final ctime = _hhmm(cts > 0
+            ? DateTime.fromMillisecondsSinceEpoch(cts)
+            : DateTime.now());
+        // 以时间线本身为准去重: seenMids 记过但时间线没落盘时
+        // 旧版永久吞掉这条聊天; 现在没显示就补显示
+        final shown = timeline.any((e) =>
+            !e.mine && !e.isReport &&
+            ((cmid.isNotEmpty && e.mid == cmid) ||
+             (e.mid.isEmpty && e.text == t && e.time == ctime)));
+        if (t.isNotEmpty && !shown) {
+          _seenMid(cmid);
           _notifyChat(t);
-          final cts = (m['ts'] as num?)?.toInt() ?? 0;
-          timeline.add(ChatItem(t,
-              mine: false,
-              time: _hhmm(cts > 0
-                  ? DateTime.fromMillisecondsSinceEpoch(cts)
-                  : DateTime.now())));
+          timeline.add(ChatItem(t, mine: false, time: ctime, mid: cmid));
           save();
         }
         break;
@@ -2443,7 +2471,12 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     save();
     if (coupleCode.isNotEmpty) SyncService.I.publishStatus();
     if (report && consentEffective('自动报备')) {
-      SyncService.I.publishReport('$displayMe 打开了 Aimely');
+      // 打开报备 30 分钟内只发一次: 反复开关/升级重开不再刷屏
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      if (nowMs - _lastOpenReportAt > 30 * 60 * 1000) {
+        _lastOpenReportAt = nowMs;
+        SyncService.I.publishReport('$displayMe 打开了 Aimely');
+      }
     }
   }
 
@@ -2626,18 +2659,23 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
 
 class ChatItem {
   const ChatItem(this.text,
-      {required this.mine, required this.time, this.isReport = false});
+      {required this.mine, required this.time, this.isReport = false,
+      this.mid = ''});
   final String text;
   final bool mine;
   final String time;
   final bool isReport;
-  Map<String, dynamic> toJson() =>
-      {'text': text, 'mine': mine, 'time': time, 'isReport': isReport};
+  final String mid;
+  Map<String, dynamic> toJson() => {
+        'text': text, 'mine': mine, 'time': time,
+        'isReport': isReport, 'mid': mid,
+      };
   factory ChatItem.fromJson(Map<String, dynamic> j) => ChatItem(
         j['text'] as String? ?? '',
         mine: j['mine'] == true,
         time: j['time'] as String? ?? '',
         isReport: j['isReport'] == true,
+        mid: j['mid'] as String? ?? '',
       );
 }
 
