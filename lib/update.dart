@@ -1,4 +1,4 @@
-// 自动检查更新: 启动时查仓库 version.json, 有新版在 App 内直下 APK 文件
+// 自动检查更新: 国内免 VPN 多源查版本(Supabase/镜像/jsDelivr), 有新版 App 内镜像直下 APK
 // 并拉起安装, 不跳 GitHub 页面; Web/失败时用浏览器直下 APK 文件链接兜底。
 import 'dart:convert';
 import 'dart:typed_data';
@@ -10,22 +10,91 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'download_store.dart';
 
-const appVersion = '1.5.8';
-const appBuild = 18;
-const _versionUrl =
-    'https://raw.githubusercontent.com/sunweidong772-blip/couple-space-clay/main/version.json';
+const appVersion = '1.5.9';
+const appBuild = 19;
+// 国内免 VPN 多源: Supabase RPC(主, App 本就连它) -> GitHub 加速镜像 -> jsDelivr -> 直连兜底
+const _supabaseUrl = 'https://jduouhfpbcocthcgrvhd.supabase.co';
+const _supabaseKey = 'sb_publishable_8Bfuno5NA5yiZwVbQBU6Hw_3uJ10yg6';
+const _versionUrls = [
+  'https://gh-proxy.com/https://raw.githubusercontent.com/sunweidong772-blip/couple-space-clay/main/version.json',
+  'https://gcore.jsdelivr.net/gh/sunweidong772-blip/couple-space-clay@main/version.json',
+  'https://fastly.jsdelivr.net/gh/sunweidong772-blip/couple-space-clay@main/version.json',
+  'https://cdn.jsdelivr.net/gh/sunweidong772-blip/couple-space-clay@main/version.json',
+  'https://gh.ddlc.top/https://raw.githubusercontent.com/sunweidong772-blip/couple-space-clay/main/version.json',
+  'https://raw.githubusercontent.com/sunweidong772-blip/couple-space-clay/main/version.json',
+];
+// APK 下载加速镜像前缀(实测可下), 直连放最后兜底
+const _apkMirrors = [
+  'https://gh-proxy.com/',
+  'https://gh.ddlc.top/',
+  'https://gh-proxy.org/',
+  '',
+];
+
+Future<Map<String, dynamic>?> _fetchVersion() async {
+  // 1) Supabase RPC get_app_version
+  try {
+    final r = await http
+        .post(Uri.parse('$_supabaseUrl/rest/v1/rpc/get_app_version'),
+            headers: {
+              'apikey': _supabaseKey,
+              'Authorization': 'Bearer $_supabaseKey',
+              'Content-Type': 'application/json',
+            },
+            body: '{}')
+        .timeout(const Duration(seconds: 6));
+    if (r.statusCode == 200) {
+      final j = jsonDecode(utf8.decode(r.bodyBytes));
+      if (j is Map<String, dynamic> && j['build'] != null) return j;
+    }
+  } catch (_) {}
+  // 2) version.json 多镜像依次试, 带时间戳防缓存
+  final bust = DateTime.now().millisecondsSinceEpoch;
+  for (final u in _versionUrls) {
+    try {
+      final r = await http
+          .get(Uri.parse('$u?t=$bust'))
+          .timeout(const Duration(seconds: 6));
+      if (r.statusCode != 200) continue;
+      final j = jsonDecode(utf8.decode(r.bodyBytes));
+      if (j is Map<String, dynamic> && j['build'] != null) return j;
+    } catch (_) {}
+  }
+  return null;
+}
+
+List<String> _downloadCandidates(Map<String, dynamic> j) {
+  final urls = <String>[];
+  final list = j['downloadUrls'];
+  if (list is List) {
+    for (final e in list) {
+      if ('$e'.isNotEmpty) urls.add('$e');
+    }
+  }
+  final single = '${j['downloadUrl'] ?? ''}';
+  if (single.isNotEmpty && !urls.contains(single)) urls.add(single);
+  final out = <String>[];
+  for (final u in urls) {
+    if (u.contains('github.com/')) {
+      for (final m in _apkMirrors) {
+        final c = '$m$u';
+        if (!out.contains(c)) out.add(c);
+      }
+    } else if (!out.contains(u)) {
+      out.add(u);
+    }
+  }
+  return out;
+}
 
 Future<void> checkUpdate(BuildContext context, {bool manual = false}) async {
   try {
-    final r = await http
-        .get(Uri.parse(_versionUrl))
-        .timeout(const Duration(seconds: 8));
-    if (r.statusCode != 200) throw Exception('http ${r.statusCode}');
-    final j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+    final j = await _fetchVersion();
+    if (j == null) throw Exception('all version sources failed');
     final latestBuild = (j['build'] as num?)?.toInt() ?? 0;
     final latestVersion = '${j['version'] ?? ''}';
     final changelog = '${j['changelog'] ?? ''}';
-    final downloadUrl = '${j['downloadUrl'] ?? ''}';
+    final downloadUrls = _downloadCandidates(j);
     if (!context.mounted) return;
     if (latestBuild <= appBuild || latestVersion == appVersion) {
       if (manual) {
@@ -48,7 +117,7 @@ Future<void> checkUpdate(BuildContext context, {bool manual = false}) async {
           FilledButton(
             onPressed: () {
               Navigator.pop(ctx);
-              _downloadAndInstall(context, downloadUrl);
+              _downloadAndInstall(context, downloadUrls);
             },
             child: const Text('下载更新'),
           ),
@@ -66,7 +135,7 @@ Future<void> checkUpdate(BuildContext context, {bool manual = false}) async {
 
 /// App 内直下 APK 文件(带进度), 下完拉起系统安装; 不打开 GitHub 页面。
 Future<void> _downloadAndInstall(
-    BuildContext context, String downloadUrl) async {
+    BuildContext context, List<String> downloadUrls) async {
   final progress = ValueNotifier<double?>(null);
   var cancelled = false;
   showDialog<void>(
@@ -98,22 +167,42 @@ Future<void> _downloadAndInstall(
       ],
     ),
   );
+  final downloadUrl = downloadUrls.isEmpty ? '' : downloadUrls.first;
   try {
-    final client = http.Client();
-    final req = http.Request('GET', Uri.parse(downloadUrl));
-    final resp = await client.send(req);
-    if (resp.statusCode != 200) throw Exception('http ${resp.statusCode}');
-    final total = resp.contentLength ?? 0;
-    final chunks = <int>[];
-    await for (final chunk in resp.stream) {
-      if (cancelled) {
+    List<int>? chunks;
+    Object? lastErr;
+    for (final url in downloadUrls) {
+      if (cancelled) return;
+      progress.value = null;
+      try {
+        final client = http.Client();
+        final req = http.Request('GET', Uri.parse(url));
+        final resp = await client
+            .send(req)
+            .timeout(const Duration(seconds: 20));
+        if (resp.statusCode != 200) {
+          client.close();
+          throw Exception('http ${resp.statusCode}');
+        }
+        final total = resp.contentLength ?? 0;
+        final buf = <int>[];
+        await for (final chunk in resp.stream) {
+          if (cancelled) {
+            client.close();
+            return;
+          }
+          buf.addAll(chunk);
+          if (total > 0) progress.value = buf.length / total;
+        }
         client.close();
-        return;
+        if (buf.length < 1024 * 1024) throw Exception('file too small');
+        chunks = buf;
+        break;
+      } catch (e) {
+        lastErr = e; // 换下一个镜像继续
       }
-      chunks.addAll(chunk);
-      if (total > 0) progress.value = chunks.length / total;
     }
-    client.close();
+    if (chunks == null) throw lastErr ?? Exception('download failed');
     final path = await saveApkBytes(Uint8List.fromList(chunks));
     if (!context.mounted) return;
     Navigator.of(context).pop(); // 关进度框

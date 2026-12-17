@@ -31,6 +31,7 @@ UI 奶油风，基于开源设计库：
 
 ## 发版清单（每版必做）
 
-1. 先建 GitHub Release 传 `Aimely-vX.Y.Z.apk`，实测直链可下载，再更新 `version.json`（build +1）。
+1. 先建 GitHub Release 传 `Aimely-vX.Y.Z.apk`，实测直链可下载，再更新 `version.json`（build +1，`downloadUrls` 写镜像直链）。
+   国内免 VPN 更新链路：App 检查更新依次试 Supabase RPC `get_app_version` → gh-proxy.com 镜像 → jsDelivr(gcore/fastly/cdn) → gh.ddlc.top → raw 直连；APK 下载依次试 gh-proxy.com / gh.ddlc.top / gh-proxy.org 镜像 → 直连。发版后须在 Supabase 更新 `app_version` 表一行（见 `supabase/app_version.sql`），并 purge jsDelivr 缓存：https://purge.jsdelivr.net/gh/sunweidong772-blip/couple-space-clay@main/version.json
 2. 同步产品主页 `docs/index.html`：下载链接、当前版本、更新日志新增本版完整条目（每版写全，不删旧版）。
 3. 交付附已修复清单，未真机验证不称跑通。
