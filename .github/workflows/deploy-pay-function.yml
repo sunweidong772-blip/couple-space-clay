@@ -1,0 +1,64 @@
+name: Deploy pay Edge Function
+
+# workers.dev 国内连不上，支付接口改部署到 Supabase Edge Function（supabase.co）。
+# 手动触发：把已有 GitHub Secrets 同步为 Edge Function Secrets，再部署函数。
+# 需要先在 GitHub Secrets 里有 SUPABASE_ACCESS_TOKEN（Supabase 控制台
+# Account Settings -> Access Tokens 创建后粘进 GitHub，值不经过聊天）。
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: jduouhfpbcocthcgrvhd
+      WX_APP_SECRET: ${{ secrets.WX_APP_SECRET }}
+      WX_PAY_MCH_ID: ${{ secrets.WX_PAY_MCH_ID }}
+      WX_PAY_API_V3_KEY: ${{ secrets.WX_PAY_API_V3_KEY }}
+      WX_PAY_CERT_SERIAL: ${{ secrets.WX_PAY_CERT_SERIAL }}
+      WX_PAY_PRIVATE_KEY: ${{ secrets.WX_PAY_PRIVATE_KEY }}
+      ALIPAY_APP_ID: ${{ secrets.ALIPAY_APP_ID }}
+      ALIPAY_PRIVATE_KEY: ${{ secrets.ALIPAY_PRIVATE_KEY }}
+      ALIPAY_PUBLIC_KEY: ${{ secrets.ALIPAY_PUBLIC_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Check required secrets (names only)
+        run: |
+          missing=""
+          for n in SUPABASE_ACCESS_TOKEN WX_APP_SECRET WX_PAY_MCH_ID \
+                   WX_PAY_API_V3_KEY WX_PAY_CERT_SERIAL WX_PAY_PRIVATE_KEY; do
+            if [ -z "${!n}" ]; then missing="$missing $n"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "Missing GitHub Secrets:$missing"
+            exit 1
+          fi
+          echo "Required secrets present."
+      - name: Sync Edge Function secrets
+        run: |
+          supabase secrets set --project-ref "$PROJECT_REF" \
+            WX_PAY_APP_ID=wxdeba6931130eaed3 \
+            WX_APP_SECRET="$WX_APP_SECRET" \
+            WX_PAY_MCH_ID="$WX_PAY_MCH_ID" \
+            WX_PAY_API_V3_KEY="$WX_PAY_API_V3_KEY" \
+            WX_PAY_CERT_SERIAL="$WX_PAY_CERT_SERIAL" \
+            WX_PAY_PRIVATE_KEY="$WX_PAY_PRIVATE_KEY"
+          if [ -n "$ALIPAY_APP_ID" ] && [ -n "$ALIPAY_PRIVATE_KEY" ] && [ -n "$ALIPAY_PUBLIC_KEY" ]; then
+            supabase secrets set --project-ref "$PROJECT_REF" \
+              ALIPAY_APP_ID="$ALIPAY_APP_ID" \
+              ALIPAY_PRIVATE_KEY="$ALIPAY_PRIVATE_KEY" \
+              ALIPAY_PUBLIC_KEY="$ALIPAY_PUBLIC_KEY"
+          else
+            echo "Alipay secrets incomplete, skipping (alipayConfigured will be false)."
+          fi
+      - name: Deploy aimely-pay function (no JWT, pay callbacks have none)
+        run: supabase functions deploy aimely-pay --no-verify-jwt --project-ref "$PROJECT_REF"
+      - name: Health check
+        run: |
+          sleep 3
+          curl -sS -m 20 "https://${PROJECT_REF}.supabase.co/functions/v1/aimely-pay/health"
+          echo
