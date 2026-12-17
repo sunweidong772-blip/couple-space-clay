@@ -1,0 +1,28 @@
+name: Update app_version in Supabase
+# 发版后自动把 supabase/app_version.sql 同步到数据库, App 检查更新走 RPC
+on:
+  workflow_dispatch:
+  push:
+    paths: ['supabase/app_version.sql']
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: jduouhfpbcocthcgrvhd
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run app_version.sql via Management API
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, urllib.request
+          sql = open('supabase/app_version.sql').read()
+          req = urllib.request.Request(
+              f"https://api.supabase.com/v1/projects/{os.environ['PROJECT_REF']}/database/query",
+              data=json.dumps({'query': sql}).encode(),
+              headers={'Authorization': f"Bearer {os.environ['SUPABASE_ACCESS_TOKEN']}",
+                       'Content-Type': 'application/json'},
+              method='POST')
+          with urllib.request.urlopen(req, timeout=60) as r:
+              print(r.status, r.read()[:500])
+          PYEOF
