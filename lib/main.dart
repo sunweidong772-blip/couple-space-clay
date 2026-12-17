@@ -240,12 +240,18 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   bool rtConnected = false; // Supabase 备用通道是否连通
   RealtimeChannel? _rtChannel;
   String _rtCode = '';
+  int _rtLastTryMs = 0;
   String get syncStatusLabel {
     final mqtt = SyncService.I.brokerCount;
     final parts = <String>[
       if (mqtt > 0) '同步通道已连接($mqtt/2)',
       if (rtConnected) '备用通道已连接',
     ];
+    if (lastPartnerAt > 0) {
+      final sec =
+          (DateTime.now().millisecondsSinceEpoch - lastPartnerAt) ~/ 1000;
+      parts.add(sec < 90 ? '对方${sec}秒前有消息' : '对方${sec ~/ 60}分钟没消息');
+    }
     return parts.isEmpty ? '同步通道连接中…' : parts.join(' · ');
   }
   final List<ChatItem> timeline = [];
@@ -314,7 +320,8 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
 
   void publishConsentState() {
     if (coupleCode.isEmpty) return;
-    SyncService.I.publish({
+    // 同意状态必须送达: 丢了对方就一直等同意, 步数/电量/WiFi/天气全不显示
+    SyncService.I.publishReliable({
       'type': 'consent_state',
       'consent': {for (final k in consentKeys) k: toggles[k] ?? false},
     });
@@ -1035,6 +1042,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         _startSync();
         SyncService.I.ensureConnected();
         _startRealtime();
+        refreshMyStatus();
       }
       checkBindingStatus();
     }
@@ -1054,6 +1062,9 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       if (coupleCode.isNotEmpty) {
         SyncService.I.ensureConnected();
         _startRealtime();
+        // 每分钟重新采集电量/WiFi/位置/天气再发心跳,
+        // 旧版心跳只发启动时采集的旧值, 没采到就永远是空
+        refreshMyStatus();
       }
       if (partnerOnline &&
           DateTime.now().millisecondsSinceEpoch - lastPartnerAt > 90000) {
@@ -1683,7 +1694,15 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   void _startRealtime() {
     final sb = _sb;
     if (sb == null || coupleCode.isEmpty) return;
-    if (_rtChannel != null && _rtCode == coupleCode) return;
+    // 已连通才跳过; 通道死了(订阅失败/被关)要重建,
+    // 旧版只要建过就永远 return, 备用通道一死再也活不过来
+    if (_rtChannel != null && _rtCode == coupleCode && rtConnected) return;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    if (_rtChannel != null && _rtCode == coupleCode &&
+        nowMs - _rtLastTryMs < 30000) {
+      return; // 刚试过, 30 秒后再重建, 防疯狂重连
+    }
+    _rtLastTryMs = nowMs;
     final old = _rtChannel;
     if (old != null) {
       try { sb.removeChannel(old); } catch (_) {}
@@ -1715,6 +1734,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _broadcastSync(Map<String, dynamic> msg) {
+    if (!rtConnected) _startRealtime();
     final ch = _rtChannel;
     if (ch == null || _rtCode != coupleCode || coupleCode.isEmpty) return;
     try {
@@ -2062,7 +2082,12 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         notifyListeners();
         save();
         if (coupleCode.isNotEmpty) SyncService.I.publishStatus();
-      }, onError: (_) {});
+      }, onError: (_) {
+        // 没权限时流会报错, 清掉订阅标记, 授权后能重新订阅
+        // (旧版报错后 _stepSub 一直非空, 再授权也读不到步数)
+        _stepSub?.cancel();
+        _stepSub = null;
+      });
     } catch (_) {}
   }
 
@@ -2070,6 +2095,8 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     try {
       await Permission.activityRecognition.request();
     } catch (_) {}
+    await _stepSub?.cancel();
+    _stepSub = null;
     _startPedometer();
   }
 
@@ -2079,7 +2106,10 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     try {
       final uri = Uri.parse(
           'https://api.open-meteo.com/v1/forecast?latitude=$myLat&longitude=$myLng&current=temperature_2m,weather_code');
-      final r = await http.get(uri).timeout(const Duration(seconds: 8));
+      var r = await http.get(uri).timeout(const Duration(seconds: 12));
+      if (r.statusCode != 200) {
+        r = await http.get(uri).timeout(const Duration(seconds: 12));
+      }
       if (r.statusCode != 200) return;
       final cur = (jsonDecode(r.body) as Map)['current'] as Map?;
       if (cur == null) return;
@@ -2201,8 +2231,9 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       if (perm == LocationPermission.always ||
           perm == LocationPermission.whileInUse) {
         final pos = await Geolocator.getCurrentPosition(
-            locationSettings:
-                const LocationSettings(accuracy: LocationAccuracy.medium));
+            locationSettings: const LocationSettings(
+                accuracy: LocationAccuracy.medium,
+                timeLimit: Duration(seconds: 10)));
         myLat = pos.latitude;
         myLng = pos.longitude;
         if (consentEffective('定位共享')) _recordTrackPoint();

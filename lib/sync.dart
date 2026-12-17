@@ -16,6 +16,7 @@ class _BrokerConn {
   Timer? ping;
   Timer? timeout;
   bool connected = false;
+  int lastSeenMs = 0; // 最近收到任何包的时间, 半开连接看门狗用
   final List<int> buf = [];
   void dispose() {
     ping?.cancel();
@@ -102,7 +103,16 @@ class CoupleMqtt {
       try {
         c.ch!.sink.add(_packet(0x10, [...vh, ..._encStr('$clientId-$i')]));
       } catch (_) {}
-      c.ping = Timer.periodic(const Duration(seconds: 30), (_) {
+      c.lastSeenMs = DateTime.now().millisecondsSinceEpoch;
+      c.ping = Timer.periodic(const Duration(seconds: 20), (_) {
+        // 半开看门狗: 连着却 70 秒没收到任何包(PINGRESP 也没有),
+        // 说明 socket 已被 NAT/VPN 悄悄掐死, 掐掉重连, 别把消息发进黑洞
+        if (c.connected &&
+            DateTime.now().millisecondsSinceEpoch - c.lastSeenMs > 70000) {
+          c.dispose();
+          if (!_closed) onStatus(anyConnected);
+          return;
+        }
         try {
           c.ch?.sink.add(Uint8List.fromList([0xC0, 0x00]));
         } catch (_) {}
@@ -140,6 +150,7 @@ class CoupleMqtt {
   }
 
   void _handle(_BrokerConn c, int type, List<int> p) {
+    c.lastSeenMs = DateTime.now().millisecondsSinceEpoch;
     if (type == 0x20) {
       c.timeout?.cancel();
       c.connected = true;
@@ -273,6 +284,18 @@ class SyncService {
   /// 统一收消息入口 (MQTT 双节点 + Supabase 备用通道共用, 先去重)
   void handleIncoming(Map<String, dynamic> m) {
     if (m['from'] == myId) return; // 自己的保留消息留给对方清
+    if (m['type'] == 'ack') {
+      _pendingAck.remove('${m['ackMid'] ?? ''}');
+      return;
+    }
+    // 必须送达类消息收到就回执, 发送方没收到回执会重试
+    // (旧版 QoS1 发完就不管, 半开连接时聊天直接消失)
+    final ackMid = m['mid'] as String? ?? '';
+    if (ackMid.isNotEmpty &&
+        const {'chat', 'consent_request', 'consent_reply', 'checkin',
+          'consent_state'}.contains(m['type'])) {
+      publish({'type': 'ack', 'ackMid': ackMid});
+    }
     final mid = m['mid'] as String? ?? '';
     final key = mid.isNotEmpty
         ? 'mid:$mid'
@@ -337,6 +360,9 @@ class SyncService {
   }
 
   void stop() {
+    _pendingAck.clear();
+    _retryTimer?.cancel();
+    _retryTimer = null;
     _wantConnected = false;
     _reconnect?.cancel();
     code = '';
@@ -374,6 +400,30 @@ class SyncService {
 
   int _seq = 0;
   final List<(Map<String, dynamic>, String)> _pendingReliable = [];
+  // 已发但没收到对方回执的可靠消息: 定时重发, 直到回执或重试上限
+  final Map<String, (Map<String, dynamic>, int, int)> _pendingAck = {};
+  Timer? _retryTimer;
+
+  void _ensureRetryTimer() {
+    _retryTimer ??= Timer.periodic(const Duration(seconds: 12), (_) {
+      if (_pendingAck.isEmpty) return;
+      final now = DateTime.now().millisecondsSinceEpoch;
+      for (final e in _pendingAck.entries.toList()) {
+        final (msg, tries, last) = e.value;
+        if (tries >= 25) {
+          _pendingAck.remove(e.key);
+          continue;
+        }
+        if (now - last < 12000) continue;
+        _pendingAck[e.key] = (msg, tries + 1, now);
+        if (connected) _mqtt?.publishReliable(msg, e.key);
+        // 主频道+备用通道再发一份, 对方按 mid 去重
+        final copy = Map<String, dynamic>.from(msg)
+          ..remove('from')..remove('name')..remove('ts');
+        publish(copy);
+      }
+    });
+  }
 
   /// 聊天/权限请求等必须送达的消息: 保留消息离线补投, 带唯一 id 防重复
   void publishReliable(Map<String, dynamic> msg) {
@@ -386,6 +436,9 @@ class SyncService {
       'ts': DateTime.now().millisecondsSinceEpoch,
       'mid': id,
     };
+    _pendingAck[id] =
+        (full, 0, DateTime.now().millisecondsSinceEpoch);
+    _ensureRetryTimer();
     if (connected) {
       _mqtt?.publishReliable(full, id);
     } else {
