@@ -334,11 +334,23 @@ class Store extends ChangeNotifier {
   final Set<String> jarDays = {};
   String themeName = '奶油粉';
   String albumFrame = '无相框';
+  static const themeNames = [
+    '奶油粉', '蜜桃橙', '柠檬黄', '樱花粉', '玫瑰红', '薰衣草',
+    '葡萄紫', '天空蓝', '海盐蓝', '薄荷绿', '抹茶绿', '可可棕',
+  ];
   Color get appBg => const {
         '奶油粉': Color(0xFFFFF6F8),
-        '薄荷绿': Color(0xFFF2FBF4),
+        '蜜桃橙': Color(0xFFFFF3EA),
+        '柠檬黄': Color(0xFFFFFBEB),
+        '樱花粉': Color(0xFFFFEFF5),
+        '玫瑰红': Color(0xFFFFEEF1),
+        '薰衣草': Color(0xFFF4EFFF),
         '葡萄紫': Color(0xFFF7F2FF),
         '天空蓝': Color(0xFFF0F7FF),
+        '海盐蓝': Color(0xFFEDFAFC),
+        '薄荷绿': Color(0xFFF2FBF4),
+        '抹茶绿': Color(0xFFF3F8E9),
+        '可可棕': Color(0xFFF8F1EA),
       }[themeName] ?? cream;
   static String dayKey(DateTime d) =>
       '${d.year.toString().padLeft(4,'0')}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
@@ -361,6 +373,19 @@ class Store extends ChangeNotifier {
   int get coupleCheckinDays =>
       myCheckins.intersection(partnerCheckins).length;
   static const milestones = <int,int>{7:70, 30:150, 100:300, 365:520};
+  /// 365 天一轮循环: 满 365 不结束, 第 366 天进入第 2 年新一轮,
+  /// 里程碑每轮重新发放 (第 2 年满 365 天再得 520), 累计天数不清零。
+  int get checkinCycle => coupleStreak <= 0 ? 0 : (coupleStreak - 1) ~/ 365;
+  int get streakInCycle => coupleStreak - checkinCycle * 365;
+  int get nextMilestoneDay {
+    for (final d in milestones.keys) {
+      if (streakInCycle < d) return d;
+    }
+    return 365;
+  }
+  bool milestoneClaimed(int day) =>
+      claimedMilestones.contains('ms-$checkinCycle-$day') ||
+      (checkinCycle == 0 && claimedMilestones.contains('ms-$day'));
 
   /// 今日签到: 本地记录 + 经情侣码同步给对方; 双方齐了发积分/里程碑
   String checkInToday() {
@@ -381,11 +406,16 @@ class Store extends ChangeNotifier {
       claimedMilestones.add(tag);
       gained += isMember ? 20 : 10;
     }
-    for (final e in milestones.entries) {
-      final k = 'ms-${e.key}';
-      if (coupleStreak >= e.key && !claimedMilestones.contains(k)) {
-        claimedMilestones.add(k);
-        gained += e.value;
+    for (var cycle = 0; cycle <= checkinCycle; cycle++) {
+      for (final e in milestones.entries) {
+        final k = 'ms-$cycle-${e.key}';
+        final oldK = 'ms-${e.key}';
+        if (coupleStreak >= cycle * 365 + e.key &&
+            !claimedMilestones.contains(k) &&
+            !(cycle == 0 && claimedMilestones.contains(oldK))) {
+          claimedMilestones.add(k);
+          gained += e.value;
+        }
       }
     }
     if (gained > 0) {
@@ -1365,7 +1395,7 @@ class Store extends ChangeNotifier {
       if (seen.add('${t['id']}|${t['title']}')) t];
     return deduped.isNotEmpty ? deduped : [
     {'id': 'official-welcome', 'title': '完善个人资料', 'descr': '在账号与登录填昵称、生日、城市后领取', 'points': 20},
-    {'id': 'official-douyin', 'title': '发抖音晒 Aimely', 'descr': '发抖音保留24小时，播放量达档送会员，最高永久，点去参与看档位', 'points': 0},
+    {'id': 'official-douyin', 'title': '发抖音晒 Aimely', 'descr': '发抖音必须@并关注Aimely官方账号，保留24小时，播放量达档送会员，最高永久，点去参与看档位', 'points': 0},
     ];
   }
 
@@ -3395,10 +3425,10 @@ class DiscoverPage extends StatelessWidget {
                     const Text('365天挑战',
                         style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
                     const SizedBox(height: 6),
-                    Text('连续双人打卡 ${s.coupleStreak} / 365 天 · 累计 ${s.coupleCheckinDays} 天，满365天得520积分',
+                    Text('第${s.checkinCycle + 1}年 · 本轮 ${s.streakInCycle} / 365 天 · 累计 ${s.coupleCheckinDays} 天，满365天得520积分，之后自动开启新一轮',
                         style: const TextStyle(color: subInk, fontSize: 12)),
                     const SizedBox(height: 10),
-                    CuteProgressBar(value: s.coupleStreak / 365),
+                    CuteProgressBar(value: s.streakInCycle / 365),
                   ])),
                 const SizedBox(height: 14),
                 Row(children: [
@@ -6917,9 +6947,9 @@ class CheckinPage extends StatelessWidget {
                   _bigNum('${s.points}', '积分'),
                 ]),
                 const SizedBox(height: 14),
-                CuteProgressBar(value: s.coupleStreak / 365),
+                CuteProgressBar(value: s.streakInCycle / 365),
                 const SizedBox(height: 8),
-                Text('距365天还差 ${365 - s.coupleStreak > 0 ? 365 - s.coupleStreak : 0} 天 · 补签卡 ${s.makeupCards} 张',
+                Text('第${s.checkinCycle + 1}年 · 本轮 ${s.streakInCycle}/365 天 · 距下一个里程碑 ${s.nextMilestoneDay} 天还差 ${s.nextMilestoneDay - s.streakInCycle} 天 · 补签卡 ${s.makeupCards} 张',
                     style: const TextStyle(color: subInk, fontSize: 12)),
                 const SizedBox(height: 14),
                 Row(children: [
@@ -7012,16 +7042,16 @@ class CheckinPage extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 6),
                   child: Row(children: [
-                    StickerIcon(s.claimedMilestones.contains('ms-${e.key}') ? 'check' : 'trophy',
+                    StickerIcon(s.milestoneClaimed(e.key) ? 'check' : 'trophy',
                         size: 30, bare: true),
                     const SizedBox(width: 8),
                     Expanded(child: Text('连续${e.key}天 +${e.value}积分',
                         style: const TextStyle(color: ink))),
-                    CuteTag(Text(s.claimedMilestones.contains('ms-${e.key}') ? '已发放' : '未达成')),
+                    CuteTag(Text(s.milestoneClaimed(e.key) ? '本轮已发放' : '未达成')),
                   ]),
                 ),
               const SizedBox(height: 8),
-              const Text('满365天里程碑自动发放 +520 积分，在下面兑换。',
+              const Text('365天不是终点：满365天自动发放 +520 积分，第366天自动开启第2年新一轮，7/30/100/365天里程碑每轮重新发放，累计天数不清零。卸载重装后登录同一账号，积分和会员在服务端，不会丢。',
                   style: TextStyle(color: subInk, fontSize: 12)),
             ])),
             const SizedBox(height: 14),
@@ -7040,7 +7070,7 @@ class CheckinPage extends StatelessWidget {
               _exchangeRow(context, 'Aimely Plus 30天', '520 积分 · 兑换后立即开通，两个人一起生效',
                   () => s.exchangeServer('month').then((m) { if (context.mounted) toast(context, m); })),
               const SizedBox(height: 4),
-              const Text('积分来源：每日签到 +5（Aimely Plus +10），双方齐签 +10（Aimely Plus +20），里程碑 7/30/100/365 天分别 +70/+150/+300/+520。积分仅限 Aimely 内使用。',
+              const Text('积分来源：每日签到 +5（Aimely Plus +10），双方齐签 +10（Aimely Plus +20），里程碑 7/30/100/365 天分别 +70/+150/+300/+520，每365天一轮循环发放。积分仅限 Aimely 内使用。',
                   style: TextStyle(color: subInk, fontSize: 12, height: 1.6)),
               const SizedBox(height: 12),
               SizedBox(width: double.infinity, child: CuteButton(
@@ -7956,7 +7986,7 @@ class DouyinTaskPage extends StatelessWidget {
           const SizedBox(height: 8),
           const Text('发一条抖音，播放量换会员', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: ink)),
           const SizedBox(height: 6),
-          const Text('截图或录屏 Aimely 发抖音，保留 24 小时不删除。\n播放量到哪一档，就送哪一档会员，最高永久。',
+          const Text('截图或录屏 Aimely 发抖音，必须 @Aimely 官方账号并关注官方账号，保留 24 小时不删除。\n播放量到哪一档，就送哪一档会员，最高永久。没 @ 或没关注，不算参加。',
               textAlign: TextAlign.center, style: TextStyle(color: subInk, height: 1.6)),
         ])),
         const SizedBox(height: 14),
@@ -7980,9 +8010,9 @@ class DouyinTaskPage extends StatelessWidget {
           const Row(children: [StickerIcon('shield', size: 42), SizedBox(width: 8),
             Text('怎么参加', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink))]),
           const SizedBox(height: 8),
-          const Text('1. 发抖音：截图或录屏 Aimely，带上你真实的使用感受，保留 24 小时不删除。\n'
-              '2. 播放量达档后，联系客服（下方加群或发邮件），提供：作品链接、你的抖音主页截图、播放量/点赞/评论/收藏数据截图。\n'
-              '3. 审核通过后客服发会员兑换码，你在 App 里兑换开通。',
+          const Text('1. 先关注 Aimely 官方账号，再发抖音：截图或录屏 Aimely，带上你真实的使用感受，作品里必须 @Aimely 官方账号，保留 24 小时不删除。\n'
+              '2. 播放量达档后，联系客服（下方加群或发邮件），提供：作品链接、能看到 @Aimely 官方账号的作品截图、已关注官方账号的截图、你的抖音主页截图、播放量/点赞/评论/收藏数据截图。\n'
+              '3. 审核通过后客服发会员兑换码，你在 App 里兑换开通。审核前取关官方账号或删掉 @ 的，不发放奖励。',
               style: TextStyle(color: ink, height: 1.7)),
         ])),
         const SizedBox(height: 14),
@@ -7992,7 +8022,7 @@ class DouyinTaskPage extends StatelessWidget {
           const SizedBox(height: 8),
           const Text('审核不只看播放量，还看点赞、评论、收藏占播放量的比例：真实作品一般点赞+评论+收藏合计不低于播放量的 1% 左右，评论也应是真实留言。\n'
               '播放量很高但点赞评论收藏极低、数据短时间异常突增、评论灌水、买量刷量、搬运他人作品、发了又删重发的，视为刷量，不发放奖励，已发的兑换码作废。\n'
-              '一个抖音账号同一条作品只领一次；最终以人工审核为准。',
+              '没 @Aimely 官方账号、没关注官方账号、审核前取关的，一律不发放奖励。一个抖音账号同一条作品只领一次；最终以人工审核为准。',
               style: TextStyle(color: ink, height: 1.7)),
         ])),
         const SizedBox(height: 14),
@@ -8052,7 +8082,7 @@ class BenefitsPage extends StatelessWidget {
                   style: const TextStyle(color: subInk, fontSize: 12)),
               const SizedBox(height: 12),
               Wrap(spacing: 8, runSpacing: 8, children: [
-                for (final t in ['奶油粉', '薄荷绿', '葡萄紫', '天空蓝'])
+                for (final t in Store.themeNames)
                   chip(t, s.themeName == t, t != '奶油粉' && !s.isMember, () {
                     s.update(() => s.themeName = t);
                     toast(context, '主题已切换为$t');
