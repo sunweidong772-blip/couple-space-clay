@@ -633,7 +633,7 @@ class Store extends ChangeNotifier {
   void _notifyIfBackground(String text) {
     final st = WidgetsBinding.instance.lifecycleState;
     if (st != null && st != AppLifecycleState.resumed) {
-      KeepAlive.showMessage(displayTa, text);
+      AimelyKeepAlive.showMessage(displayTa, text);
     }
   }
 
@@ -754,7 +754,7 @@ class Store extends ChangeNotifier {
       partnerConsent[k] = p.getBool('pc_$k') ?? false;
     }
     keepAliveOn = p.getBool('keepAliveOn') ?? false;
-    if (keepAliveOn) KeepAlive.start();
+    if (keepAliveOn) AimelyKeepAlive.start();
     loaded = true;
     notifyListeners();
     _initAuth();
@@ -4902,12 +4902,12 @@ class _AuthPageState extends State<AuthPage> {
               s.keepAliveOn ? '已开启' : '未开启', () async {
             if (s.keepAliveOn) {
               s.keepAliveOn = false;
-              await KeepAlive.stop();
+              await AimelyKeepAlive.stop();
               await s.save();
               if (mounted) toast(context, '后台守护已关闭');
             } else {
               await Permission.notification.request();
-              final ok = await KeepAlive.start();
+              final ok = await AimelyKeepAlive.start();
               s.keepAliveOn = ok;
               await s.save();
               if (mounted) {

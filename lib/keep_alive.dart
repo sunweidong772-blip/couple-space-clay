@@ -2,7 +2,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-class KeepAlive {
+class AimelyKeepAlive {
   static const _ch = MethodChannel('com.xiaofangkuai.couple_space/keepalive');
   static bool get _ok => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
