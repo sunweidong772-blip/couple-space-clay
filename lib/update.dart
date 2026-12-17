@@ -19,16 +19,15 @@ const _versionUrls = [
   'https://gcore.jsdelivr.net/gh/sunweidong772-blip/couple-space-clay@main/version.json',
   'https://fastly.jsdelivr.net/gh/sunweidong772-blip/couple-space-clay@main/version.json',
   'https://cdn.jsdelivr.net/gh/sunweidong772-blip/couple-space-clay@main/version.json',
-  'https://xsadwsd.kdns.fr/https://raw.githubusercontent.com/sunweidong772-blip/couple-space-clay/main/version.json',
   'https://fastgit.cc/https://raw.githubusercontent.com/sunweidong772-blip/couple-space-clay/main/version.json',
   'https://raw.githubusercontent.com/sunweidong772-blip/couple-space-clay/main/version.json',
 ];
 // APK 下载加速镜像前缀(实测可下), 直连放最后兜底
 // 2026-12-17 实测: gh-proxy.com 高峰会卡到 KB 级甚至 30 秒 0 字节, 降为靠后兜底;
-// xsadwsd/tvv/fastgit/ednovas 同测 8MB 均约 1.2-1.6MB/s, 排前面多源轮换
+// 2026-12-17 晚: xsadwsd.kdns.fr 随机子域名被手机浏览器标钓鱼欺诈, tvv.tw 跳转 ghproxy.icu, 均已移除;
+// 主线路改官网同域名直下(downloadUrls 第一), fastgit/ednovas/gh-proxy.org 实测约 1.4-1.6MB/s 做备用
 const _apkMirrors = [
-  'https://xsadwsd.kdns.fr/',
-  'https://tvv.tw/',
+  'https://gh-proxy.org/',
   'https://fastgit.cc/',
   'https://github.ednovas.xyz/',
   'https://gh-proxy.com/',

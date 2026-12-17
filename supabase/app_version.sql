@@ -12,7 +12,7 @@ alter table public.app_version enable row level security;
 
 insert into public.app_version (id, build, version, download_url, changelog)
 values (1, 33, '1.5.23',
-  'https://xsadwsd.kdns.fr/https://github.com/sunweidong772-blip/couple-space-clay/releases/download/v1.5.23/Aimely-v1.5.23.apk',
+  'https://sunweidong772-blip.github.io/couple-space-clay/download/Aimely-v1.5.23.apk',
   '· 下载提速: 换更快线路+多线路可换, 慢到KB级自动换线
 · 打开App自动检查更新弹窗, 切回前台也会查
 · 同步再修: 在线看不到步数电量WiFi天气、消息互不到已修, 聊天没回执自动重发
@@ -29,7 +29,15 @@ set search_path = public
 as $$
   select jsonb_build_object(
     'build', build, 'version', version,
-    'downloadUrl', download_url, 'changelog', changelog)
+    'downloadUrl', download_url,
+    'downloadUrls', jsonb_build_array(
+      download_url,
+      'https://fastgit.cc/https://github.com/sunweidong772-blip/couple-space-clay/releases/download/v1.5.23/Aimely-v1.5.23.apk',
+      'https://github.ednovas.xyz/https://github.com/sunweidong772-blip/couple-space-clay/releases/download/v1.5.23/Aimely-v1.5.23.apk',
+      'https://gh-proxy.org/https://github.com/sunweidong772-blip/couple-space-clay/releases/download/v1.5.23/Aimely-v1.5.23.apk',
+      'https://gh-proxy.com/https://github.com/sunweidong772-blip/couple-space-clay/releases/download/v1.5.23/Aimely-v1.5.23.apk',
+      'https://github.com/sunweidong772-blip/couple-space-clay/releases/download/v1.5.23/Aimely-v1.5.23.apk'),
+    'changelog', changelog)
   from public.app_version where id = 1;
 $$;
 grant execute on function public.get_app_version() to anon, authenticated;
