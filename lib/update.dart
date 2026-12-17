@@ -10,8 +10,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'download_store.dart';
 
-const appVersion = '1.5.6';
-const appBuild = 15;
+const appVersion = '1.5.7';
+const appBuild = 17;
 const _versionUrl =
     'https://raw.githubusercontent.com/sunweidong772-blip/couple-space-clay/main/version.json';
 
@@ -27,7 +27,7 @@ Future<void> checkUpdate(BuildContext context, {bool manual = false}) async {
     final changelog = '${j['changelog'] ?? ''}';
     final downloadUrl = '${j['downloadUrl'] ?? ''}';
     if (!context.mounted) return;
-    if (latestBuild <= appBuild) {
+    if (latestBuild <= appBuild || latestVersion == appVersion) {
       if (manual) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('已经是最新版啦 v$appVersion')),

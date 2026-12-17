@@ -570,7 +570,12 @@ String stickerKindFor(IconData icon) {
     Icons.replay_10: 'back', Icons.forward_10: 'fwd',
     Icons.chevron_right: 'chevron', Icons.photo_library_outlined: 'camera',
     Icons.checklist_outlined: 'check', Icons.star_outline: 'star',
-    Icons.star: 'star',
+    Icons.star: 'star', Icons.star_border: 'star',
+    Icons.menu_book_outlined: 'book', Icons.volunteer_activism_outlined: 'hug',
+    Icons.savings_outlined: 'jar', Icons.sports_esports_outlined: 'game',
+    Icons.mood_outlined: 'mood', Icons.calendar_month_outlined: 'calendar',
+    Icons.cake_outlined: 'cake', Icons.mail_outline: 'mail',
+    Icons.favorite_outline: 'heart', Icons.emoji_emotions_outlined: 'mood',
   };
   return m[icon] ?? 'heart';
 }
@@ -630,6 +635,13 @@ class _StickerPainter extends CustomPainter {
       case 'moon': _moon(canvas); break;
       case 'star': _star(canvas, 24, 24, 15, cuteYellow); break;
       case 'check': _check(canvas); break;
+      case 'book': _book(canvas); break;
+      case 'hug': _hug(canvas); break;
+      case 'jar': _jar(canvas); break;
+      case 'game': _game(canvas); break;
+      case 'mood': _mood(canvas); break;
+      case 'calendar': _calendar(canvas); break;
+      case 'mail': _mail(canvas); break;
       default: _heartFace(canvas, 24, 24, 17, cutePink2);
     }
   }
@@ -1139,5 +1151,48 @@ class _StickerPainter extends CustomPainter {
       ..lineTo(33, 18);
     c.drawPath(p,
         Paint()..color = Colors.white..style = PaintingStyle.stroke..strokeWidth = 5..strokeCap = StrokeCap.round..strokeJoin = StrokeJoin.round);
+  }
+  void _book(Canvas c) {
+    rrect(c, const Rect.fromLTWH(10, 8, 28, 34), 5, cutePink2);
+    rrect(c, const Rect.fromLTWH(15, 8, 23, 34), 4, Colors.white);
+    shape(c, heartPath(26.5, 20, 7), cutePink);
+    for (final y in [29.0, 34.0]) {
+      c.drawLine(Offset(20, y), Offset(33, y), line..strokeWidth = 2.2);
+    }
+  }
+  void _hug(Canvas c) {
+    circle(c, const Offset(17, 18), 9, cuteYellow);
+    circle(c, const Offset(31, 18), 9, cuteBlue);
+    face(c, 17, 17, 0.7); face(c, 31, 17, 0.7);
+    shape(c, heartPath(24, 33, 11), cutePink);
+  }
+  void _jar(Canvas c) {
+    circle(c, const Offset(24, 12), 8, cuteYellow);
+    c.drawCircle(const Offset(24, 12), 4.5, fill(Colors.white));
+    final p = Path()..moveTo(13, 20)..lineTo(35, 20)..cubicTo(40, 27, 39, 40, 32, 42)..lineTo(16, 42)..cubicTo(9, 40, 8, 27, 13, 20)..close();
+    shape(c, p, cuteGreenSoft);
+    shape(c, heartPath(24, 32, 8), cutePink2);
+  }
+  void _game(Canvas c) {
+    rrect(c, const Rect.fromLTWH(6, 15, 36, 22), 11, cutePurple);
+    c.drawLine(const Offset(16, 21), const Offset(16, 31), Paint()..color=Colors.white..strokeWidth=3.4..strokeCap=StrokeCap.round);
+    c.drawLine(const Offset(11, 26), const Offset(21, 26), Paint()..color=Colors.white..strokeWidth=3.4..strokeCap=StrokeCap.round);
+    circle(c, const Offset(31, 22), 3.4, cuteYellow);
+    circle(c, const Offset(36, 28), 3.4, cutePink);
+  }
+  void _mood(Canvas c) {
+    circle(c, const Offset(24, 24), 17, cuteYellow);
+    face(c, 24, 22, 1.15);
+  }
+  void _calendar(Canvas c) {
+    rrect(c, const Rect.fromLTWH(8, 11, 32, 31), 6, Colors.white);
+    rrect(c, const Rect.fromLTWH(8, 11, 32, 10), 5, cutePink2);
+    shape(c, heartPath(24, 31, 8), cutePink);
+  }
+  void _mail(Canvas c) {
+    rrect(c, const Rect.fromLTWH(7, 13, 34, 24), 6, cuteBlueSoft);
+    final p = Path()..moveTo(8, 15)..lineTo(24, 27)..lineTo(40, 15);
+    c.drawPath(p, line..strokeWidth = 2.6);
+    shape(c, heartPath(24, 32, 5), cutePink);
   }
 }

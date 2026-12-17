@@ -144,6 +144,20 @@ class Store extends ChangeNotifier {
   String taCall = ''; // 我对 Ta 的称呼(自定义, 界面优先显示)
   String myCall = ''; // 希望 Ta 怎么称呼我(同步给对方)
   String partnerCallMe = ''; // Ta 对我的称呼(对方同步过来)
+  String myBirthday = ''; // 我的生日 yyyy-MM-dd
+  String myCity = '';
+  String mySignature = '';
+  int? get myAge {
+    final b = DateTime.tryParse(myBirthday);
+    if (b == null) return null;
+    final now = DateTime.now();
+    var age = now.year - b.year;
+    if (now.month < b.month || (now.month == b.month && now.day < b.day)) age--;
+    return age < 0 ? null : age;
+  }
+  String myMood = ''; String myMoodDay = ''; String partnerMood = '';
+  String dailyLine = ''; String dailyLineDay = '';
+  String meetDay = ''; String partnerDailyLine = '';
   static String genderLabel(String g) =>
       {'male': '男生', 'female': '女生', 'secret': '不透露'}[g] ?? '不透露';
   String get myGenderLabel => genderLabel(myGender);
@@ -290,7 +304,6 @@ class Store extends ChangeNotifier {
   final Set<String> claimedTasks = {};
   final List<Map<String, dynamic>> diary = [];
   final List<Map<String, dynamic>> wishes = [];
-  String petName = '小爱心';
   String jarGoalName = '一起去旅行';
   int jarTarget = 5200;
   int jarSaved = 0;
@@ -303,8 +316,6 @@ class Store extends ChangeNotifier {
         '葡萄紫': Color(0xFFF7F2FF),
         '天空蓝': Color(0xFFF0F7FF),
       }[themeName] ?? cream;
-  int petExp = 0;
-  int get petLevel => petExp ~/ 100 + 1;
   static String dayKey(DateTime d) =>
       '${d.year.toString().padLeft(4,'0')}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
   String get todayKey => dayKey(DateTime.now());
@@ -434,23 +445,6 @@ class Store extends ChangeNotifier {
     SyncService.I.publishChat('对不起，我们和好吧');
   }
 
-  String petAction(String kind) {
-    petExp += kind == 'feed' ? 10 : 15;
-    notifyListeners(); save();
-    if (bound) {
-      SyncService.I.publish(
-          {'type': 'pet', 'name': petName, 'exp': petExp});
-    }
-    return kind == 'feed' ? '$petName 吃饱啦，经验 +10' : '$petName 玩得好开心，经验 +15';
-  }
-
-  void renamePet(String name) {
-    petName = name;
-    notifyListeners(); save();
-    if (bound) {
-      SyncService.I.publish({'type': 'pet', 'name': petName, 'exp': petExp});
-    }
-  }
 
   void publishJar() {
     if (bound) {
@@ -665,6 +659,13 @@ class Store extends ChangeNotifier {
     taCall = p.getString('taCall') ?? '';
     myCall = p.getString('myCall') ?? '';
     partnerCallMe = p.getString('partnerCallMe') ?? '';
+    myBirthday = p.getString('myBirthday') ?? '';
+    myCity = p.getString('myCity') ?? '';
+    mySignature = p.getString('mySignature') ?? '';
+    myMood = p.getString('myMood') ?? ''; myMoodDay = p.getString('myMoodDay') ?? '';
+    partnerMood = p.getString('partnerMood') ?? '';
+    dailyLine = p.getString('dailyLine') ?? ''; dailyLineDay = p.getString('dailyLineDay') ?? '';
+    meetDay = p.getString('meetDay') ?? ''; partnerDailyLine = p.getString('partnerDailyLine') ?? '';
     checked.addAll(p.getStringList('checked') ?? []);
     points = p.getInt('points') ?? 0;
     makeupCards = p.getInt('makeupCards') ?? 0;
@@ -683,8 +684,6 @@ class Store extends ChangeNotifier {
       wishes.addAll((jsonDecode(p.getString('wishes') ?? '[]') as List)
           .whereType<Map>().map((e) => Map<String, dynamic>.from(e)));
     } catch (_) {}
-    petName = p.getString('petName') ?? '小爱心';
-    petExp = p.getInt('petExp') ?? 0;
     jarGoalName = p.getString('jarGoalName') ?? '一起去旅行';
     jarTarget = p.getInt('jarTarget') ?? 5200;
     jarSaved = p.getInt('jarSaved') ?? 0;
@@ -759,6 +758,13 @@ class Store extends ChangeNotifier {
     await p.setString('taCall', taCall);
     await p.setString('myCall', myCall);
     await p.setString('partnerCallMe', partnerCallMe);
+    await p.setString('myBirthday', myBirthday);
+    await p.setString('myCity', myCity);
+    await p.setString('mySignature', mySignature);
+    await p.setString('myMood', myMood); await p.setString('myMoodDay', myMoodDay);
+    await p.setString('partnerMood', partnerMood);
+    await p.setString('dailyLine', dailyLine); await p.setString('dailyLineDay', dailyLineDay);
+    await p.setString('meetDay', meetDay); await p.setString('partnerDailyLine', partnerDailyLine);
     await p.setStringList('checked', checked.toList());
     await p.setInt('points', points);
     await p.setInt('makeupCards', makeupCards);
@@ -776,8 +782,6 @@ class Store extends ChangeNotifier {
     await p.setStringList('claimedTasks', claimedTasks.toList());
     await p.setString('diary', jsonEncode(diary));
     await p.setString('wishes', jsonEncode(wishes));
-    await p.setString('petName', petName);
-    await p.setInt('petExp', petExp);
     await p.setString('jarGoalName', jarGoalName);
     await p.setInt('jarTarget', jarTarget);
     await p.setInt('jarSaved', jarSaved);
@@ -868,6 +872,12 @@ class Store extends ChangeNotifier {
             'myGender': myGender,
             'taCall': taCall,
             'myCall': myCall,
+          'myBirthday': myBirthday,
+          'myCity': myCity,
+          'mySignature': mySignature,
+            'myBirthday': myBirthday,
+            'myCity': myCity,
+            'mySignature': mySignature,
             'myCode': myCode,
             'coupleCode': coupleCode,
             'partnerConfirmed': partnerConfirmed,
@@ -894,6 +904,9 @@ class Store extends ChangeNotifier {
     setStr('myGender', (v) => myGender = v);
     setStr('taCall', (v) => taCall = v);
     setStr('myCall', (v) => myCall = v);
+    setStr('myBirthday', (v) => myBirthday = v);
+    setStr('myCity', (v) => myCity = v);
+    setStr('mySignature', (v) => mySignature = v);
     setStr('myCode', (v) => myCode = v);
     if (m['welcomeEmailSent'] == true &&
         _welcomeEmailSentFor != (u.email ?? '')) {
@@ -1386,15 +1399,14 @@ class Store extends ChangeNotifier {
             mine: false, time: _hhmm(DateTime.now()), isReport: true));
         save();
         break;
-      case 'pet':
-        if (m['exp'] is num && (m['exp'] as num).toInt() > petExp) {
-          petExp = (m['exp'] as num).toInt();
-        }
-        if (m['name'] is String && (m['name'] as String).isNotEmpty) {
-          petName = m['name'] as String;
-        }
-        save();
-        break;
+      case 'gomoku': break;
+      case 'mood':
+        partnerMood = m['mood'] as String? ?? '';
+        partnerDailyLine = m['line'] as String? ?? '';
+        timeline.add(ChatItem('$displayName 今天心情：$partnerMood', mine: false, time: _hhmm(DateTime.now()), isReport: true));
+        save(); break;
+      case 'meet':
+        meetDay = m['day'] as String? ?? meetDay; save(); break;
       case 'jar':
         if (m['saved'] is num) jarSaved = (m['saved'] as num).toInt();
         if (m['target'] is num) jarTarget = (m['target'] as num).toInt();
@@ -2350,7 +2362,9 @@ class OnboardingPage extends StatefulWidget {
 
 class _OnboardingPageState extends State<OnboardingPage> {
   final _nameCtrl = TextEditingController();
-  final _taCallCtrl = TextEditingController();
+  final _cityCtrl = TextEditingController();
+  final _sigCtrl = TextEditingController();
+  String _birthday = '';
   final _myCallCtrl = TextEditingController();
   String _gender = 'secret';
   DateTime? _startDay;
@@ -2358,7 +2372,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
   @override
   void dispose() {
     _nameCtrl.dispose();
-    _taCallCtrl.dispose();
+    _cityCtrl.dispose();
+    _sigCtrl.dispose();
     _myCallCtrl.dispose();
     super.dispose();
   }
@@ -2706,8 +2721,10 @@ class HomePage extends StatelessWidget {
                           () => push(context, const DiaryPage())),
                       _Entry(Icons.star_border, '愿望清单', yellowSoft, yellow,
                           () => push(context, const WishPage())),
-                      _Entry(Icons.pets_outlined, '电子宠物', greenSoft, green,
-                          () => push(context, const PetPage())),
+                      _Entry(Icons.sports_esports_outlined, '双人小游戏', blueSoft, blue,
+                          () => push(context, const GamesPage())),
+                      _Entry(Icons.mood_outlined, '心情打卡', greenSoft, green,
+                          () => push(context, const MoodPage())),
                       _Entry(Icons.volunteer_activism_outlined, '和好按钮', purpleSoft, purple,
                           () => push(context, const ReconcilePage())),
                       _Entry(Icons.savings_outlined, '存钱罐', yellowSoft, yellow,
@@ -4025,7 +4042,9 @@ class _BindPageState extends State<BindPage> {
   final _phoneCtrl = TextEditingController();
   final _meCtrl = TextEditingController();
   final _taCtrl = TextEditingController();
-  final _taCallCtrl = TextEditingController();
+  final _cityCtrl = TextEditingController();
+  final _sigCtrl = TextEditingController();
+  String _birthday = '';
   final _myCallCtrl = TextEditingController();
   String _gender = 'secret';
 
@@ -4035,7 +4054,9 @@ class _BindPageState extends State<BindPage> {
     _phoneCtrl.text = Store.I.partnerPhone;
     _meCtrl.text = Store.I.me;
     _taCtrl.text = Store.I.ta;
-    _taCallCtrl.text = Store.I.taCall;
+    _cityCtrl.text = Store.I.myCity;
+    _sigCtrl.text = Store.I.mySignature;
+    _birthday = Store.I.myBirthday;
     _myCallCtrl.text = Store.I.myCall;
     _gender = Store.I.myGender;
   }
@@ -4046,7 +4067,8 @@ class _BindPageState extends State<BindPage> {
     _phoneCtrl.dispose();
     _meCtrl.dispose();
     _taCtrl.dispose();
-    _taCallCtrl.dispose();
+    _cityCtrl.dispose();
+    _sigCtrl.dispose();
     _myCallCtrl.dispose();
     super.dispose();
   }
@@ -4644,7 +4666,9 @@ class _AccountPageState extends State<AccountPage> {
   final _passCtrl = TextEditingController();
   String _mode = 'login'; // login / register / reset
   final _meCtrl = TextEditingController();
-  final _taCallCtrl = TextEditingController();
+  final _cityCtrl = TextEditingController();
+  final _sigCtrl = TextEditingController();
+  String _birthday = '';
   final _myCallCtrl = TextEditingController();
   String _gender = 'secret';
 
@@ -4652,7 +4676,9 @@ class _AccountPageState extends State<AccountPage> {
   void initState() {
     super.initState();
     _meCtrl.text = Store.I.me;
-    _taCallCtrl.text = Store.I.taCall;
+    _cityCtrl.text = Store.I.myCity;
+    _sigCtrl.text = Store.I.mySignature;
+    _birthday = Store.I.myBirthday;
     _myCallCtrl.text = Store.I.myCall;
     _gender = Store.I.myGender;
   }
@@ -4667,7 +4693,8 @@ class _AccountPageState extends State<AccountPage> {
     _codeCtrl.dispose();
     _passCtrl.dispose();
     _meCtrl.dispose();
-    _taCallCtrl.dispose();
+    _cityCtrl.dispose();
+    _sigCtrl.dispose();
     _myCallCtrl.dispose();
     _timer?.cancel();
     super.dispose();
@@ -4823,7 +4850,7 @@ class _AccountPageState extends State<AccountPage> {
                                 fontSize: 17,
                                 fontWeight: FontWeight.w900,
                                 color: ink)),
-                        const Text('点头像更换，下方改昵称、身份与称呼',
+                        const Text('点头像更换，下方只改你自己的资料',
                             style: TextStyle(color: subInk, fontSize: 12)),
                       ],
                     ),
@@ -4840,7 +4867,7 @@ class _AccountPageState extends State<AccountPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('昵称、身份与称呼',
+                    const Text('我的资料',
                         style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w900,
@@ -4861,19 +4888,33 @@ class _AccountPageState extends State<AccountPage> {
                         value: _gender,
                         onChanged: (v) => setState(() => _gender = v)),
                     const SizedBox(height: 12),
+                    TextField(controller: _myCallCtrl, maxLength: 12,
+                        decoration: cuteInput('希望 Ta 称呼我')),
+                    const SizedBox(height: 10),
                     Row(children: [
-                      Expanded(
-                          child: TextField(
-                              controller: _taCallCtrl,
-                              maxLength: 12,
-                              decoration: cuteInput('我对 Ta 的称呼'))),
+                      Expanded(child: CuteButton(secondary: true,
+                        onPressed: () async {
+                          final now = DateTime.now();
+                          final picked = await showDatePicker(context: context,
+                            initialDate: DateTime.tryParse(_birthday) ?? DateTime(now.year - 20),
+                            firstDate: DateTime(1950), lastDate: now);
+                          if (picked != null) setState(() => _birthday = Store.dayKey(picked));
+                        },
+                        child: Text(_birthday.isEmpty ? '选我的生日' : '生日 $_birthday'))),
                       const SizedBox(width: 10),
-                      Expanded(
-                          child: TextField(
-                              controller: _myCallCtrl,
-                              maxLength: 12,
-                              decoration: cuteInput('希望 Ta 称呼我'))),
+                      Expanded(child: Text(
+                        () { final b = DateTime.tryParse(_birthday); if (b == null) return '年龄：选生日后自动算';
+                          final now = DateTime.now(); var a = now.year - b.year;
+                          if (now.month < b.month || (now.month == b.month && now.day < b.day)) a--;
+                          return '年龄：$a 岁'; }(),
+                        style: const TextStyle(color: subInk, fontWeight: FontWeight.w800))),
                     ]),
+                    const SizedBox(height: 10),
+                    TextField(controller: _cityCtrl, maxLength: 20,
+                        decoration: cuteInput('我所在的城市')),
+                    const SizedBox(height: 10),
+                    TextField(controller: _sigCtrl, maxLength: 40,
+                        decoration: cuteInput('我的个性签名')),
                     const SizedBox(height: 12),
                     SizedBox(
                       width: double.infinity,
@@ -4886,7 +4927,9 @@ class _AccountPageState extends State<AccountPage> {
                           s.update(() {
                             s.me = _meCtrl.text.trim();
                             s.myGender = _gender;
-                            s.taCall = _taCallCtrl.text.trim();
+                            s.myBirthday = _birthday;
+                            s.myCity = _cityCtrl.text.trim();
+                            s.mySignature = _sigCtrl.text.trim();
                             s.myCall = _myCallCtrl.text.trim();
                           });
                           if (s.bound) {
@@ -4917,7 +4960,7 @@ class _AccountPageState extends State<AccountPage> {
                               color: ink)),
                       const SizedBox(height: 4),
                       Text(
-                          '情侣码 ${s.coupleCode.isEmpty ? '未绑定' : s.coupleCode} · 我是${s.myGenderLabel} · 对 Ta 的称呼「${s.displayTa}」',
+                          '情侣码 ${s.coupleCode.isEmpty ? '未绑定' : s.coupleCode} · 我是${s.myGenderLabel}${s.myAge != null ? ' · ${s.myAge}岁' : ''}${s.myCity.isNotEmpty ? ' · ${s.myCity}' : ''}',
                           textAlign: TextAlign.center,
                           style: const TextStyle(color: subInk)),
                       const SizedBox(height: 6),
@@ -6004,9 +6047,10 @@ class AboutPage extends StatelessWidget {
         children: [
           clayCard(
             color: pinkSoft,
-            child: const Column(
+            child: Column(
               children: [
-                StickerIcon('hearts', size: 72),
+                ClipRRect(borderRadius: BorderRadius.circular(22),
+                    child: Image.asset('assets/icon.png', width: 84, height: 84)),
                 SizedBox(height: 8),
                 Text('Aimely',
                     style: TextStyle(
@@ -6691,7 +6735,7 @@ clayCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
   }
 }
 
-// ---------- 情侣日记 / 愿望清单 / 和好按钮 / 异地天气 / 纪念日提醒 / 电子宠物 ----------
+// ---------- 情侣日记 / 愿望清单 / 和好按钮 / 异地天气 / 纪念日提醒 / 双人小游戏 / 心情打卡 ----------
 class DiaryPage extends StatefulWidget {
   const DiaryPage({super.key});
   @override
@@ -6873,84 +6917,6 @@ class WeatherPage extends StatelessWidget {
   }
 }
 
-class PetPage extends StatefulWidget {
-  const PetPage({super.key});
-  @override
-  State<PetPage> createState() => _PetPageState();
-}
-
-class _PetPageState extends State<PetPage> {
-  @override
-  Widget build(BuildContext context) {
-    return SubPage(title: '电子宠物', child: ListenableBuilder(
-      listenable: Store.I,
-      builder: (context, _) {
-        final s = Store.I;
-        return ListView(padding: const EdgeInsets.all(16), children: [
-          clayCard(color: greenSoft, child: Column(children: [
-            const StickerIcon('heart', size: 110),
-            const SizedBox(height: 10),
-            Text(s.petName,
-                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: ink)),
-            const SizedBox(height: 4),
-            Text('Lv.${s.petLevel} · 经验 ${s.petExp % 100} / 100 · 亲密度 ${s.petExp}',
-                style: const TextStyle(color: subInk)),
-            const SizedBox(height: 12),
-            CuteProgressBar(value: (s.petExp % 100) / 100),
-            const SizedBox(height: 8),
-            const Text('两个人一起喂它、陪它玩，它会慢慢长大。',
-                style: TextStyle(color: subInk, fontSize: 12)),
-          ])),
-          const SizedBox(height: 14),
-          Row(children: [
-            Expanded(child: CuteButton(
-              onPressed: () => toast(context, s.petAction('feed')),
-              child: const Text('喂食'),
-            )),
-            const SizedBox(width: 12),
-            Expanded(child: CuteButton(
-              secondary: true,
-              onPressed: () => toast(context, s.petAction('play')),
-              child: const Text('陪玩'),
-            )),
-          ]),
-          const SizedBox(height: 12),
-          CuteButton(
-            secondary: true,
-            onPressed: () async {
-              final ctrl = TextEditingController(text: s.petName);
-              final name = await showDialog<String>(
-                context: context,
-                builder: (dctx) => AlertDialog(
-                  backgroundColor: const Color(0xFFFFF9FB),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(32)),
-                  title: const Text('给宠物改名',
-                      style: TextStyle(fontWeight: FontWeight.w900, color: ink)),
-                  content: TextField(controller: ctrl, maxLength: 12,
-                      decoration: cuteInput('宠物名字')),
-                  actions: [
-                    CuteButton(secondary: true,
-                        onPressed: () => Navigator.of(dctx).pop(),
-                        child: const Text('取消')),
-                    CuteButton(
-                        onPressed: () => Navigator.of(dctx).pop(ctrl.text),
-                        child: const Text('保存')),
-                  ],
-                ),
-              );
-              if (name != null && name.trim().isNotEmpty) {
-                s.renamePet(name.trim());
-              }
-            },
-            child: const Text('改名字'),
-          ),
-        ]);
-      },
-    ));
-  }
-}
-
 class JarPage extends StatefulWidget {
   const JarPage({super.key});
   @override
@@ -7050,6 +7016,162 @@ class _JarPageState extends State<JarPage> {
         ]);
       },
     ));
+  }
+}
+
+// ---------- 双人小游戏 / 心情打卡 ----------
+class GamesPage extends StatefulWidget {
+  const GamesPage({super.key});
+  @override State<GamesPage> createState() => _GamesPageState();
+}
+class _GamesPageState extends State<GamesPage> {
+  static const _quiz = [
+    ('Ta 最喜欢的食物是？', ['火锅', '烧烤', '面条', '甜品']),
+    ('周末最想一起做什么？', ['宅家看片', '出去玩', '睡懒觉', '逛吃逛吃']),
+    ('Ta 心情不好时最需要？', ['抱抱', '安静陪着', '好吃的', '逗 Ta 笑']),
+    ('以后想一起去哪？', ['看海', '看雪', '大城市', '回老家']),
+  ];
+  static const _truth = ['第一次心动是什么时候？','Ta 做过最让你感动的事？','最想和 Ta 一起完成的心愿？','吵架时你最希望 Ta 怎么哄你？','用一句话形容你们的以后'];
+  int _qi = 0; String _picked = ''; String _truthQ = _truth.first;
+  final List<String> _board = List.filled(81, '');
+  String _turn = '●'; String _win = '';
+  void _tapCell(int i) {
+    if (_board[i].isNotEmpty || _win.isNotEmpty) return;
+    setState(() {
+      _board[i] = _turn;
+      final x = i % 9, y = i ~/ 9;
+      for (final d in const [(1,0),(0,1),(1,1),(1,-1)]) {
+        var n = 1;
+        for (final sgn in [1,-1]) {
+          var cx = x, cy = y;
+          while (true) { cx += d.$1*sgn; cy += d.$2*sgn;
+            if (cx<0||cx>8||cy<0||cy>8||_board[cy*9+cx]!=_turn) break; n++; }
+        }
+        if (n >= 5) _win = '$_turn 赢啦！';
+      }
+      if (_win.isEmpty) _turn = _turn == '●' ? '○' : '●';
+    });
+    if (Store.I.bound) SyncService.I.publish({'type':'gomoku','board':_board,'turn':_turn});
+  }
+  @override Widget build(BuildContext context) {
+    final q = _quiz[_qi];
+    return SubPage(title: '双人小游戏', child: ListView(padding: const EdgeInsets.all(16), children: [
+      clayCard(color: blueSoft, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('默契问答', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
+        const SizedBox(height: 8),
+        Text(q.$1, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: ink)),
+        const SizedBox(height: 10),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final o in q.$2) CuteButton(secondary: _picked != o, onPressed: () {
+            setState(() => _picked = o);
+            if (Store.I.bound) SyncService.I.publishChat('默契问答「${q.$1}」我选了：$o');
+            toast(context, Store.I.bound ? '已发给 Ta，看你们选得一样吗' : '先绑定才能发给 Ta 对答案');
+          }, child: Text(o)),
+        ]),
+        const SizedBox(height: 10),
+        CuteButton(secondary: true, onPressed: () => setState(() { _qi = (_qi+1)%_quiz.length; _picked=''; }), child: const Text('下一题')),
+      ])),
+      const SizedBox(height: 14),
+      clayCard(color: pinkSoft, child: Column(children: [
+        const StickerIcon('chat', size: 64),
+        const SizedBox(height: 8),
+        const Text('真心话', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
+        const SizedBox(height: 8),
+        Text(_truthQ, textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: ink, height: 1.5)),
+        const SizedBox(height: 12),
+        Row(children: [
+          Expanded(child: CuteButton(secondary: true, onPressed: () => setState(() => _truthQ = _truth[Random().nextInt(_truth.length)]), child: const Text('换一题'))),
+          const SizedBox(width: 10),
+          Expanded(child: CuteButton(onPressed: () {
+            if (!Store.I.bound) { toast(context, '先绑定另一半'); return; }
+            SyncService.I.publishChat('真心话：$_truthQ'); toast(context, '已发给 Ta');
+          }, child: const Text('发给 Ta'))),
+        ]),
+      ])),
+      const SizedBox(height: 14),
+      clayCard(color: yellowSoft, child: Column(children: [
+        Text(_win.isEmpty ? '双人五子棋 · 轮到 $_turn' : '双人五子棋 · $_win',
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
+        const SizedBox(height: 6),
+        const Text('两个人轮流在同一台手机下，或下完同步给 Ta 看棋盘', style: TextStyle(color: subInk, fontSize: 12)),
+        const SizedBox(height: 12),
+        AspectRatio(aspectRatio: 1, child: GridView.count(crossAxisCount: 9, physics: const NeverScrollableScrollPhysics(),
+          children: [for (var i=0;i<81;i++) GestureDetector(onTap: () => _tapCell(i),
+            child: Container(margin: const EdgeInsets.all(1),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(6)),
+              child: Center(child: Text(_board[i], style: TextStyle(fontSize: 18, color: _board[i]=='●' ? ink : pink)))))])),
+        const SizedBox(height: 12),
+        CuteButton(secondary: true, onPressed: () => setState(() { _board.fillRange(0,81,''); _turn='●'; _win=''; }), child: const Text('重新开始')),
+      ])),
+    ]));
+  }
+}
+
+class MoodPage extends StatefulWidget {
+  const MoodPage({super.key});
+  @override State<MoodPage> createState() => _MoodPageState();
+}
+class _MoodPageState extends State<MoodPage> {
+  final _lineCtrl = TextEditingController();
+  @override void dispose() { _lineCtrl.dispose(); super.dispose(); }
+  @override Widget build(BuildContext context) {
+    return SubPage(title: '心情打卡', child: ListenableBuilder(listenable: Store.I, builder: (context, _) {
+      final s = Store.I;
+      final meet = DateTime.tryParse(s.meetDay);
+      final meetLeft = meet == null ? null : DateTime(meet.year, meet.month, meet.day).difference(DateTime(DateTime.now().year, DateTime.now().month, DateTime.now().day)).inDays;
+      return ListView(padding: const EdgeInsets.all(16), children: [
+        clayCard(color: greenSoft, child: Column(children: [
+          const StickerIcon('mood', size: 76),
+          const SizedBox(height: 8),
+          Text(s.myMoodDay == s.todayKey && s.myMood.isNotEmpty ? '我今天：${s.myMood}' : '今天心情怎么样？',
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: ink)),
+          if (s.partnerMood.isNotEmpty) ...[const SizedBox(height: 4),
+            Text('${s.displayTa} 今天：${s.partnerMood}', style: const TextStyle(color: subInk))],
+          const SizedBox(height: 12),
+          Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
+            for (final m in ['开心','甜甜的','平静','有点累','想 Ta','小委屈'])
+              CuteButton(secondary: s.myMood != m, onPressed: () {
+                s.update(() { s.myMood = m; s.myMoodDay = s.todayKey; });
+                if (s.bound) SyncService.I.publish({'type':'mood','mood':m,'line':s.dailyLine});
+                toast(context, s.bound ? '心情已告诉 Ta' : '记好啦，绑定后能告诉 Ta');
+              }, child: Text(m)),
+          ]),
+        ])),
+        const SizedBox(height: 14),
+        clayCard(color: pinkSoft, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('今日一句话', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
+          if (s.dailyLine.isNotEmpty) ...[const SizedBox(height: 6), Text('我：${s.dailyLine}', style: const TextStyle(color: ink, height: 1.5))],
+          if (s.partnerDailyLine.isNotEmpty) ...[const SizedBox(height: 4), Text('${s.displayTa}：${s.partnerDailyLine}', style: const TextStyle(color: subInk, height: 1.5))],
+          const SizedBox(height: 10),
+          TextField(controller: _lineCtrl, maxLength: 60, decoration: cuteInput('写给 Ta 的一句话')),
+          const SizedBox(height: 10),
+          SizedBox(width: double.infinity, child: CuteButton(onPressed: () {
+            final t = _lineCtrl.text.trim(); if (t.isEmpty) return;
+            s.update(() { s.dailyLine = t; s.dailyLineDay = s.todayKey; });
+            _lineCtrl.clear();
+            if (s.bound) SyncService.I.publish({'type':'mood','mood':s.myMood,'line':t});
+            toast(context, s.bound ? '已发给 Ta' : '记好啦');
+          }, child: const Text('发给 Ta'))),
+        ])),
+        const SizedBox(height: 14),
+        clayCard(color: yellowSoft, child: Column(children: [
+          const StickerIcon('calendar', size: 68),
+          const SizedBox(height: 8),
+          Text(meetLeft == null ? '下次见面是哪天？' : meetLeft > 0 ? '还有 $meetLeft 天见面' : meetLeft == 0 ? '就是今天见面！' : '见面日已过，定下一个吧',
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: ink)),
+          if (s.meetDay.isNotEmpty) ...[const SizedBox(height: 4), Text('见面日 ${s.meetDay}', style: const TextStyle(color: subInk))],
+          const SizedBox(height: 12),
+          CuteButton(onPressed: () async {
+            final now = DateTime.now();
+            final picked = await showDatePicker(context: context, initialDate: meet ?? now.add(const Duration(days: 7)), firstDate: now, lastDate: DateTime(now.year + 3));
+            if (picked == null) return;
+            s.update(() => s.meetDay = Store.dayKey(picked));
+            if (s.bound) SyncService.I.publish({'type':'meet','day':s.meetDay});
+            if (context.mounted) toast(context, '见面日定好啦');
+          }, child: const Text('定见面日')),
+        ])),
+      ]);
+    }));
   }
 }
 
