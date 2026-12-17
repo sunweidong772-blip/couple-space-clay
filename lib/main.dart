@@ -197,8 +197,9 @@ class Store extends ChangeNotifier {
     return '配对码还剩 $h 小时 $m 分钟有效';
   }
   String coupleCode = '';
-  // 绑定确认: 点「发给 Ta」/输入对方码都只是等待确认(pendingBind),
-  // 收到对方在情侣码频道里的消息(对方输入码并打开 App)才算已绑定。
+  // 绑定确认: 服务端 pair_codes 为准(对方输入码绑定成功即已绑定),
+  // checkBindingStatus 每分钟/登录/进绑定页时查服务端同步; MQTT 消息只是加速确认。
+  // 旧版只等 MQTT 消息, 对方绑完关 App/消息丢失就永远卡在等待确认。
   bool partnerConfirmed = false;
   bool get bound => coupleCode.isNotEmpty && partnerConfirmed;
   bool get pendingBind => coupleCode.isNotEmpty && !partnerConfirmed;
@@ -919,13 +920,17 @@ class Store extends ChangeNotifier {
     _statusTimer ??= Timer.periodic(const Duration(seconds: 60), (_) async {
       if (_sb?.auth.currentUser == null) return;
       await checkAccountStatus();
-      if (!accountBanned) await syncServerAssets();
+      if (!accountBanned) {
+        await checkBindingStatus();
+        await syncServerAssets();
+      }
     });
     sb.auth.onAuthStateChange.listen((data) {
       accountEmail = data.session?.user.email ?? '';
       if (data.session != null) {
         _restoreFromAccount(data.session!.user);
         checkAccountStatus();
+        checkBindingStatus();
         registerMyCode();
         syncServerAssets();
         syncProfileServer();
@@ -942,6 +947,7 @@ class Store extends ChangeNotifier {
       // 已登录会话恢复: 只恢复资料, 不发欢迎邮件
       _restoreFromAccount(u);
       checkAccountStatus();
+      checkBindingStatus();
       syncServerAssets();
     }
   }
@@ -1111,14 +1117,15 @@ class Store extends ChangeNotifier {
     } catch (e) {
       return _serverErr(e);
     }
+    // 服务端 bind_pair_code 成功 = 双方已绑定, 不再等 MQTT 消息确认
     update(() {
       coupleCode = c;
-      partnerConfirmed = false;
+      partnerConfirmed = true;
     });
     _startSync();
     publishProfile();
     refreshMyStatus();
-    return '绑定成功，等对方打开 App 就能一起用了';
+    return '绑定成功，你们的小空间开通啦';
   }
 
   Future<void> syncServerAssets() async {
@@ -1134,6 +1141,41 @@ class Store extends ChangeNotifier {
         save();
       }
     }
+  }
+
+  /// 查服务端绑定状态并同步到本地: 对方已输入配对码绑定时,
+  /// 这边不用等 MQTT 消息, 约 1 分钟内(或进绑定页点刷新)自动变已绑定。
+  /// SQL 未执行/网络失败时静默跳过, 保留 MQTT 确认兜底。
+  Future<bool> checkBindingStatus() async {
+    final sb = _sb;
+    if (sb == null || sb.auth.currentUser == null || accountBanned) {
+      return bound;
+    }
+    try {
+      final data = await sb.rpc('get_my_binding');
+      if (data is Map && data['bound'] == true) {
+        final code = '${data['code'] ?? ''}'.trim();
+        if (code.isNotEmpty && (code != coupleCode || !partnerConfirmed)) {
+          final wasBound = bound;
+          coupleCode = code;
+          partnerConfirmed = true;
+          if (!wasBound) {
+            timeline.add(ChatItem('绑定成功，你们的小空间开通啦',
+                mine: false, time: _hhmm(DateTime.now()), isReport: true));
+          }
+          notifyListeners();
+          save();
+          _syncToAccount();
+          _startSync();
+          publishProfile();
+          SyncService.I.publishStatus();
+          refreshMyStatus();
+        }
+      }
+    } catch (_) {
+      // get_my_binding 未部署或网络失败: 不误判未绑定, 等下轮/MQTT
+    }
+    return bound;
   }
 
   /// 查账号封禁/申诉状态 (后台封禁或解封后同步到 App; SQL 未执行时静默跳过)
@@ -4371,6 +4413,8 @@ class _BindPageState extends State<BindPage> {
     _taCallCtrl.text = Store.I.taCall;
     _myCallCtrl.text = Store.I.myCall;
     _gender = Store.I.myGender;
+    // 进绑定页先查服务端: 对方可能已经绑了, 别还显示等待确认
+    Store.I.checkBindingStatus();
   }
 
   @override
@@ -4527,10 +4571,27 @@ class _BindPageState extends State<BindPage> {
                           style: const TextStyle(
                               color: subInk, height: 1.6)),
                       const SizedBox(height: 14),
-                      CuteButton(
-                        secondary: true,
-                        onPressed: () => s.cancelPendingBind(),
-                        child: const Text('取消等待'),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          CuteButton(
+                            onPressed: () async {
+                              final ok = await s.checkBindingStatus();
+                              if (context.mounted) {
+                                toast(context,
+                                    ok ? '绑定成功，你们的小空间开通啦' : '对方还没绑定成功，再等等');
+                              }
+                            },
+                            icon: 'linkPair',
+                            child: const Text('刷新绑定状态'),
+                          ),
+                          const SizedBox(width: 10),
+                          CuteButton(
+                            secondary: true,
+                            onPressed: () => s.cancelPendingBind(),
+                            child: const Text('取消等待'),
+                          ),
+                        ],
                       ),
                     ],
                   ),

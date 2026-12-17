@@ -1,5 +1,5 @@
 -- Aimely 在线更新国内免 VPN: 版本信息存 Supabase(App 本就连它), RPC 供 App 检查更新
--- 执行时机: v1.5.17 Release 建好、直链实测可下之后再执行(种子即 1.5.17)
+-- 执行时机: v1.5.18 Release 建好、直链实测可下之后再执行(种子即 1.5.18)
 -- 以后每版发版: 更新本表一行(build/version/download_url/changelog), 并同步 version.json
 create table if not exists public.app_version (
   id int primary key default 1 check (id = 1),
@@ -11,9 +11,10 @@ create table if not exists public.app_version (
 alter table public.app_version enable row level security;
 
 insert into public.app_version (id, build, version, download_url, changelog)
-values (1, 27, '1.5.17',
-  'https://github.com/sunweidong772-blip/couple-space-clay/releases/download/v1.5.17/Aimely-v1.5.17.apk',
-  '· 高德真地图上线: 实时定位页显示高德地图与双方标记, 定位轨迹页画轨迹线并可回放; 首次打开地图需同意高德隐私政策')
+values (1, 28, '1.5.18',
+  'https://github.com/sunweidong772-blip/couple-space-clay/releases/download/v1.5.18/Aimely-v1.5.18.apk',
+  '· 修复绑定状态不同步: 对方绑了这边自动变已绑定, 不再卡等待确认
+· 双人同步断线自动重连')
 on conflict (id) do update
   set build = excluded.build, version = excluded.version,
       download_url = excluded.download_url, changelog = excluded.changelog;

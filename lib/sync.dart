@@ -134,6 +134,8 @@ class SyncService {
   final String myId =
       'u${DateTime.now().millisecondsSinceEpoch % 1000000}${Random().nextInt(9999)}';
   CoupleMqtt? _mqtt;
+  Timer? _reconnect;
+  bool _wantConnected = false;
   String code = '';
   String me = '';
   bool connected = false;
@@ -148,12 +150,27 @@ class SyncService {
 
   void start(String coupleCode, String myName) {
     if (coupleCode.isEmpty) return;
+    _wantConnected = true;
     if (code == coupleCode && _mqtt != null) {
       me = myName;
+      // 已断线但对象还在时也要重连, 旧版直接 return 会永远收不到对方消息
+      if (!connected) _scheduleReconnect();
       return;
     }
     code = coupleCode;
     me = myName;
+    _connect();
+  }
+
+  void _scheduleReconnect() {
+    if (!_wantConnected || code.isEmpty) return;
+    _reconnect?.cancel();
+    _reconnect = Timer(const Duration(seconds: 5), () {
+      if (_wantConnected && code.isNotEmpty && !connected) _connect();
+    });
+  }
+
+  void _connect() {
     _mqtt?.close();
     _mqtt = CoupleMqtt(
       onMessage: (m) {
@@ -170,12 +187,16 @@ class SyncService {
         connected = ok;
         onConn?.call(ok);
         if (ok) {
+          _reconnect?.cancel();
           publish({'type': 'hello'});
           publishStatus();
+        } else {
+          // 断线自动重连: 旧版断了就再也连不上, 绑定确认/聊天全停
+          _scheduleReconnect();
         }
       },
     );
-    _mqtt!.connect('xfk-couple-sync/$coupleCode', 'xfk-sync-$myId');
+    _mqtt!.connect('xfk-couple-sync/$code', 'xfk-sync-$myId');
     _heartbeat?.cancel();
     _heartbeat = Timer.periodic(const Duration(seconds: 30), (_) {
       if (connected) publishStatus();
@@ -183,6 +204,8 @@ class SyncService {
   }
 
   void stop() {
+    _wantConnected = false;
+    _reconnect?.cancel();
     code = '';
     connected = false;
     _heartbeat?.cancel();
