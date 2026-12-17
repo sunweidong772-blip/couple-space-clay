@@ -1,5 +1,5 @@
 // 一起看片 — 真同步播放
-// 同步通道: 公开 MQTT 服务器 broker.emqx.io (EMQX 官方公共 broker),
+// 同步通道: 公开 MQTT 服务器 broker-cn.emqx.io (EMQX 官方公共 broker),
 //           MQTT 3.1.1 over WSS, 房间码即 topic 后缀, 无需自建后端。
 // 视频: video_player (BSD-3) 播放 mp4 / m3u8 直链; 预置为 Blender 开源电影直链。
 // 绑定情侣码后自动配对 (房间=情侣码, 不用再输): 选片/搜片分享、
@@ -63,7 +63,7 @@ class _Mqtt {
     _buf.clear();
     try {
       _ch = WebSocketChannel.connect(
-        Uri.parse('wss://broker.emqx.io:8084/mqtt'),
+        Uri.parse('wss://broker-cn.emqx.io:8084/mqtt'),
         protocols: ['mqtt'],
       );
     } catch (_) {

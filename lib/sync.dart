@@ -1,4 +1,4 @@
-// 双人同步通道 — 与一起看片共用公开 MQTT 服务器 broker.emqx.io
+// 双人同步通道 — 与一起看片共用公开 MQTT 服务器 broker-cn.emqx.io
 // 情侣码即频道后缀: 绑定后双方自动进入同一频道, 同步状态/报备/工具请求,
 // 不用自建后端。正式公开运营建议换自有服务器 (公开频道知道码的人能进)。
 import 'dart:async';
@@ -45,7 +45,7 @@ class CoupleMqtt {
     _buf.clear();
     try {
       _ch = WebSocketChannel.connect(
-        Uri.parse('wss://broker.emqx.io:8084/mqtt'),
+        Uri.parse('wss://broker-cn.emqx.io:8084/mqtt'),
         protocols: ['mqtt'],
       );
     } catch (_) {
