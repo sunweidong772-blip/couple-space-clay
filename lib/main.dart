@@ -206,7 +206,14 @@ class Store extends ChangeNotifier {
   // 邮箱账号 (Supabase Auth); 情侣码/身份/称呼存账号 metadata 跟账号走
   String accountEmail = '';
   bool get loggedIn => accountEmail.isNotEmpty;
+  // 账号封禁 (后台封禁后服务端拒绝, App 显示封禁页+申诉; 本地缓存防离线绕过)
+  bool accountBanned = false;
+  String banReason = '';
+  String bannedAt = '';
+  String appealStatus = ''; // ''/pending/approved/rejected
+  String appealReviewNote = '';
   Timer? _accountSyncTimer;
+  Timer? _statusTimer;
   bool _welcomeEmailChecking = false;
   String _welcomeEmailSentFor = ''; // 本地标记(按邮箱): 欢迎邮件只触发一次
   // 对方同步过来的真实状态 (绑定+对方开着 App 时更新)
@@ -675,6 +682,11 @@ class Store extends ChangeNotifier {
     partnerConfirmed = p.getBool('partnerConfirmed') ??
         (coupleCode.isNotEmpty && coupleCode != myCode);
     _welcomeEmailSentFor = p.getString('welcomeEmailSentFor') ?? '';
+    accountBanned = p.getBool('accountBanned') ?? false;
+    banReason = p.getString('banReason') ?? '';
+    bannedAt = p.getString('bannedAt') ?? '';
+    appealStatus = p.getString('appealStatus') ?? '';
+    appealReviewNote = p.getString('appealReviewNote') ?? '';
     partnerPhone = p.getString('partnerPhone') ?? '';
     myGender = p.getString('myGender') ?? 'secret';
     partnerGender = p.getString('partnerGender') ?? '';
@@ -779,6 +791,11 @@ class Store extends ChangeNotifier {
     await p.setString('coupleCode', coupleCode);
     await p.setBool('partnerConfirmed', partnerConfirmed);
     await p.setString('welcomeEmailSentFor', _welcomeEmailSentFor);
+    await p.setBool('accountBanned', accountBanned);
+    await p.setString('banReason', banReason);
+    await p.setString('bannedAt', bannedAt);
+    await p.setString('appealStatus', appealStatus);
+    await p.setString('appealReviewNote', appealReviewNote);
     await p.setString('partnerPhone', partnerPhone);
     await p.setString('myGender', myGender);
     await p.setString('partnerGender', partnerGender);
@@ -857,6 +874,8 @@ class Store extends ChangeNotifier {
     _accountSyncTimer?.cancel();
     SyncService.I.stop();
     accountEmail = ''; _welcomeEmailSentFor = '';
+    accountBanned = false; banReason = ''; bannedAt = '';
+    appealStatus = ''; appealReviewNote = '';
     me = ''; ta = ''; myGender = 'secret'; partnerGender = '';
     taCall = ''; myCall = ''; partnerCallMe = '';
     myBirthday = ''; myCity = ''; mySignature = '';
@@ -895,10 +914,17 @@ class Store extends ChangeNotifier {
     final sb = _sb;
     if (sb == null) return;
     accountEmail = sb.auth.currentUser?.email ?? '';
+    // 每分钟查一次账号状态+资产: 后台封禁/直送会员不用重登, 1分钟内同步到 App
+    _statusTimer ??= Timer.periodic(const Duration(seconds: 60), (_) async {
+      if (_sb?.auth.currentUser == null) return;
+      await checkAccountStatus();
+      if (!accountBanned) await syncServerAssets();
+    });
     sb.auth.onAuthStateChange.listen((data) {
       accountEmail = data.session?.user.email ?? '';
       if (data.session != null) {
         _restoreFromAccount(data.session!.user);
+        checkAccountStatus();
         registerMyCode();
         syncServerAssets();
         syncProfileServer();
@@ -914,6 +940,8 @@ class Store extends ChangeNotifier {
     if (u != null) {
       // 已登录会话恢复: 只恢复资料, 不发欢迎邮件
       _restoreFromAccount(u);
+      checkAccountStatus();
+      syncServerAssets();
     }
   }
 
@@ -1033,6 +1061,7 @@ class Store extends ChangeNotifier {
     if (m.contains('ALREADY_BOUND')) return '已经绑定过了，不能重复绑定';
     if (m.contains('CODE_TAKEN')) return '这个配对码已被占用，换一个试试';
     if (m.contains('POINTS_NOT_ENOUGH')) return '积分不够';
+    if (m.contains('ACCOUNT_BANNED')) return '账号已被封禁，可在封禁页提交申诉';
     if (m.contains('NOT_LOGGED_IN')) return '先登录再操作';
     return '服务暂时不可用，稍后再试';
   }
@@ -1096,7 +1125,63 @@ class Store extends ChangeNotifier {
     if (sb == null || sb.auth.currentUser == null) return;
     try {
       _applyAssets(await sb.rpc('get_my_assets'));
+    } catch (e) {
+      if (e.toString().contains('ACCOUNT_BANNED')) {
+        accountBanned = true;
+        SyncService.I.stop();
+        notifyListeners();
+        save();
+      }
+    }
+  }
+
+  /// 查账号封禁/申诉状态 (后台封禁或解封后同步到 App; SQL 未执行时静默跳过)
+  Future<void> checkAccountStatus() async {
+    final sb = _sb;
+    if (sb == null || sb.auth.currentUser == null) return;
+    try {
+      final data = await sb.rpc('get_my_account_status');
+      if (data is Map) {
+        final was = accountBanned;
+        accountBanned = data['banned'] == true;
+        banReason = '${data['reason'] ?? ''}';
+        bannedAt = '${data['bannedAt'] ?? ''}';
+        final appeal = data['appeal'];
+        if (appeal is Map) {
+          appealStatus = '${appeal['status'] ?? ''}';
+          appealReviewNote = '${appeal['reviewNote'] ?? ''}';
+        } else {
+          appealStatus = '';
+          appealReviewNote = '';
+        }
+        if (accountBanned) SyncService.I.stop();
+        if (was != accountBanned || accountBanned) {
+          notifyListeners();
+          save();
+        }
+      }
     } catch (_) {}
+  }
+
+  /// 提交封禁申诉, 返回给用户看的结果文案
+  Future<String> submitBanAppeal(String content, String contact) async {
+    final sb = _sb;
+    if (sb == null || sb.auth.currentUser == null) return '先登录再申诉';
+    try {
+      await sb.rpc('submit_ban_appeal',
+          params: {'p_content': content.trim(), 'p_contact': contact.trim()});
+      appealStatus = 'pending';
+      appealReviewNote = '';
+      notifyListeners();
+      save();
+      return '申诉已提交，管理员审核后会在这里显示结果';
+    } catch (e) {
+      final m = e.toString();
+      if (m.contains('APPEAL_PENDING')) return '你已经提交过申诉啦，正在审核中';
+      if (m.contains('APPEAL_CONTENT_LENGTH')) return '申诉内容写 5 到 500 字';
+      if (m.contains('NOT_BANNED')) return '账号没有被封禁，不用申诉';
+      return '申诉没提交成功，检查网络后稍后再试';
+    }
   }
 
   Future<String> checkInServer() async {
@@ -2223,6 +2308,11 @@ class _ShellState extends State<Shell> {
     return ListenableBuilder(
       listenable: Store.I,
       builder: (context, _) {
+        if (!preview && Store.I.loaded && Store.I.loggedIn &&
+            Store.I.accountBanned) {
+          // 账号被封禁: 只显示封禁页+申诉入口, 不进我们的空间
+          return const BannedPage();
+        }
         if (!preview && Store.I.loaded && Store.I.me.isEmpty &&
             !Store.I.loggedIn && !_loginSkipped) {
           // 首次流程: 先登录/注册, 登录后再登记资料
@@ -4925,6 +5015,175 @@ class _AuthPageState extends State<AuthPage> {
 
 // ---------- 我的 ----------
 
+
+// ---------- 账号封禁页 + 申诉入口 ----------
+class BannedPage extends StatefulWidget {
+  const BannedPage({super.key});
+  @override
+  State<BannedPage> createState() => _BannedPageState();
+}
+
+class _BannedPageState extends State<BannedPage> {
+  final _contentCtrl = TextEditingController();
+  final _contactCtrl = TextEditingController();
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _contentCtrl.dispose();
+    _contactCtrl.dispose();
+    super.dispose();
+  }
+
+  String get _appealLabel {
+    final s = Store.I;
+    switch (s.appealStatus) {
+      case 'pending':
+        return '申诉审核中，管理员处理后结果会显示在这里';
+      case 'rejected':
+        return s.appealReviewNote.isEmpty
+            ? '上次申诉未通过，可以补充说明后重新提交'
+            : '上次申诉未通过：${s.appealReviewNote}。可以补充说明后重新提交';
+      case 'approved':
+        return '申诉已通过，点「刷新状态」即可恢复使用';
+      default:
+        return '如认为封禁有误，在下方写清情况提交申诉';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Store.I.appBg,
+      body: CuteBackground(
+        child: SafeArea(
+          child: ListenableBuilder(
+            listenable: Store.I,
+            builder: (context, _) {
+              final s = Store.I;
+              final pending = s.appealStatus == 'pending';
+              return ListView(
+                padding: const EdgeInsets.all(20),
+                children: [
+                  const SizedBox(height: 36),
+                  const Center(child: StickerIcon('shield', size: 84)),
+                  const SizedBox(height: 16),
+                  const Text('账号已被封禁',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                          fontSize: 27,
+                          fontWeight: FontWeight.w900,
+                          color: ink)),
+                  const SizedBox(height: 10),
+                  Text(
+                    '账号 ${s.accountEmail} 已被管理员封禁，暂时不能使用 Aimely。'
+                    '${s.banReason.isEmpty ? '' : '\n封禁原因：${s.banReason}'}'
+                    '${s.bannedAt.isEmpty ? '' : '\n封禁时间：${s.bannedAt.replaceAll('T', ' ').split('.').first}'}',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: subInk, height: 1.6),
+                  ),
+                  const SizedBox(height: 24),
+                  clayCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('提交申诉',
+                            style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w900,
+                                color: ink)),
+                        const SizedBox(height: 6),
+                        Text(_appealLabel,
+                            style: const TextStyle(
+                                color: subInk, height: 1.5, fontSize: 13)),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _contentCtrl,
+                          enabled: !pending && !_busy,
+                          maxLines: 4,
+                          maxLength: 500,
+                          decoration: cuteInput('写清申诉情况（5-500字）'),
+                        ),
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: _contactCtrl,
+                          enabled: !pending && !_busy,
+                          maxLength: 100,
+                          decoration: cuteInput('联系方式（可选，QQ/微信/邮箱）'),
+                        ),
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          width: double.infinity,
+                          child: CuteButton(
+                            icon: 'send',
+                            onPressed: pending || _busy
+                                ? null
+                                : () async {
+                                    setState(() => _busy = true);
+                                    final msg = await s.submitBanAppeal(
+                                        _contentCtrl.text, _contactCtrl.text);
+                                    if (mounted) {
+                                      setState(() => _busy = false);
+                                      toast(context, msg);
+                                    }
+                                  },
+                            child: Text(pending ? '申诉审核中' : '提交申诉'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(children: [
+                    Expanded(
+                      child: CuteButton(
+                        secondary: true,
+                        icon: 'update',
+                        onPressed: _busy
+                            ? null
+                            : () async {
+                                setState(() => _busy = true);
+                                await s.checkAccountStatus();
+                                if (mounted) {
+                                  setState(() => _busy = false);
+                                  if (s.accountBanned) {
+                                    toast(context, '账号仍在封禁中');
+                                  }
+                                }
+                              },
+                        child: const Text('刷新状态'),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: CuteButton(
+                        secondary: true,
+                        icon: 'key',
+                        onPressed: _busy
+                            ? null
+                            : () async {
+                                await s.signOutAndClear();
+                              },
+                        child: const Text('退出登录'),
+                      ),
+                    ),
+                  ]),
+                  const SizedBox(height: 16),
+                  const Text(
+                    '也可以联系客服：官方 QQ 群 1109731425 · 客服邮箱 2991792152@qq.com',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: subInk, fontSize: 12, height: 1.5),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 // ---------- 邮箱账号 (Supabase Auth, 验证码模式) ----------
 class AccountPage extends StatefulWidget {
   const AccountPage({super.key, this.firstFlow = false, this.onSkip});
@@ -6756,6 +7015,12 @@ class MemberPage extends StatefulWidget {
 
 class _MemberPageState extends State<MemberPage> {
   String _plan = 'quarter';
+  @override
+  void initState() {
+    super.initState();
+    // 打开会员页先拉服务端资产: 后台直送的会员直接显示, 不用输兑换码
+    Store.I.syncServerAssets();
+  }
   final _redeemCtrl = TextEditingController();
   bool _redeeming = false;
 

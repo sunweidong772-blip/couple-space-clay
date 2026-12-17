@@ -107,6 +107,17 @@ Deno.serve(async (req: Request) => {
 
   const admin = createClient(supabaseUrl, serviceRoleKey);
 
+  // 封禁账号不能兑换 (表未建时查询报错则放行, 不挡正常兑换)
+  const { data: ban } = await admin
+    .from("account_bans")
+    .select("user_id")
+    .eq("user_id", user.id)
+    .is("unbanned_at", null)
+    .maybeSingle();
+  if (ban) {
+    return json({ ok: false, message: "账号已被封禁，可在 App 封禁页提交申诉" }, 403);
+  }
+
   // 原子核销: 只有 used_at 为空且未过期才更新成功
   const now = new Date();
   const { data: redeemed, error: redeemError } = await admin

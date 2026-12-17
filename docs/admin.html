@@ -17,7 +17,19 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px;borde
 <div id="panel" style="display:none">
 <div class="card"><h3>数据概览</h3><div class="grid" id="stats"></div>
 <button onclick="loadAll()">刷新</button></div>
-<div class="card"><h3>用户资料</h3><div style="overflow:auto"><table id="users"></table></div></div>
+<div class="card"><h3>封禁申诉（待处理在前）</h3><div id="appeals">加载中…</div></div>
+<div class="card"><h3>用户资料</h3>
+<p class="dim" style="margin:4px 0">每行可直接封禁/解封、送会员。封禁后对方 App 同步进封禁页（约1分钟内，开着 App 也会），服务端积分/会员/绑定全部拒绝；对方可在 App 封禁页申诉，申诉在上方处理。</p>
+<div style="overflow:auto"><table id="users"></table></div></div>
+<div class="card"><h3>直送会员（不用兑换码）</h3>
+<p class="dim" style="margin:4px 0">填已注册账号邮箱直接开通：已绑定的立即生效、两个人一起用；还没绑定的先存待生效，对方绑定后自动开通。续费顺延叠加不浪费。</p>
+<input id="grantEmail" placeholder="用户邮箱（已注册账号）">
+<label>套餐 <select id="grantPlan" style="width:auto;display:inline-block" onchange="grantPlanDays()">
+<option value="month">Aimely 初心月（30天）</option><option value="quarter">Aimely 心动季（90天）</option>
+<option value="year">Aimely 四季（365天）</option><option value="custom">自定义天数</option></select></label>
+<label>天数 <input id="grantDays" type="number" value="30" min="1" max="36500" style="width:90px;display:inline-block"></label>
+<input id="grantNote" placeholder="备注（可选，如：群里已付款/发抖音奖励）">
+<button onclick="grantMember()">直接送会员</button> <span id="grantMsg"></span></div>
 <div class="card"><h3>兑换码批量生成</h3>
 <label>数量 <input id="genCount" type="number" value="10" min="1" max="500" style="width:90px;display:inline-block"></label>
 <label>套餐 <select id="genPlan" style="width:auto;display:inline-block" onchange="genPlanDays()">
@@ -63,11 +75,18 @@ async function login(){const {error}=await sb.auth.signInWithPassword({email:$('
 async function rpc(n,p){const {data,error}=await sb.rpc(n,p||{});if(error)throw error;return data;}
 async function loadAll(){try{
  const s=await rpc('admin_stats');
- const labels={users:'注册用户',todayUsers:'今日注册',profiles:'已填资料',boundPairs:'已绑定对数',downloads:'下载记录',members:'会员(对)',expiring7:'7天内到期',codesUnused:'兑换码未用',codesUsed:'兑换码已用',pendingPhotos:'待审照片',invitesUsed:'邀请已生效'};
+ const labels={users:'注册用户',todayUsers:'今日注册',profiles:'已填资料',boundPairs:'已绑定对数',downloads:'下载记录',members:'会员(对)',expiring7:'7天内到期',codesUnused:'兑换码未用',codesUsed:'兑换码已用',pendingPhotos:'待审照片',invitesUsed:'邀请已生效',banned:'封禁账号',pendingAppeals:'待处理申诉'};
  $('stats').innerHTML=Object.entries(labels).map(([k,v])=>`<div class="stat"><b>${s[k]??0}</b>${v}</div>`).join('');
  const u=await rpc('admin_users',{p_limit:100});
- $('users').innerHTML='<tr><th>邮箱</th><th>昵称</th><th>性别</th><th>生日</th><th>城市</th><th>签名</th><th>邀请码</th><th>积分</th><th>注册</th></tr>'+
-  u.map(x=>`<tr><td>${x.email||''}</td><td>${x.nickname||''}</td><td>${x.gender||''}</td><td>${x.birthday||''}</td><td>${x.city||''}</td><td>${x.signature||''}</td><td>${x.invite_code||''}</td><td>${x.points??0}</td><td>${(x.created_at||'').slice(0,10)}</td></tr>`).join('');
+ window._users=u;
+ $('users').innerHTML='<tr><th>邮箱</th><th>昵称</th><th>性别</th><th>生日</th><th>城市</th><th>签名</th><th>邀请码</th><th>积分</th><th>会员</th><th>状态</th><th>注册</th><th>操作</th></tr>'+
+  u.map((x,i)=>`<tr><td>${esc(x.email)}</td><td>${esc(x.nickname)}</td><td>${esc(x.gender)}</td><td>${esc(x.birthday)}</td><td>${esc(x.city)}</td><td>${esc(x.signature)}</td><td>${esc(x.invite_code)}</td><td>${x.points??0}</td>
+   <td>${x.member_until&&new Date(x.member_until)>new Date()?esc(planName[x.member_plan]||x.member_plan||'Plus')+' 至 '+x.member_until.slice(0,10):(x.pending_grant_days>0?'待生效 '+x.pending_grant_days+'天':'—')}</td>
+   <td class="${x.banned?'warn':''}">${x.banned?'已封禁'+(x.ban_reason?'（'+esc(x.ban_reason)+'）':''):(x.bound?'正常·已绑定':'正常·未绑定')}</td>
+   <td>${(x.created_at||'').slice(0,10)}</td>
+   <td style="white-space:nowrap"><button onclick="fillGrant(${i})">送会员</button>
+   ${x.banned?`<button onclick="unbanUser(${i})" style="background:#3fa97c">解封</button>`
+             :`<button onclick="banUser(${i})" style="background:#d81b60">封禁</button>`}</td></tr>`).join('');
  const ph=await rpc('admin_photo_queue');
  $('photos').innerHTML=ph.length?ph.map(x=>`<div style="display:inline-block;margin:8px;text-align:center">
    <img src="data:image/jpeg;base64,${x.thumb_b64}"><br>${x.caption||''}<br>
@@ -83,7 +102,7 @@ async function loadAll(){try{
    <button onclick="editTask(${i})">编辑</button>
    <button onclick="toggleTask(${i})" style="background:#b08d9c">${t.active?'下线':'上线'}</button>
    <button onclick="deleteTask(${i})" style="background:#d81b60">删除</button></p>`).join(''):'暂无官方任务';
-await loadCodes(); await loadMembers();
+await loadCodes(); await loadMembers(); await loadAppeals();
 }catch(e){alert('加载失败：'+e.message+'（确认已执行 admin_dashboard.sql 且邮箱在 admins 表）');}}
 async function review(id,st){await rpc('admin_review_photo',{p_id:id,p_status:st});loadAll();}
 async function saveAnn(){await rpc('admin_save_announcement',{p_id:null,p_title:$('annTitle').value,p_body:$('annBody').value,p_pinned:$('annPin').checked,p_active:true});loadAll();}
@@ -117,6 +136,49 @@ async function deleteTask(i){const t=window._tasks[i];
  catch(e){alert('删除失败：'+e.message+'（确认已执行 admin_tasks.sql）');}}
 
 const planName={month:'初心月',quarter:'心动季',year:'四季'};
+function grantPlanDays(){const v=$('grantPlan').value;
+ $('grantDays').value={month:30,quarter:90,year:365}[v]||$('grantDays').value;}
+function fillGrant(i){const x=window._users[i];$('grantEmail').value=x.email||'';
+ $('grantMsg').textContent='已填入 '+(x.nickname||x.email)+'，选套餐后点「直接送会员」';
+ $('grantEmail').scrollIntoView({behavior:'smooth',block:'center'});}
+async function grantMember(){const email=$('grantEmail').value.trim();
+ if(!email){alert('先填用户邮箱');return;}
+ const plan=$('grantPlan').value==='custom'?'month':$('grantPlan').value;
+ const days=+$('grantDays').value;
+ if(!confirm('给 '+email+' 直接送 Aimely '+planName[plan]+' '+days+' 天？\n已绑定立即生效（双人），未绑定绑定后自动开通。'))return;
+ try{const r=await rpc('admin_grant_member',{p_email:email,p_plan:plan,p_days:days,p_note:$('grantNote').value.trim()});
+  $('grantMsg').textContent=r.applied
+   ?'已开通：'+r.email+' Aimely '+planName[r.plan]+' 至 '+(r.memberUntil||'').slice(0,10)+'（双人生效）'
+   :'已存待生效：'+r.email+' 还没绑定，绑定后自动开通 '+r.pendingDays+' 天';
+  if(r.banned)$('grantMsg').textContent+='（注意：该账号当前被封禁）';
+  loadAll();
+ }catch(e){alert('送会员失败：'+e.message+'（确认已执行 admin_ban_member.sql，邮箱是已注册账号）');}}
+async function banUser(i){const x=window._users[i];
+ const reason=prompt('封禁账号 '+x.email+'\n封禁后对方 App 进封禁页、服务端功能全部拒绝，可在 App 内申诉。\n封禁原因（会显示给对方，可空）：','');
+ if(reason===null)return;
+ try{await rpc('admin_ban_user',{p_email:x.email,p_reason:reason.trim()});loadAll();}
+ catch(e){alert('封禁失败：'+e.message+'（确认已执行 admin_ban_member.sql）');}}
+async function unbanUser(i){const x=window._users[i];
+ if(!confirm('解封账号 '+x.email+'？解封后对方刷新状态或约1分钟内恢复使用。'))return;
+ try{await rpc('admin_unban_user',{p_email:x.email});loadAll();}
+ catch(e){alert('解封失败：'+e.message+'（确认已执行 admin_ban_member.sql）');}}
+async function loadAppeals(){try{
+ const list=await rpc('admin_list_appeals',{p_limit:100});
+ window._appeals=list;
+ const st={pending:'待处理',approved:'已通过（已解封）',rejected:'已驳回'};
+ $('appeals').innerHTML=list.length?list.map((a,i)=>`<p>${a.status==='pending'?'🔴':'⚪'} <b>${esc(a.nickname||'')}</b> ${esc(a.email)}
+   · ${st[a.status]||a.status} · ${(a.created_at||'').slice(0,16).replace('T',' ')}${a.banned?' · 当前仍封禁':''}<br>
+   申诉内容：${esc(a.content)}${a.contact?'<br>联系方式：'+esc(a.contact):''}
+   ${a.review_note?'<br>处理备注：'+esc(a.review_note):''}
+   ${a.status==='pending'?`<br><button onclick="reviewAppeal(${i},'approve')" style="background:#3fa97c">通过并解封</button>
+   <button onclick="reviewAppeal(${i},'reject')" style="background:#d81b60">驳回</button>`:''}</p>`).join('')
+  :'暂无申诉';
+}catch(e){$('appeals').textContent='申诉加载失败：'+e.message+'（确认已执行 admin_ban_member.sql）';}}
+async function reviewAppeal(i,action){const a=window._appeals[i];
+ const note=prompt((action==='approve'?'通过申诉并解封 ':'驳回申诉 ')+a.email+'\n备注（会显示给对方，可空）：','');
+ if(note===null)return;
+ try{await rpc('admin_review_appeal',{p_id:a.id,p_action:action,p_note:note.trim()});loadAll();}
+ catch(e){alert('处理失败：'+e.message);}}
 function genPlanDays(){const v=$('genPlan').value;
  $('genDays').value={month:30,quarter:90,year:365}[v]||$('genDays').value;}
 async function genCodes(){try{
