@@ -12,5 +12,15 @@ insert into public.announcements(title,body,pinned) values
 on conflict do nothing;
 insert into public.official_tasks(id,title,descr,points) values
 ('official-welcome','完善个人资料','在账号与登录填昵称、生日、城市后领取',20),
-('official-douyin','发抖音晒 Aimely','截图软件发抖音保留24小时不删除，联系客服审核后赠送一个月会员',0)
+('official-douyin','发抖音晒 Aimely','发抖音保留24小时，播放量达档送会员，最高永久，点去参与看档位',0)
 on conflict (id) do nothing;
+
+-- 官方通知去重: 同标题+正文只留最早一条, 并加唯一索引防再重复
+delete from public.announcements a using public.announcements b
+where a.title = b.title and a.body = b.body
+  and (a.created_at, a.id) > (b.created_at, b.id);
+create unique index if not exists announcements_title_body_uidx
+  on public.announcements (title, body);
+update public.official_tasks
+set descr = '发抖音保留24小时，播放量达档送会员，最高永久，点去参与看档位'
+where id = 'official-douyin';

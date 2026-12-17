@@ -1211,13 +1211,23 @@ class Store extends ChangeNotifier {
     } catch (_) {}
   }
   // 后台还没发内容时活动中心也不空着; 后台一发就以后台为准
-  List<Map<String,dynamic>> get showAnnouncements => announcements.isNotEmpty ? announcements : [
+  List<Map<String,dynamic>> get showAnnouncements {
+    final seen = <String>{};
+    final deduped = [for (final a in announcements)
+      if (seen.add('${a['title']}|${a['body']}')) a];
+    return deduped.isNotEmpty ? deduped : [
     {'pinned': true, 'title': '欢迎来到 Aimely', 'body': '基础功能免费，365天双人打卡攒520积分，积分能兑换 Aimely Plus。有问题加官方QQ群 1109731425。'},
-  ];
-  List<Map<String,dynamic>> get showOfficialTasks => officialTasks.isNotEmpty ? officialTasks : [
+    ];
+  }
+  List<Map<String,dynamic>> get showOfficialTasks {
+    final seen = <String>{};
+    final deduped = [for (final t in officialTasks)
+      if (seen.add('${t['id']}|${t['title']}')) t];
+    return deduped.isNotEmpty ? deduped : [
     {'id': 'official-welcome', 'title': '完善个人资料', 'descr': '在账号与登录填昵称、生日、城市后领取', 'points': 20},
-    {'id': 'official-douyin', 'title': '发抖音晒 Aimely', 'descr': '截图软件发抖音保留24小时不删除，联系客服审核后赠送一个月会员', 'points': 0},
-  ];
+    {'id': 'official-douyin', 'title': '发抖音晒 Aimely', 'descr': '发抖音保留24小时，播放量达档送会员，最高永久，点去参与看档位', 'points': 0},
+    ];
+  }
 
   /// 服务端抽奖: 返回奖品下标, -1 失败(原因放 lastServerMsg)
   String lastServerMsg = '';
@@ -3208,7 +3218,7 @@ class DiscoverPage extends StatelessWidget {
                       ])),
                       if (s.claimedTasks.contains('${t['id']}')) const CuteTag(Text('已领取'))
                       else if ((t['points'] as num? ?? 0) > 0) CuteButton(onPressed: () => s.claimTaskServer('${t['id']}', (t['points'] as num?)?.toInt() ?? 10).then((m) { if (context.mounted) toast(context, m); }), child: const Text('领取'))
-                      else CuteButton(secondary: true, onPressed: () => toast(context, '发完保留24小时，联系客服邮箱审核发会员'), child: const Text('去参与')),
+                      else CuteButton(secondary: true, onPressed: () => push(context, const DouyinTaskPage()), child: const Text('去参与')),
                     ])),
                   ])),
                   const SizedBox(height: 14),
@@ -7420,6 +7430,107 @@ class _MoodPageState extends State<MoodPage> {
         ])),
       ]);
     }));
+  }
+}
+
+
+// ---------- 发抖音任务详情: 流量档位奖励 + 防刷审核 + 联系方式 ----------
+class DouyinTaskPage extends StatelessWidget {
+  const DouyinTaskPage({super.key});
+  static const _tiers = [
+    ('500', 'Aimely Plus 月卡 · 30天'),
+    ('1,000', 'Aimely Plus 2个月 · 60天'),
+    ('2,000', 'Aimely Plus 季卡 · 90天'),
+    ('5,000', 'Aimely Plus 年卡 · 365天'),
+    ('8,000', 'Aimely Plus 两年 · 730天'),
+    ('10,000', 'Aimely Plus 三年 · 1095天'),
+    ('30,000', 'Aimely Plus 永久会员'),
+  ];
+  Future<void> _joinGroup(BuildContext context) async {
+    final ok = await launchUrl(
+      Uri.parse('mqqapi://card/show_pslcard?src_type=internal&version=1&uin=1109731425&card_type=group&source=qrcode'),
+      mode: LaunchMode.externalApplication);
+    if (!ok && context.mounted) {
+      await Clipboard.setData(const ClipboardData(text: '1109731425'));
+      if (context.mounted) toast(context, '没拉起 QQ，群号 1109731425 已复制');
+    }
+  }
+  @override
+  Widget build(BuildContext context) {
+    return SubPage(title: '发抖音晒 Aimely', child: ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        clayCard(color: pinkSoft, child: Column(children: [
+          const StickerIcon('movie', size: 76),
+          const SizedBox(height: 8),
+          const Text('发一条抖音，播放量换会员', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: ink)),
+          const SizedBox(height: 6),
+          const Text('截图或录屏 Aimely 发抖音，保留 24 小时不删除。\n播放量到哪一档，就送哪一档会员，最高永久。',
+              textAlign: TextAlign.center, style: TextStyle(color: subInk, height: 1.6)),
+        ])),
+        const SizedBox(height: 14),
+        clayCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Row(children: [StickerIcon('trophy', size: 42), SizedBox(width: 8),
+            Text('流量奖励档位', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink))]),
+          const SizedBox(height: 10),
+          for (var i = 0; i < _tiers.length; i++)
+            Padding(padding: const EdgeInsets.only(bottom: 8), child: Row(children: [
+              StickerIcon(i == _tiers.length - 1 ? 'crown' : (i >= 3 ? 'gift' : 'coin'), size: 38, bare: true),
+              const SizedBox(width: 10),
+              Expanded(child: Text('播放量 ${_tiers[i].$1} 起',
+                  style: const TextStyle(fontWeight: FontWeight.w900, color: ink))),
+              Text(_tiers[i].$2, style: const TextStyle(color: pink, fontWeight: FontWeight.w800, fontSize: 13)),
+            ])),
+          const Text('就高档发放、不叠加：同一条作品只按最高达到的档位发一次。奖励以会员兑换码发放，审核通过后客服把兑换码发给你，在 App 会员中心输入兑换码开通，两个人一起生效。',
+              style: TextStyle(color: subInk, fontSize: 12, height: 1.6)),
+        ])),
+        const SizedBox(height: 14),
+        clayCard(color: yellowSoft, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Row(children: [StickerIcon('shield', size: 42), SizedBox(width: 8),
+            Text('怎么参加', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink))]),
+          const SizedBox(height: 8),
+          const Text('1. 发抖音：截图或录屏 Aimely，带上你真实的使用感受，保留 24 小时不删除。\n'
+              '2. 播放量达档后，联系客服（下方加群或发邮件），提供：作品链接、你的抖音主页截图、播放量/点赞/评论/收藏数据截图。\n'
+              '3. 审核通过后客服发会员兑换码，你在 App 里兑换开通。',
+              style: TextStyle(color: ink, height: 1.7)),
+        ])),
+        const SizedBox(height: 14),
+        clayCard(color: blueSoft, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Row(children: [StickerIcon('target', size: 42), SizedBox(width: 8),
+            Text('防刷审核', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink))]),
+          const SizedBox(height: 8),
+          const Text('审核不只看播放量，还看点赞、评论、收藏占播放量的比例：真实作品一般点赞+评论+收藏合计不低于播放量的 1% 左右，评论也应是真实留言。\n'
+              '播放量很高但点赞评论收藏极低、数据短时间异常突增、评论灌水、买量刷量、搬运他人作品、发了又删重发的，视为刷量，不发放奖励，已发的兑换码作废。\n'
+              '一个抖音账号同一条作品只领一次；最终以人工审核为准。',
+              style: TextStyle(color: ink, height: 1.7)),
+        ])),
+        const SizedBox(height: 14),
+        clayCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Row(children: [StickerIcon('support', size: 42), SizedBox(width: 8),
+            Text('联系方式', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink))]),
+          const SizedBox(height: 6),
+          const Text('达档后加官方群找管理员，或发客服邮箱，把作品链接和数据截图发过来审核。',
+              style: TextStyle(color: subInk, fontSize: 12, height: 1.6)),
+          const SizedBox(height: 12),
+          SizedBox(width: double.infinity, child: CuteButton(
+            onPressed: () => _joinGroup(context), icon: 'group',
+            child: const Text('一键加官方 QQ 群 1109731425'))),
+          const SizedBox(height: 10),
+          SizedBox(width: double.infinity, child: CuteButton(
+            secondary: true, icon: 'mail',
+            onPressed: () async {
+              final ok = await launchUrl(
+                Uri.parse('mailto:2991792152@qq.com?subject=Aimely%20%E6%8A%96%E9%9F%B3%E4%BB%BB%E5%8A%A1%E5%AE%A1%E6%A0%B8'),
+                mode: LaunchMode.externalApplication);
+              if (!ok && context.mounted) {
+                await Clipboard.setData(const ClipboardData(text: '2991792152@qq.com'));
+                if (context.mounted) toast(context, '客服邮箱已复制');
+              }
+            },
+            child: const Text('客服邮箱 2991792152@qq.com'))),
+        ])),
+      ],
+    ));
   }
 }
 
