@@ -114,7 +114,7 @@ jobs:
           PYEOF2
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings || true
-      - run: flutter build apk --release
+      - run: flutter build apk --release --target-platform android-arm,android-arm64
       - run: flutter build web --release
       - uses: actions/upload-artifact@v4
         with:
