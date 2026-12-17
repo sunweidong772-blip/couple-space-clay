@@ -830,6 +830,47 @@ class Store extends ChangeNotifier {
     }
   }
 
+  /// 退出登录: 清掉本机全部账号/情侣数据, 换账号不串资料。
+  /// 服务端资料(账号 metadata/积分/会员)不动, 重新登录自动恢复。
+  Future<void> signOutAndClear() async {
+    try { await _sb?.auth.signOut(); } catch (_) {}
+    _accountSyncTimer?.cancel();
+    SyncService.I.stop();
+    accountEmail = ''; _welcomeEmailSentFor = '';
+    me = ''; ta = ''; myGender = 'secret'; partnerGender = '';
+    taCall = ''; myCall = ''; partnerCallMe = '';
+    myBirthday = ''; myCity = ''; mySignature = '';
+    myMood = ''; myMoodDay = ''; partnerMood = '';
+    dailyLine = ''; dailyLineDay = ''; meetDay = ''; partnerDailyLine = '';
+    inviteCode = ''; inviteRedeemed = false;
+    quizMyQ = ''; quizMyA = ''; quizTaQ = ''; quizTaA = '';
+    truthMyQ = ''; truthTaQ = ''; truthTaA = ''; truthMyA = '';
+    startDay = null; coupleCode = ''; partnerConfirmed = false; partnerPhone = '';
+    myCode = _randomCode(); myCodeAt = DateTime.now().millisecondsSinceEpoch;
+    partnerWifi = ''; partnerBattery = null; partnerCharging = false;
+    partnerLat = null; partnerLng = null; partnerSteps = null; partnerWeather = '';
+    partnerOnline = false; syncConnected = false;
+    timeline.clear(); checked.clear();
+    points = 0; makeupCards = 0; lotteryTickets = 0; monthCardQuals = 0;
+    memberPlan = ''; memberUntil = null;
+    myCheckins.clear(); partnerCheckins.clear();
+    claimedMilestones.clear(); claimedTasks.clear();
+    diary.clear(); wishes.clear();
+    jarGoalName = '一起去旅行'; jarTarget = 5200; jarSaved = 0; jarDays.clear();
+    themeName = '奶油粉'; albumFrame = '无相框';
+    todayDish = null; myVote = ''; myVoteDay = ''; partnerVote = ''; partnerVoteDay = '';
+    myAvatarB64 = ''; partnerAvatarB64 = '';
+    todoDone.clear(); todoDeleted.clear(); todoCustom.clear();
+    myTrack.clear(); partnerTrack.clear(); album.clear();
+    for (final k in toggles.keys.toList()) { toggles[k] = false; }
+    for (final k in consentKeys) { partnerConsent[k] = false; }
+    final p = await SharedPreferences.getInstance();
+    await p.clear();
+    await p.setString('myCode', myCode);
+    await p.setInt('myCodeAt', myCodeAt);
+    notifyListeners();
+  }
+
   void _initAuth() {
     final sb = _sb;
     if (sb == null) return;
@@ -5114,8 +5155,8 @@ class _AccountPageState extends State<AccountPage> {
                       CuteButton(
                         secondary: true,
                         onPressed: () async {
-                          await _sb?.auth.signOut();
-                          if (context.mounted) toast(context, '已退出登录');
+                          await s.signOutAndClear();
+                          if (context.mounted) toast(context, '已退出登录，本机资料已清空');
                         },
                         child: const Text('退出登录'),
                       ),
