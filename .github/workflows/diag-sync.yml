@@ -1,0 +1,44 @@
+name: Diag couple sync data
+on:
+  workflow_dispatch:
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: jduouhfpbcocthcgrvhd
+    steps:
+      - name: Query sync tables via Management API
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, urllib.request
+          sql = """
+          select 'pair_codes' as t, jsonb_agg(row_to_json(pc))::text as v from (
+            select code, user_id, bound_user_id, created_at, updated_at
+            from public.pair_codes order by updated_at desc nulls last limit 20) pc
+          union all
+          select 'sync_by_type', jsonb_agg(row_to_json(x))::text from (
+            select type, count(*) as n, max(id) as max_id, max(created_at) as last_at
+            from public.couple_sync_messages group by type order by max_id desc) x
+          union all
+          select 'sync_recent', jsonb_agg(row_to_json(y))::text from (
+            select id, sender, recipient, type, created_at,
+                   payload->>'from' as p_from, payload->>'name' as p_name,
+                   length(coalesce(payload->>'text','')) as text_len
+            from public.couple_sync_messages order by id desc limit 30) y
+          union all
+          select 'users', jsonb_agg(row_to_json(u))::text from (
+            select id, email, last_sign_in_at from auth.users
+            order by last_sign_in_at desc nulls last limit 20) u;
+          """
+          req = urllib.request.Request(
+              f"https://api.supabase.com/v1/projects/{os.environ['PROJECT_REF']}/database/query",
+              data=json.dumps({'query': sql}).encode(),
+              headers={'Authorization': f"Bearer {os.environ['SUPABASE_ACCESS_TOKEN']}",
+                       'Content-Type': 'application/json'},
+              method='POST')
+          with urllib.request.urlopen(req, timeout=60) as r:
+              rows = json.loads(r.read())
+          for row in rows:
+              print(row['t'], row['v'])
+          PYEOF
