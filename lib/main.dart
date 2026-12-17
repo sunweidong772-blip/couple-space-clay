@@ -8241,8 +8241,24 @@ class DouyinTaskPage extends StatelessWidget {
           const SizedBox(height: 8),
           const Text('发一条抖音，播放量换会员', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: ink)),
           const SizedBox(height: 6),
-          const Text('截图或录屏 Aimely 发抖音，必须 @Aimely 官方账号并关注官方账号，保留 24 小时不删除。\n播放量到哪一档，就送哪一档会员，最高永久。没 @ 或没关注，不算参加。',
+          const Text('截图或录屏 Aimely 发抖音，必须 @Aimely 官方账号（抖音号 Aimely_）并关注官方账号，保留 24 小时不删除。\n播放量到哪一档，就送哪一档会员，最高永久。没 @ 或没关注，不算参加。',
               textAlign: TextAlign.center, style: TextStyle(color: subInk, height: 1.6)),
+          const SizedBox(height: 12),
+          SizedBox(width: double.infinity, child: CuteButton(
+            icon: 'movie',
+            onPressed: () async {
+              final ok = await launchUrl(
+                Uri.parse('https://v.douyin.com/i-0U9h_G66g/'),
+                mode: LaunchMode.externalApplication);
+              if (!ok && context.mounted) {
+                await Clipboard.setData(
+                    const ClipboardData(text: 'Aimely_'));
+                if (context.mounted) {
+                  toast(context, '没拉起抖音，官方账号 Aimely_ 已复制，去抖音搜索关注');
+                }
+              }
+            },
+            child: const Text('关注官方抖音 Aimely_'))),
         ])),
         const SizedBox(height: 14),
         clayCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
