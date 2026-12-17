@@ -32,6 +32,7 @@ import 'sticker.dart';
 import 'amap_config.dart';
 import 'sync.dart';
 import 'update.dart';
+import 'keep_alive.dart';
 import 'watch.dart';
 
 final navKey = GlobalKey<NavigatorState>();
@@ -132,6 +133,7 @@ class CoupleApp extends StatelessWidget {
 
 /// 全局状态（本地持久化；双人同步需接后端，见「我的」页说明）
 class Store extends ChangeNotifier {
+  bool keepAliveOn = false; // 前台服务保活开关(授权中心)
   Store._();
   static final Store I = Store._();
 
@@ -628,6 +630,13 @@ class Store extends ChangeNotifier {
   static String _randomCode() =>
       (100000 + Random.secure().nextInt(900000)).toString();
 
+  void _notifyIfBackground(String text) {
+    final st = WidgetsBinding.instance.lifecycleState;
+    if (st != null && st != AppLifecycleState.resumed) {
+      KeepAlive.showMessage(displayTa, text);
+    }
+  }
+
   Future<void> load() async {
     final p = await SharedPreferences.getInstance();
     // 旧演示版预置了名字/清单等假数据, 公开版首次启动清掉, 从空状态开始
@@ -744,6 +753,8 @@ class Store extends ChangeNotifier {
     for (final k in consentKeys) {
       partnerConsent[k] = p.getBool('pc_$k') ?? false;
     }
+    keepAliveOn = p.getBool('keepAliveOn') ?? false;
+    if (keepAliveOn) KeepAlive.start();
     loaded = true;
     notifyListeners();
     _initAuth();
@@ -754,6 +765,7 @@ class Store extends ChangeNotifier {
 
   Future<void> save() async {
     final p = await SharedPreferences.getInstance();
+    await p.setBool('keepAliveOn', keepAliveOn);
     await p.setString('me', me);
     await p.setString('ta', ta);
     if (startDay != null) {
@@ -1465,6 +1477,7 @@ class Store extends ChangeNotifier {
       case 'report':
         final t = m['text'] as String? ?? '';
         if (t.isNotEmpty) {
+          _notifyIfBackground(t);
           timeline.add(ChatItem(t,
               mine: false, time: _hhmm(DateTime.now()), isReport: true));
           save();
@@ -1473,6 +1486,7 @@ class Store extends ChangeNotifier {
       case 'chat':
         final t = m['text'] as String? ?? '';
         if (t.isNotEmpty) {
+          _notifyIfBackground(t);
           timeline.add(
               ChatItem(t, mine: false, time: _hhmm(DateTime.now())));
           save();
@@ -4707,6 +4721,7 @@ class AuthPage extends StatefulWidget {
 class _AuthPageState extends State<AuthPage> {
   String _loc = '未检查';
   String _noti = '未检查';
+  String _batt = '未检查';
 
   @override
   void initState() {
@@ -4718,10 +4733,12 @@ class _AuthPageState extends State<AuthPage> {
     try {
       final loc = await Permission.locationWhenInUse.status;
       final noti = await Permission.notification.status;
+      final batt = await Permission.ignoreBatteryOptimizations.status;
       if (!mounted) return;
       setState(() {
         _loc = loc.isGranted ? '已开启' : '未开启';
         _noti = noti.isGranted ? '已开启' : '未开启';
+        _batt = batt.isGranted ? '已关闭优化' : '未关闭';
       });
     } catch (_) {}
   }
@@ -4835,6 +4852,58 @@ class _AuthPageState extends State<AuthPage> {
           _row('通知', '报备、权限请求、紧急联系靠通知提醒。', _noti, () async {
             await Permission.notification.request();
             await _check();
+          }),
+          const SizedBox(height: 6),
+          const Text('后台保活（消息实时送达）',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
+          const SizedBox(height: 4),
+          const Text('不开保活，关掉 App 后系统可能杀后台，Ta 的消息要等你打开 App 才收到。按下面三步设置一次就好。',
+              style: TextStyle(color: subInk, height: 1.5, fontSize: 12)),
+          const SizedBox(height: 12),
+          _row('① 关闭电池优化', '允许 Aimely 后台运行，不被系统省电杀掉。点这里会弹系统确认，选「允许」。', _batt, () async {
+            final st = await Permission.ignoreBatteryOptimizations.request();
+            await _check();
+            if (!st.isGranted && mounted) {
+              toast(context, '没开成的话：设置→应用→Aimely→电池→选「无限制/不优化」');
+            }
+          }),
+          _row('② 锁定后台', '在最近任务里把 Aimely 锁住，清理后台时不会被清掉。点这里看各品牌步骤。', '看步骤', () {
+            showDialog<void>(
+              context: context,
+              builder: (c) => AlertDialog(
+                title: const Text('锁定后台步骤'),
+                content: const Text(
+                    '1. 打开最近任务（多任务）界面\n'
+                    '2. 找到 Aimely 卡片，长按或下拉\n'
+                    '3. 点「锁定 / 加锁」图标\n\n'
+                    '小米：长按卡片→锁定；华为/荣耀：下拉卡片出现锁；'
+                    'OPPO/vivo：长按卡片→锁定。\n\n'
+                    '另外建议在 设置→应用→Aimely 里把「自启动」也打开。'),
+                actions: [
+                  TextButton(onPressed: () => Navigator.pop(c), child: const Text('知道了')),
+                ],
+              ),
+            );
+          }),
+          _row('③ 后台守护（前台服务）',
+              '开启后通知栏有一条低调常驻通知，系统不会杀 Aimely，Ta 的消息和报备关掉 App 也能实时弹通知提醒。',
+              s.keepAliveOn ? '已开启' : '未开启', () async {
+            if (s.keepAliveOn) {
+              s.keepAliveOn = false;
+              await KeepAlive.stop();
+              await s.save();
+              if (mounted) toast(context, '后台守护已关闭');
+            } else {
+              await Permission.notification.request();
+              final ok = await KeepAlive.start();
+              s.keepAliveOn = ok;
+              await s.save();
+              if (mounted) {
+                toast(context, ok ? '后台守护已开启，通知栏能看到常驻通知' : '开启失败，请先允许通知权限再试');
+              }
+            }
+            await _check();
+            if (mounted) setState(() {});
           }),
         ],
       ),
@@ -5415,7 +5484,7 @@ class MinePage extends StatelessWidget {
                       CuteListTile(
                         leading: const StickerIcon('shield', size: 52),
                         title: const Text('授权中心'),
-                        subtitle: const Text('定位 / WiFi / 步数 / 通知'),
+                        subtitle: const Text('定位 / WiFi / 步数 / 通知 / 后台保活'),
                         trailing: const StickerIcon('chevron', size: 26, bare: true),
                         onTap: () => push(context, const AuthPage()),
                       ),
