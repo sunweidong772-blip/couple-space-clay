@@ -104,7 +104,8 @@ async function sb(env, path, opts = {}) {
     },
   });
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw new Error('数据库请求失败 HTTP ' + res.status);
+  if (!res.ok) throw new Error('数据库请求失败 HTTP ' + res.status +
+    (data && data.code ? ' (' + data.code + ')' : ''));
   return data;
 }
 const sbRpc = (env, fn, args) =>
