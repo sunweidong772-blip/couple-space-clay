@@ -396,13 +396,19 @@ class SyncService {
     publish({'type': 'status', ...s});
   }
 
-  void publishProfile(String gender, String callName, String taCall) =>
-      publish({
-        'type': 'profile',
-        'gender': gender,
-        'callName': callName,
-        'taCall': taCall,
-      });
+  String _lastProfileKey = '';
+  void publishProfile(String gender, String callName, String taCall) {
+    // 没变不重发: 旧版每次查绑定/同步资料都发一份, 数据库通道刷屏
+    final k = '$gender|$callName|$taCall';
+    if (k == _lastProfileKey) return;
+    _lastProfileKey = k;
+    publish({
+      'type': 'profile',
+      'gender': gender,
+      'callName': callName,
+      'taCall': taCall,
+    });
+  }
 
   int _seq = 0;
   final List<(Map<String, dynamic>, String)> _pendingReliable = [];
@@ -463,8 +469,13 @@ class SyncService {
   void publishCheckin(String date) =>
       publishReliable({'type': 'checkin', 'date': date});
 
-  void publishCheckinState(List<String> dates) =>
-      publish({'type': 'checkin_state', 'dates': dates});
+  String _lastCheckinKey = '';
+  void publishCheckinState(List<String> dates) {
+    final k = dates.join(',');
+    if (k == _lastCheckinKey) return; // 没变不重发, 防数据库刷屏
+    _lastCheckinKey = k;
+    publish({'type': 'checkin_state', 'dates': dates});
+  }
 
   void publishToolRequest(String tool) =>
       publish({'type': 'tool_request', 'tool': tool});

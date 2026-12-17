@@ -244,6 +244,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   // 数据库同步通道游标: 已拉到的最大消息 id, 持久化防重复/防漏
   int _syncCursor = 0;
   bool _syncCursorInit = false;
+  bool _syncRewindDone = false; // v1.5.26 一次性回退游标补收被跳过的聊天
   bool _syncPolling = false;
   Timer? _syncPollTimer;
   bool dbSyncOk = false; // 数据库通道最近一次拉取是否成功
@@ -958,6 +959,13 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     unreadChat = p.getInt('unreadChat') ?? 0;
     _syncCursor = p.getInt('syncCursor') ?? 0;
     _syncCursorInit = p.getBool('syncCursorInit') ?? false;
+    _syncRewindDone = p.getBool('syncRewindV1526') ?? false;
+    if (!_syncRewindDone && _syncCursor > 0) {
+      // v1.5.25 首次拉取把事件类(聊天)跳过却推进游标, 对方离线/
+      // 升级期间发的聊天永久漏收。回退一段重拉, seenMids 去重。
+      _syncCursor = _syncCursor > 300 ? _syncCursor - 300 : 0;
+      _syncCursorInit = false;
+    }
     seenMids.addAll(p.getStringList('seenMids') ?? []);
     declinedConsent.addAll(p.getStringList('declinedConsent') ?? []);
     // 后台守护默认开 (已绑定时): 旧版默认关, 关 App 就收不到推送。
@@ -1059,6 +1067,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     await p.setInt('unreadChat', unreadChat);
     await p.setInt('syncCursor', _syncCursor);
     await p.setBool('syncCursorInit', _syncCursorInit);
+    await p.setBool('syncRewindV1526', true);
     await p.setStringList('seenMids', seenMids.toList());
     await p.setStringList('declinedConsent', declinedConsent.toList());
     _syncToAccount();
@@ -1836,7 +1845,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     final sb = _sb;
     if (sb == null || sb.auth.currentUser == null) return;
     final type = msg['type'] as String? ?? '';
-    if (type.isEmpty || type == 'ack') return;
+    if (type.isEmpty) return; // ack 也走数据库, 发送方才停重试
     final mid = msg['mid'] as String? ?? '';
     if (mid.isEmpty) return;
     if (jsonEncode(msg).length > 400000) return;
@@ -1868,8 +1877,9 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       final msgs = data['messages'];
       var maxId = _syncCursor;
       if (msgs is List) {
-        // 首次拉取只处理状态类, 事件类 (旧聊天/报备) 不重放刷屏;
-        // 之后游标持久化, 离线期间的新消息都会补收
+        // 首次拉取: 状态类全处理; 事件类只处理近 7 天的(聊天/报备),
+        // 更旧的不重放刷屏。旧版事件类全跳过却推进游标, 对方离线/
+        // 升级期间发的聊天被永久吞掉 (v1.5.25 实测)。
         const stateTypes = {
           'status', 'hello', 'consent_state', 'checkin_state', 'profile',
           'avatar', 'todo_state', 'wish_state', 'member', 'album_ids',
@@ -1882,7 +1892,11 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
           final payload = e['payload'];
           if (payload is! Map) continue;
           final m = Map<String, dynamic>.from(payload);
-          if (!_syncCursorInit && !stateTypes.contains(m['type'])) continue;
+          if (!_syncCursorInit && !stateTypes.contains(m['type'])) {
+            final ts = (m['ts'] as num?)?.toInt() ?? 0;
+            final ageMs = DateTime.now().millisecondsSinceEpoch - ts;
+            if (ts <= 0 || ageMs > 7 * 24 * 3600 * 1000) continue;
+          }
           SyncService.I.handleIncoming(m);
         }
       }
@@ -2052,8 +2066,12 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         final t = m['text'] as String? ?? '';
         if (t.isNotEmpty && !_seenMid(m['mid'] as String? ?? '')) {
           _notifyChat(t);
-          timeline.add(
-              ChatItem(t, mine: false, time: _hhmm(DateTime.now())));
+          final cts = (m['ts'] as num?)?.toInt() ?? 0;
+          timeline.add(ChatItem(t,
+              mine: false,
+              time: _hhmm(cts > 0
+                  ? DateTime.fromMillisecondsSinceEpoch(cts)
+                  : DateTime.now())));
           save();
         }
         break;

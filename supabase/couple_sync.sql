@@ -43,10 +43,20 @@ begin
   if pg_column_size(p_payload) > 524288 then return false; end if;
   partner := public._couple_partner(uid);
   if partner is null then return false; end if;
-  -- 状态类只保留最新一份, 表不会被心跳撑爆
-  if p_type in ('status', 'hello') then
+  -- 状态类只保留最新一份, 表不会被心跳/重复同步撑爆
+  -- (实测 checkin_state/profile 两分钟刷了上百行, 把聊天挤出
+  --  接收端首次拉取的 100 条窗口)
+  if p_type in ('status', 'hello', 'checkin_state', 'profile',
+                'consent_state', 'todo_state', 'wish_state',
+                'album_ids', 'food_vote', 'mood', 'meet', 'jar',
+                'avatar', 'member') then
     delete from public.couple_sync_messages
-     where sender = uid and type in ('status', 'hello');
+     where sender = uid and type = p_type;
+  end if;
+  if p_type = 'ack' then
+    delete from public.couple_sync_messages
+     where sender = uid and type = 'ack'
+       and payload->>'ackMid' = p_payload->>'ackMid';
   end if;
   insert into public.couple_sync_messages(sender, recipient, mid, type, payload)
   values (uid, partner, p_mid, p_type, p_payload)
@@ -79,3 +89,12 @@ revoke all on function public.send_couple_message(text, text, jsonb) from public
 revoke all on function public.fetch_couple_messages(bigint) from public, anon;
 grant execute on function public.send_couple_message(text, text, jsonb) to authenticated;
 grant execute on function public.fetch_couple_messages(bigint) to authenticated;
+
+-- 一次性清理已刷屏的状态类旧行, 每人每类只留最新一份
+delete from public.couple_sync_messages m
+ where m.type in ('status', 'hello', 'checkin_state', 'profile',
+                  'consent_state', 'todo_state', 'wish_state',
+                  'album_ids', 'food_vote', 'mood', 'meet', 'jar',
+                  'avatar', 'member')
+   and m.id < (select max(m2.id) from public.couple_sync_messages m2
+                where m2.sender = m.sender and m2.type = m.type);
