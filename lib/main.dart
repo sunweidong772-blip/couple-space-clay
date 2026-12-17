@@ -6098,7 +6098,7 @@ class AboutPage extends StatelessWidget {
               onPressed: () async {
                 final ok = await launchUrl(
                   Uri.parse(
-                      'https://qun.qq.com/universal-share/share?ac=1&groupCode=1109731425'),
+                      'mqqapi://card/show_pslcard?src_type=internal&version=1&uin=1109731425&card_type=group&source=qrcode'),
                   mode: LaunchMode.externalApplication,
                 );
                 if (!ok && context.mounted) {
