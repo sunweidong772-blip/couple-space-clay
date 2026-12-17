@@ -2585,16 +2585,20 @@ class Shell extends StatefulWidget {
   State<Shell> createState() => _ShellState();
 }
 
-class _ShellState extends State<Shell> {
+class _ShellState extends State<Shell> with WidgetsBindingObserver {
   int tab = 0;
   bool _loginSkipped = false; // 首次流程点了暂不登录, 本次先填资料逛逛
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     Store.I.load();
+    // 打开 App 自动检查更新并弹窗, 不用手动点; 稍等首帧和登录态稳定再弹
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) checkUpdate(context);
+      Future.delayed(const Duration(milliseconds: 1200), () {
+        if (mounted) checkUpdate(context);
+      });
     });
     // 截图/预览用: ?tab=1..3 ?page=bind|auth|watch|location
     final q = Uri.base.queryParameters;
@@ -2619,6 +2623,20 @@ class _ShellState extends State<Shell> {
         final w = pages[page];
         if (w != null && mounted) push(context, w);
       });
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // 从后台切回 App 也自动检查更新(内部有节流和同版只弹一次, 不反复骚扰)
+    if (state == AppLifecycleState.resumed && mounted) {
+      checkUpdate(context);
     }
   }
 
