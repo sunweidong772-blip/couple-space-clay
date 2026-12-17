@@ -2167,6 +2167,7 @@ class Shell extends StatefulWidget {
 
 class _ShellState extends State<Shell> {
   int tab = 0;
+  bool _loginSkipped = false; // 首次流程点了暂不登录, 本次先填资料逛逛
 
   @override
   void initState() {
@@ -2209,12 +2210,14 @@ class _ShellState extends State<Shell> {
       listenable: Store.I,
       builder: (context, _) {
         if (!preview && Store.I.loaded && Store.I.me.isEmpty &&
-            !Store.I.loggedIn) {
-          return const OnboardingPage();
+            !Store.I.loggedIn && !_loginSkipped) {
+          // 首次流程: 先登录/注册, 登录后再登记资料
+          return AccountPage(
+              firstFlow: true,
+              onSkip: () => setState(() => _loginSkipped = true));
         }
-        if (!preview && Store.I.loaded && Store.I.me.isEmpty &&
-            Store.I.loggedIn) {
-          // 已登录但资料还没恢复/没填名字: 先补名字身份, 不用再登录
+        if (!preview && Store.I.loaded && Store.I.me.isEmpty) {
+          // 已登录(或暂不登录)但还没填名字身份: 登记资料
           return const OnboardingPage();
         }
         return _shellBody(context);
@@ -2561,7 +2564,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   style: TextStyle(
                       fontSize: 27, fontWeight: FontWeight.w900, color: ink)),
               const SizedBox(height: 8),
-              const Text('先填名字和身份，再用邮箱验证码注册登录，\n然后用随机配对码绑定另一半。绑定前不会有任何对方的数据。',
+              Text(Store.I.loggedIn
+                      ? '登录成功啦，再登记你的名字和身份，\n然后用随机配对码绑定另一半。绑定前不会有任何对方的数据。'
+                      : '登记你的名字和身份，\n然后用随机配对码绑定另一半。绑定前不会有任何对方的数据。',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: subInk, height: 1.6)),
               const SizedBox(height: 28),
@@ -2637,17 +2642,11 @@ class _OnboardingPageState extends State<OnboardingPage> {
                             Store.I.myCall = _myCallCtrl.text.trim();
                             Store.I.startDay = _startDay;
                           });
-                          // 选完身份称呼直接进邮箱验证码注册登录, 再进首页;
-                          // 已登录的跳过这一步直接进首页。
-                          if (!Store.I.loggedIn) {
-                            push(context,
-                                const AccountPage(firstFlow: true));
-                          }
+                          // 资料登记完直接进首页 (登录已在前面完成;
+                          // 暂不登录的也先逛逛, 之后可在我的里登录)
                         },
                         icon: 'home',
-                        child: Text(Store.I.loggedIn
-                            ? '进入我们的空间'
-                            : '下一步：邮箱注册登录'),
+                        child: const Text('进入我们的空间'),
                       ),
                     ),
                   ],
@@ -4847,8 +4846,9 @@ class _AuthPageState extends State<AuthPage> {
 
 // ---------- 邮箱账号 (Supabase Auth, 验证码模式) ----------
 class AccountPage extends StatefulWidget {
-  const AccountPage({super.key, this.firstFlow = false});
-  final bool firstFlow; // 首次流程: 登录成功直接进首页
+  const AccountPage({super.key, this.firstFlow = false, this.onSkip});
+  final bool firstFlow; // 首次流程: 先登录/注册, 成功后去登记资料
+  final VoidCallback? onSkip; // 首次流程暂不登录 (根页面不能 pop 时用)
   @override
   State<AccountPage> createState() => _AccountPageState();
 }
@@ -4984,7 +4984,9 @@ class _AccountPageState extends State<AccountPage> {
       await sb.auth.updateUser(UserAttributes(password: pass));
       if (!mounted) return;
       toast(context, _mode == 'register' ? '注册成功，欢迎来到 Aimely' : '密码已重置并登录');
-      if (widget.firstFlow) Navigator.of(context).pop();
+      if (widget.firstFlow && Navigator.of(context).canPop()) {
+        Navigator.of(context).pop();
+      }
     } catch (e) {
       if (mounted) toast(context, _err(e));
     } finally {
@@ -5003,7 +5005,9 @@ class _AccountPageState extends State<AccountPage> {
       await sb.auth.signInWithPassword(email: email, password: _passCtrl.text);
       if (!mounted) return;
       toast(context, '登录成功');
-      if (widget.firstFlow) Navigator.of(context).pop();
+      if (widget.firstFlow && Navigator.of(context).canPop()) {
+        Navigator.of(context).pop();
+      }
     } catch (e) {
       if (mounted) {
         final m = e.toString();
@@ -5024,9 +5028,25 @@ class _AccountPageState extends State<AccountPage> {
         listenable: Store.I,
         builder: (context, _) {
           final s = Store.I;
+          final firstLogin = widget.firstFlow && !s.loggedIn;
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              if (firstLogin) ...[
+                const SizedBox(height: 24),
+                Center(child: Image.asset('assets/icon.png', width: 84, height: 84)),
+                const SizedBox(height: 14),
+                const Text('欢迎来到 Aimely',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        fontSize: 27, fontWeight: FontWeight.w900, color: ink)),
+                const SizedBox(height: 8),
+                const Text('先登录或注册账号，\n登录后再登记你的名字和身份。',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: subInk, height: 1.6)),
+                const SizedBox(height: 24),
+              ],
+              if (!firstLogin) ...[
               clayCard(
                 child: Row(children: [
                   GestureDetector(
@@ -5142,6 +5162,7 @@ class _AccountPageState extends State<AccountPage> {
                 ),
               ),
               const SizedBox(height: 14),
+              ],
               if (s.loggedIn) ...[
                 clayCard(
                   color: greenSoft,
@@ -5284,7 +5305,8 @@ class _AccountPageState extends State<AccountPage> {
                         const SizedBox(height: 10),
                         Center(
                           child: TextButton(
-                            onPressed: () => Navigator.of(context).pop(),
+                            onPressed: widget.onSkip ??
+                                () => Navigator.of(context).pop(),
                             child: const Text('暂不登录，先逛逛',
                                 style: TextStyle(color: subInk)),
                           ),
