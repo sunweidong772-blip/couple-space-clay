@@ -2362,9 +2362,7 @@ class OnboardingPage extends StatefulWidget {
 
 class _OnboardingPageState extends State<OnboardingPage> {
   final _nameCtrl = TextEditingController();
-  final _cityCtrl = TextEditingController();
-  final _sigCtrl = TextEditingController();
-  String _birthday = '';
+  final _taCallCtrl = TextEditingController();
   final _myCallCtrl = TextEditingController();
   String _gender = 'secret';
   DateTime? _startDay;
@@ -2372,8 +2370,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
   @override
   void dispose() {
     _nameCtrl.dispose();
-    _cityCtrl.dispose();
-    _sigCtrl.dispose();
+    _taCallCtrl.dispose();
     _myCallCtrl.dispose();
     super.dispose();
   }
@@ -4042,9 +4039,7 @@ class _BindPageState extends State<BindPage> {
   final _phoneCtrl = TextEditingController();
   final _meCtrl = TextEditingController();
   final _taCtrl = TextEditingController();
-  final _cityCtrl = TextEditingController();
-  final _sigCtrl = TextEditingController();
-  String _birthday = '';
+  final _taCallCtrl = TextEditingController();
   final _myCallCtrl = TextEditingController();
   String _gender = 'secret';
 
@@ -4054,9 +4049,7 @@ class _BindPageState extends State<BindPage> {
     _phoneCtrl.text = Store.I.partnerPhone;
     _meCtrl.text = Store.I.me;
     _taCtrl.text = Store.I.ta;
-    _cityCtrl.text = Store.I.myCity;
-    _sigCtrl.text = Store.I.mySignature;
-    _birthday = Store.I.myBirthday;
+    _taCallCtrl.text = Store.I.taCall;
     _myCallCtrl.text = Store.I.myCall;
     _gender = Store.I.myGender;
   }
@@ -4067,8 +4060,7 @@ class _BindPageState extends State<BindPage> {
     _phoneCtrl.dispose();
     _meCtrl.dispose();
     _taCtrl.dispose();
-    _cityCtrl.dispose();
-    _sigCtrl.dispose();
+    _taCallCtrl.dispose();
     _myCallCtrl.dispose();
     super.dispose();
   }
