@@ -90,20 +90,39 @@ class CoupleMqtt {
     }
   }
 
+  int _packetId = 0;
+
   void _handle(int type, List<int> p) {
     if (type == 0x20) {
-      _ch?.sink.add(_packet(0x82, [0, 1, ..._encStr(_topic), 0]));
+      // 主频道 + 收件箱子频道: 聊天/权限请求走保留消息, 对方离线也能补收
+      _ch?.sink.add(_packet(0x82, [
+        0, 1, ..._encStr(_topic), 1, ..._encStr('$_topic/inbox/+'), 1,
+      ]));
       onStatus(true);
     } else if (type & 0xF0 == 0x30) {
       if (p.length < 2) return;
       final tlen = (p[0] << 8) | p[1];
+      if (2 + tlen > p.length) return;
+      final topic = utf8.decode(p.sublist(2, 2 + tlen));
       var off = 2 + tlen;
       final qos = (type >> 1) & 0x3;
-      if (qos > 0) off += 2;
+      if (qos > 0) {
+        if (off + 2 > p.length) return;
+        final pid = (p[off] << 8) | p[off + 1];
+        off += 2;
+        try {
+          _ch?.sink.add(Uint8List.fromList([0x40, 2, pid >> 8, pid & 0xFF]));
+        } catch (_) {}
+      }
       if (off > p.length) return;
+      final body = p.sublist(off);
+      if (body.isEmpty) return;
       try {
-        final msg = jsonDecode(utf8.decode(p.sublist(off)));
-        if (msg is Map<String, dynamic>) onMessage(msg);
+        final msg = jsonDecode(utf8.decode(body));
+        if (msg is Map<String, dynamic>) {
+          msg['_inboxTopic'] = topic.contains('/inbox/') ? topic : '';
+          onMessage(msg);
+        }
       } catch (_) {}
     }
   }
@@ -113,6 +132,34 @@ class CoupleMqtt {
       _ch?.sink.add(
         _packet(0x30, [..._encStr(_topic), ...utf8.encode(jsonEncode(msg))]),
       );
+    } catch (_) {}
+  }
+
+  /// 可靠投递: QoS1 + 保留消息发到收件箱子频道, 对方不在线时
+  /// broker 先存着, 对方下次上线订阅即收到, 收到后由对方清除保留。
+  /// 旧版 QoS0 不保留: 对方关 App 时聊天/权限请求直接丢失。
+  void publishReliable(Map<String, dynamic> msg, String msgId) {
+    try {
+      _packetId = (_packetId + 1) & 0xFFFF;
+      if (_packetId == 0) _packetId = 1;
+      _ch?.sink.add(_packet(0x33, [
+        ..._encStr('$_topic/inbox/$msgId'),
+        _packetId >> 8, _packetId & 0xFF,
+        ...utf8.encode(jsonEncode(msg)),
+      ]));
+    } catch (_) {}
+  }
+
+  /// 清除某条收件箱保留消息 (收到并处理后调用, 防重连重复投递)
+  void clearRetained(String topic) {
+    if (topic.isEmpty) return;
+    try {
+      _packetId = (_packetId + 1) & 0xFFFF;
+      if (_packetId == 0) _packetId = 1;
+      _ch?.sink.add(_packet(0x33, [
+        ..._encStr(topic),
+        _packetId >> 8, _packetId & 0xFF,
+      ]));
     } catch (_) {}
   }
 
@@ -174,8 +221,10 @@ class SyncService {
     _mqtt?.close();
     _mqtt = CoupleMqtt(
       onMessage: (m) {
-        if (m['from'] == myId) return;
+        if (m['from'] == myId) return; // 自己的保留消息留给对方清
         onPartner?.call(m);
+        final inboxTopic = m['_inboxTopic'] as String? ?? '';
+        if (inboxTopic.isNotEmpty) _mqtt?.clearRetained(inboxTopic);
         // 对方上线/打招呼时回一份自己的状态, 让对方立刻看到 WiFi/电量/位置
         if (m['type'] == 'hello') {
           publishStatus();
@@ -188,6 +237,12 @@ class SyncService {
         onConn?.call(ok);
         if (ok) {
           _reconnect?.cancel();
+          // 断线期间排队的可靠消息先补发
+          final pending = List.of(_pendingReliable);
+          _pendingReliable.clear();
+          for (final (msg, id) in pending) {
+            _mqtt?.publishReliable(msg, id);
+          }
           publish({'type': 'hello'});
           publishStatus();
         } else {
@@ -237,12 +292,37 @@ class SyncService {
         'taCall': taCall,
       });
 
+  int _seq = 0;
+  final List<(Map<String, dynamic>, String)> _pendingReliable = [];
+
+  /// 聊天/权限请求等必须送达的消息: 保留消息离线补投, 带唯一 id 防重复
+  void publishReliable(Map<String, dynamic> msg) {
+    if (!active) return;
+    final id = '$myId-${DateTime.now().millisecondsSinceEpoch}-${_seq++}';
+    final full = {
+      ...msg,
+      'from': myId,
+      'name': me,
+      'ts': DateTime.now().millisecondsSinceEpoch,
+      'mid': id,
+    };
+    if (connected) {
+      _mqtt?.publishReliable(full, id);
+    } else {
+      _pendingReliable.add((full, id));
+      _scheduleReconnect();
+    }
+    // 同时走主频道即时投递 (对方在线时更快), 对方按 mid 去重
+    publish({...msg, 'mid': id});
+  }
+
   void publishReport(String text) => publish({'type': 'report', 'text': text});
 
-  void publishChat(String text) => publish({'type': 'chat', 'text': text});
+  void publishChat(String text) =>
+      publishReliable({'type': 'chat', 'text': text});
 
   void publishCheckin(String date) =>
-      publish({'type': 'checkin', 'date': date});
+      publishReliable({'type': 'checkin', 'date': date});
 
   void publishCheckinState(List<String> dates) =>
       publish({'type': 'checkin_state', 'dates': dates});

@@ -33,7 +33,7 @@ jobs:
           sed -i 's/android:label="couple_space"/android:label="Aimely"/' android/app/src/main/AndroidManifest.xml || true
           python3 - <<'PYEOF'
           p='android/app/src/main/AndroidManifest.xml';s=open(p).read()
-          perms=['INTERNET','ACCESS_NETWORK_STATE','ACCESS_WIFI_STATE','ACCESS_FINE_LOCATION','ACCESS_COARSE_LOCATION','RECORD_AUDIO','POST_NOTIFICATIONS','ACTIVITY_RECOGNITION','REQUEST_INSTALL_PACKAGES','FOREGROUND_SERVICE','FOREGROUND_SERVICE_SPECIAL_USE','REQUEST_IGNORE_BATTERY_OPTIMIZATIONS']
+          perms=['INTERNET','ACCESS_NETWORK_STATE','ACCESS_WIFI_STATE','ACCESS_FINE_LOCATION','ACCESS_COARSE_LOCATION','RECORD_AUDIO','POST_NOTIFICATIONS','ACTIVITY_RECOGNITION','REQUEST_INSTALL_PACKAGES','FOREGROUND_SERVICE','FOREGROUND_SERVICE_SPECIAL_USE','REQUEST_IGNORE_BATTERY_OPTIMIZATIONS','RECEIVE_BOOT_COMPLETED']
           for perm in perms:
               if perm not in s:
                   s=s.replace('<application',f'<uses-permission android:name="android.permission.{perm}"/>\n    <application',1)
@@ -45,6 +45,9 @@ jobs:
           svc='    <service android:name=".KeepAliveService" android:exported="false" android:foregroundServiceType="specialUse"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="couple message and report sync keep-alive"/></service>\n'
           if 'KeepAliveService' not in s:
               s=s.replace('</application>', svc+'    </application>',1)
+          boot='    <receiver android:name=".BootReceiver" android:exported="true"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter></receiver>\n'
+          if 'BootReceiver' not in s:
+              s=s.replace('</application>', boot+'    </application>',1)
           open(p,'w').write(s);print(open(p).read())
           PYEOF
           mkdir -p android/app/src/main/kotlin/com/xiaofangkuai/couple_space
@@ -96,14 +99,14 @@ jobs:
           s=s.replace('signingConfigs.getByName("debug")','signingConfigs.getByName("release")')
           open(p,'w').write(s);print(s)
           PYEOF
-      - name: add AMap Android SDK dependency
+      - name: add AMap + Alipay Android SDK dependencies
         run: |
           python3 - <<'PYEOF2'
           p='android/app/build.gradle.kts';s=open(p).read()
           # drop x86_64 (emulator-only) libs: AMap .so is large, keep arm64+arm32 phones
           if 'abiFilters' not in s and 'defaultConfig {' in s:
               s=s.replace('defaultConfig {','defaultConfig {\n        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }',1)
-          dep='implementation("com.amap.api:3dmap-location-search:11.3.100_loc11.3.101_sea9.8.1")'
+          dep='implementation("com.amap.api:3dmap-location-search:11.3.100_loc11.3.101_sea9.8.1")\n    implementation("com.alipay.sdk:alipaysdk-android:+@aar")'
           if 'com.amap.api' not in s:
               if 'dependencies {' in s:
                   s=s.replace('dependencies {','dependencies {\n    '+dep,1)

@@ -1,16 +1,16 @@
 // 一起看片 — 真同步播放
 // 同步通道: 公开 MQTT 服务器 broker-cn.emqx.io (EMQX 官方公共 broker),
 //           MQTT 3.1.1 over WSS, 房间码即 topic 后缀, 无需自建后端。
-// 视频: video_player (BSD-3) 播放 mp4 / m3u8 直链; 预置为 Blender 开源电影直链。
+// 视频: video_player (BSD-3) 播放 mp4 / m3u8 直链; 预置走国内可达 CDN
+// (阿里云 alicdn / jsDelivr gcore 节点), 旧版 archive.org 国内打不开。
 // 绑定情侣码后自动配对 (房间=情侣码, 不用再输): 选片/搜片分享、
-// 播放/暂停/拖进度同步、弹幕与聊天同步。资源搜索走 archive.org 公开接口。
+// 播放/暂停/拖进度同步、弹幕与聊天同步。片库为国内可达预置片单。
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 import 'package:video_player/video_player.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
@@ -111,7 +111,7 @@ class _Mqtt {
   void _handle(int type, List<int> p) {
     if (type == 0x20) {
       // CONNACK -> SUBSCRIBE
-      _ch?.sink.add(_packet(0x82, [0, 1, ..._encStr(_topic), 0]));
+      _ch?.sink.add(_packet(0x82, [0, 1, ..._encStr(_topic), 1]));
       onStatus(true);
     } else if (type & 0xF0 == 0x30) {
       // PUBLISH
@@ -119,7 +119,14 @@ class _Mqtt {
       final tlen = (p[0] << 8) | p[1];
       var off = 2 + tlen;
       final qos = (type >> 1) & 0x3;
-      if (qos > 0) off += 2;
+      if (qos > 0) {
+        if (off + 2 > p.length) return;
+        final pid = (p[off] << 8) | p[off + 1];
+        off += 2;
+        try {
+          _ch?.sink.add(Uint8List.fromList([0x40, 2, pid >> 8, pid & 0xFF]));
+        } catch (_) {}
+      }
       if (off > p.length) return;
       try {
         final msg = jsonDecode(utf8.decode(p.sublist(off)));
@@ -128,11 +135,18 @@ class _Mqtt {
     }
   }
 
+  int _pid = 0;
+
+  /// 控制类消息 QoS1 保证送达 (旧版 QoS0 丢包就不同步)
   void publish(Map<String, dynamic> msg) {
     try {
-      _ch?.sink.add(
-        _packet(0x30, [..._encStr(_topic), ...utf8.encode(jsonEncode(msg))]),
-      );
+      _pid = (_pid + 1) & 0xFFFF;
+      if (_pid == 0) _pid = 1;
+      _ch?.sink.add(_packet(0x32, [
+        ..._encStr(_topic),
+        _pid >> 8, _pid & 0xFF,
+        ...utf8.encode(jsonEncode(msg)),
+      ]));
     } catch (_) {}
   }
 
@@ -155,14 +169,14 @@ class _Preset {
 }
 
 const _presets = [
-  _Preset('大雄兔 Big Buck Bunny',
-      'https://archive.org/download/BigBuckBunny_124/Content/big_buck_bunny_720p_surround.mp4'),
-  _Preset('辛特尔 Sintel',
-      'https://archive.org/download/Sintel/sintel-2048-surround.mp4'),
-  _Preset('大象之梦 Elephants Dream',
-      'https://archive.org/download/ElephantsDream/ed_1024.mp4'),
-  _Preset('钢铁之泪 Tears of Steel',
-      'https://archive.org/download/Tears-of-Steel/tears_of_steel_720p.mp4'),
+  _Preset('阿里云示例片（国内源）',
+      'https://player.alicdn.com/video/aliyunmedia.mp4'),
+  _Preset('大雄兔 Big Buck Bunny（国内 CDN）',
+      'https://gcore.jsdelivr.net/gh/mediaelement/mediaelement-files@master/big_buck_bunny.mp4'),
+  _Preset('辛特尔 Sintel 预告',
+      'https://media.w3.org/2010/05/sintel/trailer.mp4'),
+  _Preset('海洋 Oceans',
+      'https://vjs.zencdn.net/v/oceans.mp4'),
   _Preset('花开延时（短片）',
       'https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4'),
 ];
@@ -228,21 +242,29 @@ class _WatchPageState extends State<WatchPage> {
   final List<_Danmaku> _danmaku = [];
   int _dmSeq = 0;
   Timer? _heartbeat;
+  Timer? _reconnect;
   int _lastRemoteApply = 0;
+  int _lastControlAt = 0; // 我最后操作时间, 心跳状态只由操作方/播放方发, 防互抢
 
   @override
   void initState() {
     super.initState();
     _joinRoom();
     _loadVideo(_presets.first.url, _presets.first.title, share: false);
-    _heartbeat = Timer.periodic(const Duration(seconds: 10), (_) {
-      if (_connected) _sendState();
+    _heartbeat = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (!_connected) return;
+      final playing = _vc?.value.isPlaying ?? false;
+      final recentControl =
+          DateTime.now().millisecondsSinceEpoch - _lastControlAt < 30000;
+      // 只由播放方/刚操作方发状态心跳, 双方都发会互相 seek 打架
+      if (playing || recentControl) _sendState();
     });
   }
 
   @override
   void dispose() {
     _heartbeat?.cancel();
+    _reconnect?.cancel();
     _mqtt?.close();
     _vc?.removeListener(_onVc);
     _vc?.dispose();
@@ -268,8 +290,15 @@ class _WatchPageState extends State<WatchPage> {
       if (!mounted) return;
       setState(() => _connected = ok);
       if (ok) {
+        _reconnect?.cancel();
         _mqtt?.publish({'type': 'hello', 'from': _myId, 'name': widget.me});
         _sysChat('已按情侣码自动配对，${widget.ta} 打开一起看片就会进同一房间');
+      } else {
+        // 断线自动重连 (旧版断了就再也不同步)
+        _reconnect?.cancel();
+        _reconnect = Timer(const Duration(seconds: 5), () {
+          if (mounted && !_connected) _joinRoom();
+        });
       }
     });
     _mqtt!.connect(room, 'xfk-$_myId');
@@ -296,6 +325,7 @@ class _WatchPageState extends State<WatchPage> {
   void _publishControl(String type) {
     final vc = _vc;
     if (vc == null) return;
+    _lastControlAt = DateTime.now().millisecondsSinceEpoch;
     _mqtt?.publish({
       ..._base(type),
       'pos': vc.value.position.inMilliseconds,
@@ -362,10 +392,10 @@ class _WatchPageState extends State<WatchPage> {
       if (elapsed > 0 && elapsed < 15000) target += elapsed;
     }
     final drift = (vc.value.position.inMilliseconds - target).abs();
-    final needSeek = type != 'state' ? drift > 1200 : drift > 3000;
+    final needSeek = type != 'state' ? drift > 800 : drift > 2500;
     final needPlayPause = vc.value.isPlaying != playing;
     if (!needSeek && !needPlayPause) return;
-    if (type == 'state' && now - _lastRemoteApply < 4000) return;
+    if (type == 'state' && now - _lastRemoteApply < 2000) return;
     _lastRemoteApply = now;
     if (needSeek) {
       await vc.seekTo(Duration(milliseconds: target));
@@ -399,9 +429,11 @@ class _WatchPageState extends State<WatchPage> {
       vc.addListener(_onVc);
       if (mounted) setState(() => _loading = false);
       if (share) {
+        _lastControlAt = DateTime.now().millisecondsSinceEpoch;
         _mqtt?.publish(
             {..._base('video'), 'url': url, 'title': title});
         _sysChat('你选了《$title》，已同步给对方');
+        _sendState();
       }
     } catch (e) {
       if (mounted) {
@@ -482,77 +514,22 @@ class _WatchPageState extends State<WatchPage> {
   // ----- 网络资源搜索 (archive.org 公开影视库, 可直接播放的 mp4) -----
 
   Future<void> _search() async {
-    final q = _searchCtrl.text.trim();
-    if (q.isEmpty) return;
+    final q = _searchCtrl.text.trim().toLowerCase();
+    // archive.org 国内打不开, 改为国内片库内搜索 + 自定义直链
+    final results = _presets
+        .where((p) => q.isEmpty || p.title.toLowerCase().contains(q))
+        .toList();
     setState(() {
-      _searching = true;
-      _searchHint = '正在搜「$q」…';
-      _searchResults = [];
+      _searching = false;
+      _searchResults = results;
+      _searchHint = results.isEmpty
+          ? '片库里没这部，粘贴 mp4/m3u8 直链也能同步看'
+          : '点一部就同步播放给对方（国内源）';
     });
-    try {
-      final uri = Uri.https('archive.org', '/advancedsearch.php', {
-        'q': 'title:($q) AND mediatype:(movies)',
-        'fl[]': ['identifier', 'title'],
-        'rows': '12',
-        'output': 'json',
-      });
-      final r = await http.get(uri).timeout(const Duration(seconds: 15));
-      final docs = (jsonDecode(r.body)['response']?['docs'] as List?) ?? [];
-      final results = <_Preset>[];
-      for (final d in docs) {
-        final id = d['identifier'] as String? ?? '';
-        final title = d['title'] as String? ?? id;
-        if (id.isNotEmpty) results.add(_Preset(title, 'archive:$id'));
-      }
-      if (!mounted) return;
-      setState(() {
-        _searching = false;
-        _searchResults = results;
-        _searchHint = results.isEmpty
-            ? '没搜到可播资源，换个片名试试，或粘贴 mp4/m3u8 直链'
-            : '点一部就同步播放给对方';
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _searching = false;
-        _searchHint = '搜索失败，检查网络后重试';
-      });
-    }
   }
 
   Future<void> _playSearchResult(_Preset p) async {
-    if (!p.url.startsWith('archive:')) {
-      _loadVideo(p.url, p.title, share: true);
-      return;
-    }
-    final id = p.url.substring('archive:'.length);
-    setState(() => _searchHint = '正在找《${p.title}》的可播文件…');
-    try {
-      final r = await http
-          .get(Uri.https('archive.org', '/metadata/$id'))
-          .timeout(const Duration(seconds: 15));
-      final files = (jsonDecode(r.body)['files'] as List?) ?? [];
-      Map? best;
-      for (final f in files) {
-        final name = (f['name'] as String? ?? '').toLowerCase();
-        if (!name.endsWith('.mp4')) continue;
-        final size = int.tryParse('${f['size'] ?? 0}') ?? 0;
-        if (best == null ||
-            (size > 0 && size < (int.tryParse('${best['size'] ?? 0}') ?? 1 << 62))) {
-          best = f;
-        }
-      }
-      if (best == null) {
-        if (mounted) setState(() => _searchHint = '这部没有可直接播放的 mp4，换一部');
-        return;
-      }
-      final url =
-          'https://archive.org/download/$id/${Uri.encodeComponent(best['name'] as String)}';
-      await _loadVideo(url, p.title, share: true);
-    } catch (_) {
-      if (mounted) setState(() => _searchHint = '取片失败，检查网络后重试');
-    }
+    _loadVideo(p.url, p.title, share: true);
   }
 
   String _fmt(Duration d) {
@@ -833,7 +810,7 @@ class _WatchPageState extends State<WatchPage> {
                   Expanded(
                     child: TextField(
                       controller: _searchCtrl,
-                      decoration: cuteInput('搜索网络影视资源，如：大雄兔 / Sintel'),
+                      decoration: cuteInput('搜索片库，如：大雄兔 / 海洋'),
                       onSubmitted: (_) => _search(),
                     ),
                   ),
@@ -994,7 +971,7 @@ class _WatchPageState extends State<WatchPage> {
             const Padding(
               padding: EdgeInsets.fromLTRB(16, 0, 16, 10),
               child: Text(
-                '说明：绑定后自动配对，同步走公开服务器，情侣码别告诉外人；搜片来自 archive.org 公开影视库，爱优腾等平台页面链接放不了，可粘贴 mp4 / m3u8 直链。',
+                '说明：绑定后自动配对，同步走公开服务器，情侣码别告诉外人；预置片走国内 CDN，爱优腾等平台页面链接放不了，可粘贴 mp4 / m3u8 直链。',
                 style: TextStyle(color: _subInk, fontSize: 11),
               ),
             ),

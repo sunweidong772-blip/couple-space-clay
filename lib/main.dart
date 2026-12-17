@@ -248,6 +248,10 @@ class Store extends ChangeNotifier {
     '定位共享': false,
     '自动报备': false,
     '纪念日每天提醒': false,
+    '纪念日前7天提醒': false,
+    '纪念日前3天提醒': false,
+    '纪念日前1天提醒': false,
+    '开屏显示天数': false,
   };
   // 权限同意: 我的开关=我已同意, partnerConsent=对方同意状态,
   // 双方都同意才生效, 任一方关掉立即失效。
@@ -255,6 +259,18 @@ class Store extends ChangeNotifier {
   final Map<String, bool> partnerConsent = {
     for (final k in consentKeys) k: false,
   };
+  int unreadChat = 0; // 未读聊天数, 消息 tab 红点
+  int shellTab = 0; // 当前底部 tab, 消息页时新消息不算未读
+  final Set<String> seenMids = {}; // 已处理可靠消息 id, 防双通道/保留重投重复
+  final Set<String> declinedConsent = {}; // 已拒绝的权限, 对方重开前不反复弹窗
+  final Set<String> _consentDialogOpen = {};
+  bool _seenMid(String mid) {
+    if (mid.isEmpty) return false;
+    if (seenMids.contains(mid)) return true;
+    seenMids.add(mid);
+    if (seenMids.length > 300) seenMids.remove(seenMids.first);
+    return false;
+  }
   bool consentEffective(String k) =>
       bound && (toggles[k] ?? false) && (partnerConsent[k] ?? false);
   String consentLabel(String k) {
@@ -273,8 +289,10 @@ class Store extends ChangeNotifier {
     notifyListeners();
     save();
     publishConsentState();
+    if (v) declinedConsent.remove(k);
     if (v && bound && !(partnerConsent[k] ?? false)) {
-      SyncService.I.publish({'type': 'consent_request', 'key': k});
+      // 可靠投递: 对方离线时保留消息补投, 上线即弹同意/拒绝
+      SyncService.I.publishReliable({'type': 'consent_request', 'key': k});
     }
     if (k == '定位共享' || k == '自动报备') {
       refreshMyStatus();
@@ -293,9 +311,27 @@ class Store extends ChangeNotifier {
   void _onConsentMap(Object? raw) {
     if (raw is Map) {
       for (final k in consentKeys) {
-        if (raw[k] is bool) partnerConsent[k] = raw[k] as bool;
+        if (raw[k] is bool) {
+          final was = partnerConsent[k] ?? false;
+          partnerConsent[k] = raw[k] as bool;
+          if (!was && (partnerConsent[k] ?? false)) {
+            declinedConsent.remove(k); // 对方重新开启, 可以再问一次
+          }
+        }
       }
       save();
+      // 对方已同意、我还没同意 -> 弹同意/拒绝。旧版只靠 consent_request
+      // 一次性消息弹窗, 消息丢了对方永远看不到请求; 现在状态同步
+      // (hello/心跳都带 consent) 也能触发, 打开 App 就能看到。
+      if (bound) {
+        for (final k in consentKeys) {
+          if ((partnerConsent[k] ?? false) &&
+              !(toggles[k] ?? false) &&
+              !declinedConsent.contains(k)) {
+            _showConsentRequest(displayTa, k);
+          }
+        }
+      }
     }
   }
 
@@ -653,17 +689,29 @@ class Store extends ChangeNotifier {
         {'type': 'food_vote', 'dish': myVoteToday, 'day': todayKey});
   }
 
-  int get days =>
-      startDay == null ? 0 : DateTime.now().difference(startDay!).inDays + 1;
-  int get to100 => days == 0 ? 0 : ((days ~/ 100) + 1) * 100 - days;
+  static DateTime _dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
+  /// 在一起天数: 按自然日算 (在一起当天=第1天), 不受时分秒影响
+  int get days => startDay == null
+      ? 0
+      : _dateOnly(DateTime.now()).difference(_dateOnly(startDay!)).inDays + 1;
+  /// 距下一个整百天: 正好整百天当天=0 (旧版算成还有100天)
+  int get to100 => days <= 0 ? 0 : (100 - days % 100) % 100;
+  int get nextHundredDay => days + to100;
   int? get toAnniversary {
     if (startDay == null) return null;
-    final now = DateTime.now();
-    var next = DateTime(now.year, startDay!.month, startDay!.day);
-    if (!next.isAfter(DateTime(now.year, now.month, now.day))) {
-      next = DateTime(now.year + 1, startDay!.month, startDay!.day);
+    final today = _dateOnly(DateTime.now());
+    DateTime anniv(int year) {
+      // 2月29日在一起: 非闰年按2月28日过周年
+      var day = startDay!.day;
+      if (startDay!.month == 2 && day == 29 &&
+          DateTime(year, 3, 1).subtract(const Duration(days: 1)).day != 29) {
+        day = 28;
+      }
+      return DateTime(year, startDay!.month, day);
     }
-    return next.difference(DateTime(now.year, now.month, now.day)).inDays;
+    var next = anniv(today.year);
+    if (next.isBefore(today)) next = anniv(today.year + 1);
+    return next.difference(today).inDays; // 周年当天=0
   }
 
   static String _randomCode() =>
@@ -674,6 +722,16 @@ class Store extends ChangeNotifier {
     if (st != null && st != AppLifecycleState.resumed) {
       AimelyKeepAlive.showMessage(displayTa, text);
     }
+  }
+
+  /// 新聊天提醒: 后台弹系统通知; 前台不在消息页弹通知+未读红点
+  void _notifyChat(String text) {
+    final st = WidgetsBinding.instance.lifecycleState;
+    final bg = st != null && st != AppLifecycleState.resumed;
+    if (bg || shellTab != 1) {
+      AimelyKeepAlive.showMessage(displayTa, text);
+    }
+    if (shellTab != 1) unreadChat++;
   }
 
   Future<void> load() async {
@@ -791,14 +849,25 @@ class Store extends ChangeNotifier {
     } catch (_) {}
     _loadAlbum();
     _startPedometer();
-    for (final k in toggles.keys.toList()) {
-      toggles[k] = p.getBool('tg_$k') ?? toggles[k]!;
+    // 读全部 tg_ 开关 (含旧版动态加的键, 旧版只读初始表导致开关不持久)
+    for (final key in p.getKeys()) {
+      if (key.startsWith('tg_')) {
+        toggles[key.substring(3)] = p.getBool(key) ?? false;
+      }
     }
     for (final k in consentKeys) {
       partnerConsent[k] = p.getBool('pc_$k') ?? false;
     }
-    keepAliveOn = p.getBool('keepAliveOn') ?? false;
-    if (keepAliveOn) AimelyKeepAlive.start();
+    unreadChat = p.getInt('unreadChat') ?? 0;
+    seenMids.addAll(p.getStringList('seenMids') ?? []);
+    declinedConsent.addAll(p.getStringList('declinedConsent') ?? []);
+    // 后台守护默认开 (已绑定时): 旧版默认关, 关 App 就收不到推送。
+    // 用户在授权中心手动关过则尊重 (keepAliveOn 已存 false 且 keepAliveSet=true)
+    keepAliveOn = p.getBool('keepAliveOn') ?? bound;
+    if (keepAliveOn) {
+      Permission.notification.request();
+      AimelyKeepAlive.start();
+    }
     loaded = true;
     notifyListeners();
     _initAuth();
@@ -888,6 +957,9 @@ class Store extends ChangeNotifier {
     for (final k in consentKeys) {
       await p.setBool('pc_$k', partnerConsent[k] ?? false);
     }
+    await p.setInt('unreadChat', unreadChat);
+    await p.setStringList('seenMids', seenMids.toList());
+    await p.setStringList('declinedConsent', declinedConsent.toList());
     _syncToAccount();
   }
 
@@ -953,6 +1025,7 @@ class Store extends ChangeNotifier {
       if (!accountBanned) {
         await checkBindingStatus();
         await syncServerAssets();
+        await syncPartnerCheckins();
       }
     });
     sb.auth.onAuthStateChange.listen((data) {
@@ -1257,6 +1330,24 @@ class Store extends ChangeNotifier {
     }
   }
 
+  /// 从服务端拉对方打卡 (对方签了但 MQTT 没送到时兜底, 每分钟随资产同步)
+  Future<void> syncPartnerCheckins() async {
+    final sb = _sb;
+    if (sb == null || sb.auth.currentUser == null || !bound) return;
+    try {
+      final data = await sb.rpc('get_partner_checkins');
+      if (data is List) {
+        final before = partnerCheckins.length;
+        partnerCheckins.addAll(data.map((e) => e.toString()));
+        if (partnerCheckins.length != before) {
+          _settleCheckinRewards();
+          notifyListeners();
+          save();
+        }
+      }
+    } catch (_) {}
+  }
+
   Future<String> checkInServer() async {
     if (checkedToday) return '今天已经签到啦';
     final sb = _sb;
@@ -1542,6 +1633,9 @@ class Store extends ChangeNotifier {
           'consent': {
             for (final k in consentKeys) k: toggles[k] ?? false
           },
+          // 打卡随心跳同步: 对方签了这边最迟30秒看到 (旧版只靠一次性消息, 丢了永远未签)
+          'checkins': myCheckins.toList(),
+          'startDay': startDay?.toIso8601String() ?? '',
         };
     SyncService.I.onConn = (ok) {
       syncConnected = ok;
@@ -1601,6 +1695,20 @@ class Store extends ChangeNotifier {
       case 'status':
       case 'hello':
         _onConsentMap(m['consent']);
+        if (m['checkins'] is List) {
+          final before = partnerCheckins.length;
+          partnerCheckins.addAll(
+              (m['checkins'] as List).map((e) => e.toString()));
+          if (partnerCheckins.length != before) {
+            _settleCheckinRewards();
+            save();
+          }
+        }
+        final sdRaw = m['startDay'] as String? ?? '';
+        if (sdRaw.isNotEmpty && startDay == null) {
+          startDay = DateTime.tryParse(sdRaw);
+          if (startDay != null) save();
+        }
         if (m['wifi'] is String && (m['wifi'] as String).isNotEmpty) {
           partnerWifi = m['wifi'] as String;
         }
@@ -1643,16 +1751,18 @@ class Store extends ChangeNotifier {
         break;
       case 'chat':
         final t = m['text'] as String? ?? '';
-        if (t.isNotEmpty) {
-          _notifyIfBackground(t);
+        if (t.isNotEmpty && !_seenMid(m['mid'] as String? ?? '')) {
+          _notifyChat(t);
           timeline.add(
               ChatItem(t, mine: false, time: _hhmm(DateTime.now())));
           save();
         }
         break;
       case 'checkin':
+        if (_seenMid(m['mid'] as String? ?? '')) break;
         final d = m['date'] as String? ?? '';
         if (d.isNotEmpty && !partnerCheckins.contains(d)) {
+          _notifyIfBackground('$displayName 已签到打卡');
           partnerCheckins.add(d);
           final msg = _settleCheckinRewards();
           timeline.add(ChatItem(
@@ -1670,6 +1780,7 @@ class Store extends ChangeNotifier {
       case 'diary':
         final de = m['entry'];
         if (de is Map && !diary.any((e) => e['id'] == de['id'])) {
+          _notifyIfBackground('$displayName 写了一篇情侣日记');
           diary.add(Map<String, dynamic>.from(de));
           timeline.add(ChatItem('$displayName 写了一篇情侣日记',
               mine: false, time: _hhmm(DateTime.now()), isReport: true));
@@ -1694,6 +1805,7 @@ class Store extends ChangeNotifier {
         }
         break;
       case 'reconcile':
+        _notifyIfBackground('$displayName 想和你和好，先抱抱');
         timeline.add(ChatItem('$displayName 想和你和好，先抱抱',
             mine: false, time: _hhmm(DateTime.now()), isReport: true));
         save();
@@ -1703,6 +1815,7 @@ class Store extends ChangeNotifier {
         timeline.add(ChatItem('$displayName 回答了默契问答「$quizTaQ」：$quizTaA', mine: false, time: _hhmm(DateTime.now()), isReport: true));
         save(); break;
       case 'truth':
+        _notifyIfBackground('$displayName 发来真心话');
         truthTaQ = m['q'] as String? ?? ''; truthMyA = '';
         timeline.add(ChatItem('$displayName 发来真心话：$truthTaQ', mine: false, time: _hhmm(DateTime.now()), isReport: true));
         save(); break;
@@ -1781,15 +1894,21 @@ class Store extends ChangeNotifier {
         break;
       case 'consent_request':
         final key = m['key'] as String? ?? '';
-        if (consentKeys.contains(key)) {
+        if (consentKeys.contains(key) &&
+            !_seenMid(m['mid'] as String? ?? '')) {
+          partnerConsent[key] = true;
           if (toggles[key] ?? false) {
             publishConsentState();
           } else {
+            declinedConsent.remove(key);
+            _notifyIfBackground('$displayName 请求开启「$key」');
             _showConsentRequest(displayName, key);
           }
+          save();
         }
         break;
       case 'consent_reply':
+        if (_seenMid(m['mid'] as String? ?? '')) break;
         final key = m['key'] as String? ?? '';
         final ctx = navKey.currentContext;
         if (ctx != null && key.isNotEmpty) {
@@ -1887,8 +2006,21 @@ class Store extends ChangeNotifier {
   }
 
   void _showConsentRequest(String name, String key) {
+    if (_consentDialogOpen.contains(key)) return;
     final ctx = navKey.currentContext;
-    if (ctx == null) return;
+    if (ctx == null) {
+      // 导航还没就绪 (刚启动): 稍后重试, 别把请求吞掉
+      Future.delayed(const Duration(seconds: 2), () {
+        if (bound &&
+            (partnerConsent[key] ?? false) &&
+            !(toggles[key] ?? false) &&
+            !declinedConsent.contains(key)) {
+          _showConsentRequest(name, key);
+        }
+      });
+      return;
+    }
+    _consentDialogOpen.add(key);
     showDialog<bool>(
       context: ctx,
       builder: (dctx) => AlertDialog(
@@ -1920,12 +2052,15 @@ class Store extends ChangeNotifier {
         ],
       ),
     ).then((ok) {
+      _consentDialogOpen.remove(key);
       if (ok == true) {
         setConsent(key, true);
-        SyncService.I.publish(
+        SyncService.I.publishReliable(
             {'type': 'consent_reply', 'key': key, 'accepted': true});
       } else {
-        SyncService.I.publish(
+        declinedConsent.add(key);
+        save();
+        SyncService.I.publishReliable(
             {'type': 'consent_reply', 'key': key, 'accepted': false});
       }
     });
@@ -2433,7 +2568,14 @@ class _ShellState extends State<Shell> {
       ),
       bottomNavigationBar: _CapsuleNav(
         index: tab,
-        onTap: (i) => setState(() => tab = i),
+        onTap: (i) => setState(() {
+          tab = i;
+          Store.I.shellTab = i;
+          if (i == 1 && Store.I.unreadChat > 0) {
+            Store.I.unreadChat = 0;
+            Store.I.save();
+          }
+        }),
       ),
     );
   }
@@ -2485,14 +2627,41 @@ class _CapsuleNav extends StatelessWidget {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        AnimatedScale(
-                          scale: index == i ? 1.18 : 1,
-                          duration: const Duration(milliseconds: 260),
-                          curve: Curves.easeOutBack,
-                          child: Opacity(
-                            opacity: index == i ? 1 : 0.55,
-                            child: StickerIcon(items[i].$1, size: 30, bare: true),
-                          ),
+                        Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            AnimatedScale(
+                              scale: index == i ? 1.18 : 1,
+                              duration: const Duration(milliseconds: 260),
+                              curve: Curves.easeOutBack,
+                              child: Opacity(
+                                opacity: index == i ? 1 : 0.55,
+                                child: StickerIcon(items[i].$1, size: 30, bare: true),
+                              ),
+                            ),
+                            if (i == 1 && Store.I.unreadChat > 0)
+                              Positioned(
+                                right: -10,
+                                top: -4,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 5, vertical: 1),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFF06A93),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    Store.I.unreadChat > 99
+                                        ? '99+'
+                                        : '${Store.I.unreadChat}',
+                                    style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w900),
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                         Text(
                           items[i].$2,
@@ -7190,32 +7359,28 @@ class _MemberPageState extends State<MemberPage> {
     'year': ('Aimely 四季', '¥98', '年卡·365天·约8.2/月'),
   };
 
-  // 支付宝 App 支付可配置接入骨架：签约通过后构建时注入
-  // --dart-define=ALIPAY_APP_ID=<开放平台移动应用APPID>
-  // --dart-define=ALIPAY_ORDER_API=<服务端下单接口, 返回签名后订单串>
-  // 私钥只放服务端, 绝不进 App。未配置时只弹框说明, 不假扣款假开通。
-  static const _alipayAppId = String.fromEnvironment('ALIPAY_APP_ID');
-  static const _alipayOrderApi = String.fromEnvironment('ALIPAY_ORDER_API');
+  // 微信走收款小程序明文 Scheme；支付宝走服务端签名订单串 + 官方 SDK。
+  // 私钥只放 Cloudflare Worker，绝不进 App；服务端回调验真后开通会员。
+  // workers.dev 国内连不上，支付接口在 Supabase Edge Function（supabase.co）
+  static const _payApiBase =
+      'https://jduouhfpbcocthcgrvhd.supabase.co/functions/v1/aimely-pay';
+  static const _alipayChannel =
+      MethodChannel('com.xiaofangkuai.couple_space/alipay');
+  bool _paying = false;
 
-  // 在线支付对接完成后恢复调用 _pay（微信/支付宝）；当前会员页改走进群购买兑换码。
-  // ignore: unused_element
   Future<void> _pay(String channel) async {
+    if (_paying) return;
     final plan = _plans[_plan]!;
-    if (channel != '微信') {
-      if (_alipayAppId.isEmpty || _alipayOrderApi.isEmpty) {
-        _payDialog(
-          '支付宝支付 · ${plan.$1} ${plan.$2}',
-          '支付宝支付暂未开放，请使用微信支付开通。',
-        );
-      } else {
-        // 已配置 APPID 与下单接口后, 在此接支付宝 SDK:
-        // POST _alipayOrderApi {plan, coupleCode} -> 服务端签名订单串
-        // -> SDK 调起支付宝 -> 服务端异步回调验真后开通会员并同步。
-        _payDialog(
-          '支付宝支付 · ${plan.$1} ${plan.$2}',
-          '支付宝支付暂未开放，请使用微信支付开通。',
-        );
-      }
+    if (!Store.I.loggedIn) {
+      _payDialog('$channel支付', '请先到「我的 → 账号与登录」登录，再回来开通。');
+      return;
+    }
+    if (!Store.I.bound) {
+      _payDialog('$channel支付', '请先绑定另一半，Aimely Plus 是开通给你们两个人的。');
+      return;
+    }
+    if (channel == '支付宝') {
+      await _payAlipay(plan);
       return;
     }
     // 明文 URL Scheme 拉起收款小程序（免微信开放平台移动应用认证）：
@@ -7237,6 +7402,62 @@ class _MemberPageState extends State<MemberPage> {
         '微信支付 · ${plan.$1} ${plan.$2}',
         '没能打开微信，请确认已安装微信后重试。',
       );
+    }
+  }
+
+  Future<void> _payAlipay((String, String, String) plan) async {
+    setState(() => _paying = true);
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$_payApiBase/alipay/create'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'plan': _plan, 'coupleCode': Store.I.syncCode}),
+          )
+          .timeout(const Duration(seconds: 20));
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      if (data['ok'] != true || (data['orderInfo'] as String? ?? '').isEmpty) {
+        if (mounted) {
+          _payDialog('支付宝支付 · ${plan.$1} ${plan.$2}',
+              '${data['msg'] ?? '支付宝下单失败，没有扣款，稍后重试。'}');
+        }
+        return;
+      }
+      final result = await _alipayChannel.invokeMapMethod<String, String>(
+        'pay',
+        {'orderInfo': data['orderInfo'], 'appId': data['appId'] ?? ''},
+      );
+      final status = result?['resultStatus'] ?? '';
+      if (status == '9000') {
+        // SDK 成功只作提示，最终以服务端异步回调验真开通为准。
+        await http
+            .post(Uri.parse('$_payApiBase/alipay/query'),
+                headers: {'Content-Type': 'application/json'},
+                body: jsonEncode({'orderNo': data['orderNo']}))
+            .timeout(const Duration(seconds: 20))
+            .catchError((_) => http.Response('{}', 200));
+        await Store.I.syncServerAssets();
+        if (mounted) {
+          _payDialog('支付宝支付成功',
+              'Aimely Plus 正在开通，稍等片刻会自动同步，两个人一起生效。若没马上显示，退出会员页再进来刷新。');
+        }
+      } else if (mounted) {
+        _payDialog(
+          '支付宝支付 · ${plan.$1} ${plan.$2}',
+          status == '6001'
+              ? '已取消支付，没有扣款。'
+              : status == '8000' || status == '6004'
+                  ? '支付结果确认中，请稍后回会员页刷新，不要重复付款。'
+                  : '支付宝支付没有完成，没有扣款。${result?['memo'] ?? ''}',
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        _payDialog('支付宝支付 · ${plan.$1} ${plan.$2}',
+            '支付宝支付暂时打不开，没有扣款。可以改用微信支付，或稍后重试。');
+      }
+    } finally {
+      if (mounted) setState(() => _paying = false);
     }
   }
 
@@ -7405,20 +7626,35 @@ class _MemberPageState extends State<MemberPage> {
             clayCard(color: yellowSoft, child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('进官方群购买兑换码',
+                const Text('微信 / 支付宝支付开通',
                     style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
                 const SizedBox(height: 4),
                 Text(
-                  '微信 / 支付宝在线支付还在对接中，先进官方 QQ 群 1109731425 联系管理员购买兑换码。选好上方套餐点下方按钮，购买信息会自动复制，进群发给管理员即可；拿到兑换码后在下方输入开通，两个人一起生效。',
+                  '选好上方套餐：微信会打开收款小程序，支付宝会直接拉起支付宝付款，情侣码和套餐会自动带过去。支付成功后回到 Aimely，稍等片刻会员会自动同步，两个人一起生效。两种支付都打不开时，也可以进官方 QQ 群 1109731425 购买兑换码。',
                   style: const TextStyle(color: subInk, fontSize: 12, height: 1.6),
                 ),
               ],
             )),
             const SizedBox(height: 10),
             SizedBox(width: double.infinity, child: CuteButton(
+              onPressed: _paying ? null : () => _pay('微信'),
+              icon: 'coin',
+              child: Text('微信支付开通 · ${_plans[_plan]!.$1} ${_plans[_plan]!.$2}'),
+            )),
+            const SizedBox(height: 10),
+            SizedBox(width: double.infinity, child: CuteButton(
+              onPressed: _paying ? null : () => _pay('支付宝'),
+              icon: 'coin',
+              child: Text(_paying
+                  ? '支付宝支付处理中…'
+                  : '支付宝开通 · ${_plans[_plan]!.$1} ${_plans[_plan]!.$2}'),
+            )),
+            const SizedBox(height: 10),
+            SizedBox(width: double.infinity, child: CuteButton(
+              secondary: true,
               onPressed: _joinGroupToBuyCode,
               icon: 'group',
-              child: const Text('一键加官方群购买兑换码'),
+              child: const Text('支付打不开？进官方群购买兑换码'),
             )),
             const SizedBox(height: 10),
             SizedBox(width: double.infinity, child: CuteButton(

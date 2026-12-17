@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.content.BroadcastReceiver
 
 // 前台服务保活: 常驻低调通知, 让系统别杀 Aimely, 双人消息/报备后台也能实时收
 class KeepAliveService : Service() {
@@ -46,6 +47,10 @@ class KeepAliveService : Service() {
                 .setStyle(Notification.BigTextStyle().bigText(body))
                 .setContentIntent(launchIntent(ctx))
                 .setAutoCancel(true)
+                .setCategory(Notification.CATEGORY_MESSAGE)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setDefaults(Notification.DEFAULT_SOUND or Notification.DEFAULT_VIBRATE)
+                .setPriority(Notification.PRIORITY_HIGH)
                 .build()
             nm.notify((System.currentTimeMillis() % 100000).toInt() + 2000, n)
         }
@@ -71,8 +76,29 @@ class KeepAliveService : Service() {
         return START_STICKY
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // 从最近任务划掉也自恢复守护 (用户在授权中心关掉才停)
+        try {
+            val i = Intent(this, KeepAliveService::class.java)
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
+        } catch (_: Exception) {}
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
         running = false
         super.onDestroy()
+    }
+}
+
+// 开机自启后台守护: 重启手机后不用先打开 App 也能收消息推送
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent?) {
+        if (intent?.action != Intent.ACTION_BOOT_COMPLETED) return
+        try {
+            val i = Intent(ctx, KeepAliveService::class.java)
+            if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i)
+            else ctx.startService(i)
+        } catch (_: Exception) {}
     }
 }
