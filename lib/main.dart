@@ -4872,13 +4872,25 @@ class _AuthPageState extends State<AuthPage> {
               context: context,
               builder: (c) => AlertDialog(
                 title: const Text('锁定后台步骤'),
-                content: const Text(
-                    '1. 打开最近任务（多任务）界面\n'
-                    '2. 找到 Aimely 卡片，长按或下拉\n'
-                    '3. 点「锁定 / 加锁」图标\n\n'
-                    '小米：长按卡片→锁定；华为/荣耀：下拉卡片出现锁；'
-                    'OPPO/vivo：长按卡片→锁定。\n\n'
-                    '另外建议在 设置→应用→Aimely 里把「自启动」也打开。'),
+                content: const SingleChildScrollView(
+                  child: Text(
+                      '先做通用一步：打开最近任务（多任务）界面，找到 Aimely 卡片按下面对应品牌锁定，清理后台时就不会被清掉。\n\n'
+                      '【小米 / 红米 HyperOS、MIUI】\n'
+                      '最近任务长按 Aimely 卡片→点「锁定」；再到 设置→应用设置→应用管理→Aimely→省电策略选「无限制」，并打开「自启动」。\n\n'
+                      '【华为 / 荣耀 HarmonyOS、MagicOS】\n'
+                      '最近任务里下拉 Aimely 卡片，出现小锁即锁定；再到 设置→应用→应用启动管理→Aimely，关「自动管理」，手动打开「允许自启动 / 关联启动 / 后台活动」。\n\n'
+                      '【OPPO / 一加 ColorOS】\n'
+                      '最近任务长按 Aimely 卡片→「锁定」；再到 设置→应用→Aimely→耗电管理，选「允许后台运行」并打开「自启动」。\n\n'
+                      '【vivo / iQOO OriginOS】\n'
+                      '最近任务长按 Aimely 卡片→「锁定」；再到 设置→应用与权限→权限管理→自启动打开 Aimely，电池里选「允许后台高耗电」。\n\n'
+                      '【三星 One UI】\n'
+                      '最近任务点 Aimely 图标→「锁定此应用程序」；再到 设置→应用程序→Aimely→电池选「不受限制」，并在 设置→电池→后台使用限制里把 Aimely 加入「从不自动休眠」。\n\n'
+                      '【魅族 Flyme】\n'
+                      '最近任务长按 Aimely 卡片→「锁定」；设置→应用管理→Aimely→权限管理打开「后台运行」和「自启动」。\n\n'
+                      '【realme】\n'
+                      '最近任务长按 Aimely 卡片→「锁定」；设置→应用→Aimely→耗电管理选「允许后台运行」。\n\n'
+                      '找不到对应选项也没关系：把上面①关闭电池优化和③后台守护都打开，效果一样。'),
+                ),
                 actions: [
                   TextButton(onPressed: () => Navigator.pop(c), child: const Text('知道了')),
                 ],
