@@ -481,9 +481,10 @@ class CuteListTile extends StatelessWidget {
       );
 }
 
-InputDecoration cuteInput(String hint, {String? label}) => InputDecoration(
+InputDecoration cuteInput(String hint, {String? label, Widget? suffixIcon}) => InputDecoration(
       hintText: hint,
       labelText: label,
+      suffixIcon: suffixIcon,
       hintStyle: const TextStyle(color: Color(0xFFC4A3B1)),
       filled: true,
       fillColor: Colors.white,

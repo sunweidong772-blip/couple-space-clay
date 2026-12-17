@@ -4858,6 +4858,7 @@ class _AccountPageState extends State<AccountPage> {
   }
   bool _codeSent = false;
   bool _busy = false;
+  bool _showPass = false;
   int _cooldown = 0;
   Timer? _timer;
 
@@ -4955,7 +4956,9 @@ class _AccountPageState extends State<AccountPage> {
     final pass = _passCtrl.text;
     if (!email.contains('@')) { toast(context, '先填对邮箱'); return; }
     if (code.length != 6) { toast(context, '填邮箱里的 6 位验证码'); return; }
-    if (pass.length < 6) { toast(context, '密码至少 6 位'); return; }
+    if (pass.length < 8 || !RegExp(r'[A-Za-z]').hasMatch(pass) || !RegExp(r'[0-9]').hasMatch(pass)) {
+      toast(context, '密码要字母+数字，最少 8 位'); return;
+    }
     setState(() => _busy = true);
     try {
       await sb.auth.verifyOTP(email: email, token: code, type: OtpType.email);
@@ -5220,9 +5223,15 @@ class _AccountPageState extends State<AccountPage> {
                       const SizedBox(height: 10),
                       TextField(
                         controller: _passCtrl,
-                        obscureText: true,
+                        obscureText: !_showPass,
                         decoration: cuteInput(
-                            _mode == 'login' ? '密码' : '设置密码（至少 6 位）'),
+                          _mode == 'login' ? '密码' : '设置密码（字母+数字，最少 8 位）',
+                          suffixIcon: IconButton(
+                            icon: Icon(_showPass ? Icons.visibility : Icons.visibility_off,
+                                color: subInk, size: 22),
+                            onPressed: () => setState(() => _showPass = !_showPass),
+                          ),
+                        ),
                       ),
                       const SizedBox(height: 16),
                       SizedBox(
