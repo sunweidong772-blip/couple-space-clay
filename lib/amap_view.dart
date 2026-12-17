@@ -37,6 +37,7 @@ class AmapMapView extends StatefulWidget {
 class _AmapMapViewState extends State<AmapMapView> {
   static const _consentKey = 'amap_privacy_agreed_v1';
   bool? _agreed; // null=读取中
+  bool _failed = false; // 原生地图初始化失败 -> 示意地图, 不闪退
   MethodChannel? _channel;
 
   bool get _supported =>
@@ -76,7 +77,7 @@ class _AmapMapViewState extends State<AmapMapView> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_supported) return widget.fallback;
+    if (!_supported || _failed) return widget.fallback;
     if (_agreed == null) return widget.fallback;
     if (_agreed == false) {
       return Stack(
@@ -135,7 +136,13 @@ class _AmapMapViewState extends State<AmapMapView> {
         Factory<OneSequenceGestureRecognizer>(() => EagerGestureRecognizer()),
       },
       onPlatformViewCreated: (id) {
-        _channel = MethodChannel('aimely/amap_$id');
+        _channel = MethodChannel('aimely/amap_$id')
+          ..setMethodCallHandler((call) async {
+            if (call.method == 'error' && mounted) {
+              setState(() => _failed = true);
+            }
+            return null;
+          });
       },
     );
   }
