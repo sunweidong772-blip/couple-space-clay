@@ -5,6 +5,9 @@ import android.os.Build
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import com.alipay.sdk.app.AlipayApi
+import com.alipay.sdk.app.PayTask
+import kotlin.concurrent.thread
 
 class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -31,6 +34,31 @@ class MainActivity : FlutterActivity() {
                     result.success(true)
                 }
                 else -> result.notImplemented()
+            }
+        }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger,
+            "com.xiaofangkuai.couple_space/alipay").setMethodCallHandler { call, result ->
+            if (call.method != "pay") {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
+            val orderInfo = call.argument<String>("orderInfo") ?: ""
+            val appId = call.argument<String>("appId") ?: ""
+            if (orderInfo.isEmpty()) {
+                result.error("EMPTY_ORDER", "orderInfo empty", null)
+                return@setMethodCallHandler
+            }
+            thread {
+                try {
+                    if (appId.isNotEmpty()) {
+                        try { AlipayApi.registerApp(this@MainActivity, appId) } catch (_: Exception) {}
+                    }
+                    val payResult = PayTask(this@MainActivity).payV2(orderInfo, true)
+                    runOnUiThread { result.success(payResult) }
+                } catch (e: Exception) {
+                    runOnUiThread { result.error("ALIPAY_ERROR", e.message, null) }
+                }
             }
         }
     }

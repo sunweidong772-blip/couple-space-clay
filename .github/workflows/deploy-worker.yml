@@ -18,6 +18,9 @@ jobs:
       WX_PAY_CERT_SERIAL: ${{ secrets.WX_PAY_CERT_SERIAL }}
       WX_PAY_PRIVATE_KEY: ${{ secrets.WX_PAY_PRIVATE_KEY }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      ALIPAY_APP_ID: ${{ secrets.ALIPAY_APP_ID }}
+      ALIPAY_PRIVATE_KEY: ${{ secrets.ALIPAY_PRIVATE_KEY }}
+      ALIPAY_PUBLIC_KEY: ${{ secrets.ALIPAY_PUBLIC_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -38,10 +41,15 @@ jobs:
           import json, os
           names = ["WX_APP_SECRET","WX_PAY_MCH_ID","WX_PAY_API_V3_KEY",
                    "WX_PAY_CERT_SERIAL","WX_PAY_PRIVATE_KEY",
-                   "SUPABASE_SERVICE_ROLE_KEY"]
+                   "SUPABASE_SERVICE_ROLE_KEY","ALIPAY_APP_ID",
+                   "ALIPAY_PRIVATE_KEY","ALIPAY_PUBLIC_KEY"]
+          present = [n for n in names if os.environ.get(n)]
           with open("/tmp/secrets.json","w") as f:
-              json.dump({n: os.environ[n] for n in names}, f)
-          print("secrets file prepared:", ", ".join(names))
+              json.dump({n: os.environ[n] for n in present}, f)
+          print("secrets file prepared:", ", ".join(present))
+          missing_optional = [n for n in names if n not in present]
+          if missing_optional:
+              print("optional secrets not set:", ", ".join(missing_optional))
           PY
           npx --yes wrangler@4 secret bulk /tmp/secrets.json
           rm -f /tmp/secrets.json

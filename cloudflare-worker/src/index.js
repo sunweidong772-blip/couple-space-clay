@@ -1,9 +1,12 @@
-// Aimely 微信支付服务端 — Cloudflare Workers（免费额度，不用腾讯云开发 19.9/月）
+// Aimely 微信 + 支付宝支付服务端 — Cloudflare Workers（免费额度，不用腾讯云开发 19.9/月）
 // 路由：
 //   GET  /health          健康检查（不回任何密钥信息）
 //   POST /pay/create      {loginCode, plan, coupleCode} → JSAPI 下单参数
 //   POST /pay/query       {orderNo} → 查单（回调没到时主动向微信查并补开通）
 //   POST /pay/notify      微信支付异步回调（APIv3 AES-256-GCM 解密验真）
+//   POST /alipay/create   {plan, coupleCode} → 支付宝 APP 支付签名订单串
+//   POST /alipay/query    {orderNo} → 查单并在已支付时补开通
+//   POST /alipay/notify   支付宝异步回调（RSA2 验签后开通）
 // 订单与会员存 Supabase（pay_orders 表 + couple_members，见 ../supabase/pay_orders.sql），
 // 开通后 App 每分钟 syncServerAssets 自动同步会员，不需要 MQTT。
 //
@@ -16,6 +19,8 @@
 //   WX_PAY_PRIVATE_KEY       商户私钥 PEM（apiclient_key.pem 全文，换行可写 \n）
 //   SUPABASE_SERVICE_ROLE_KEY Supabase service_role key（只放 Worker，绝不进小程序/App）
 // 可选：WX_PAY_NOTIFY_URL（不填则用请求域名拼 /pay/notify）
+// 支付宝密钥（同样只放 Worker Secret）：
+//   ALIPAY_APP_ID / ALIPAY_PRIVATE_KEY（应用私钥）/ ALIPAY_PUBLIC_KEY（支付宝公钥）
 
 const PLANS = { // 权威价格（分），前端改价无效；套餐名与 App Aimely Plus 一致
   month:   { name: 'Aimely Plus 初心月', priceFen: 1200, days: 30 },
@@ -39,22 +44,30 @@ function configured(env) {
 }
 
 // ---- 商户私钥签名（RSA-SHA256，WebCrypto）----
-let _signKey = null;
-async function signKey(env) {
-  if (_signKey) return _signKey;
-  const pem = String(env.WX_PAY_PRIVATE_KEY).replace(/\\n/g, '\n');
-  const b64 = pem.replace(/-----BEGIN [^-]+-----/, '').replace(/-----END [^-]+-----/, '')
+const _keyCache = new Map();
+function pemDer(pem) {
+  const b64 = String(pem).replace(/\\n/g, '\n')
+    .replace(/-----BEGIN [^-]+-----/, '').replace(/-----END [^-]+-----/, '')
     .replace(/\s/g, '');
-  const der = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
-  _signKey = await crypto.subtle.importKey('pkcs8', der.buffer,
-    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
-  return _signKey;
+  return Uint8Array.from(atob(b64), c => c.charCodeAt(0));
 }
-async function rsaSign(env, message) {
-  const key = await signKey(env);
+async function importRsaKey(pem, usage) {
+  const cacheKey = usage + ':' + String(pem).slice(0, 64) + ':' + String(pem).length;
+  if (_keyCache.has(cacheKey)) return _keyCache.get(cacheKey);
+  const key = await crypto.subtle.importKey(
+    usage === 'sign' ? 'pkcs8' : 'spki', pemDer(pem).buffer,
+    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, [usage]);
+  _keyCache.set(cacheKey, key);
+  return key;
+}
+async function rsaSignWith(pem, message) {
+  const key = await importRsaKey(pem, 'sign');
   const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key,
     new TextEncoder().encode(message));
   return btoa(String.fromCharCode(...new Uint8Array(sig)));
+}
+async function rsaSign(env, message) {
+  return rsaSignWith(env.WX_PAY_PRIVATE_KEY, message);
 }
 async function wxRequest(env, method, path, bodyObj) {
   const body = bodyObj ? JSON.stringify(bodyObj) : '';
@@ -200,19 +213,156 @@ async function handleNotify(env, req) {
   }
 }
 
+
+// ---- 支付宝 APP 支付 ----
+const alipayConfigured = env =>
+  !!(env.ALIPAY_APP_ID && env.ALIPAY_PRIVATE_KEY && env.ALIPAY_PUBLIC_KEY &&
+     env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY);
+const alipaySignContent = params => Object.keys(params)
+  .filter(k => k !== 'sign' && params[k] !== undefined && params[k] !== '')
+  .sort().map(k => `${k}=${params[k]}`).join('&');
+function shanghaiTimestamp() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date()).reduce((a, x) => (a[x.type] = x.value, a), {});
+  return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second}`;
+}
+async function alipayParams(env, method, bizContent, notifyUrl) {
+  const params = {
+    app_id: env.ALIPAY_APP_ID,
+    method,
+    format: 'JSON',
+    charset: 'utf-8',
+    sign_type: 'RSA2',
+    timestamp: shanghaiTimestamp(),
+    version: '1.0',
+    biz_content: JSON.stringify(bizContent),
+  };
+  if (notifyUrl) params.notify_url = notifyUrl;
+  params.sign = await rsaSignWith(env.ALIPAY_PRIVATE_KEY, alipaySignContent(params));
+  return params;
+}
+const alipayOrderInfo = params => Object.keys(params).sort()
+  .map(k => `${k}=${encodeURIComponent(params[k])}`).join('&');
+
+async function handleAlipayCreate(env, req, body) {
+  if (!alipayConfigured(env)) {
+    return fail('支付宝支付还没配置好，现在付不了款，也不会扣款。可以先用微信支付，或进官方 QQ 群 1109731425 联系管理员');
+  }
+  const planId = body.plan, plan = PLANS[planId];
+  const coupleCode = String(body.coupleCode || '').trim();
+  if (!plan) return fail('套餐不存在');
+  if (!/^\d{6}$/.test(coupleCode)) return fail('情侣码是 6 位数字，在 App「我的」里查看');
+  if (!(await checkCoupleCode(env, coupleCode))) {
+    return fail('这个情侣码不存在，或还没在 App 里绑定成功。先确认两个人已绑定，再回来开通。没有扣款');
+  }
+  const orderNo = 'XA' + Date.now() +
+    String(crypto.getRandomValues(new Uint16Array(1))[0] % 9000 + 1000);
+  await sb(env, '/rest/v1/pay_orders', {
+    method: 'POST', headers: { Prefer: 'return=minimal' },
+    body: JSON.stringify({
+      order_no: orderNo, openid: 'alipay:' + coupleCode,
+      couple_code: coupleCode, plan: planId,
+      price_fen: plan.priceFen, status: 'pending',
+    }),
+  });
+  const notifyUrl = env.ALIPAY_NOTIFY_URL ||
+    new URL(req.url).origin + '/alipay/notify';
+  const params = await alipayParams(env, 'alipay.trade.app.pay', {
+    out_trade_no: orderNo,
+    total_amount: (plan.priceFen / 100).toFixed(2),
+    subject: plan.name,
+    product_code: 'QUICK_MSECURITY_PAY',
+    timeout_express: '30m',
+    passback_params: encodeURIComponent(coupleCode),
+  }, notifyUrl);
+  return json({ ok: true, orderNo, appId: env.ALIPAY_APP_ID,
+    orderInfo: alipayOrderInfo(params) });
+}
+
+async function verifyAlipay(env, params) {
+  const sign = params.sign;
+  if (!sign) return false;
+  const content = alipaySignContent(
+    Object.fromEntries(Object.entries(params).filter(([k]) => k !== 'sign_type')));
+  try {
+    const key = await importRsaKey(env.ALIPAY_PUBLIC_KEY, 'verify');
+    return await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key,
+      Uint8Array.from(atob(sign), c => c.charCodeAt(0)),
+      new TextEncoder().encode(content));
+  } catch (_) { return false; }
+}
+
+async function handleAlipayNotify(env, req) {
+  // 支付宝要求成功回纯文本 success；验签/金额/状态任一不对回 failure 让其重试。
+  const text = await req.text();
+  const params = Object.fromEntries(new URLSearchParams(text));
+  if (!alipayConfigured(env) || params.app_id !== env.ALIPAY_APP_ID ||
+      !(await verifyAlipay(env, params))) {
+    return new Response('failure', { status: 400 });
+  }
+  if (params.trade_status === 'TRADE_SUCCESS' ||
+      params.trade_status === 'TRADE_FINISHED') {
+    const rows = await sb(env,
+      '/rest/v1/pay_orders?order_no=eq.' + encodeURIComponent(params.out_trade_no || '') +
+      '&select=price_fen&limit=1');
+    const paidFen = Math.round(parseFloat(params.total_amount || '0') * 100);
+    if (!rows || !rows.length || paidFen !== rows[0].price_fen) {
+      return new Response('failure', { status: 400 });
+    }
+    await markPaid(env, params.out_trade_no, params.trade_no || '');
+  }
+  return new Response('success');
+}
+
+async function handleAlipayQuery(env, body) {
+  const orderNo = String(body.orderNo || '').trim();
+  if (!orderNo) return fail('订单号为空');
+  const rows = await sb(env,
+    '/rest/v1/pay_orders?order_no=eq.' + encodeURIComponent(orderNo) +
+    '&select=order_no,plan,price_fen,status,member_until&limit=1');
+  if (!rows || !rows.length) return fail('订单不存在');
+  let order = rows[0];
+  if (order.status !== 'paid' && alipayConfigured(env)) {
+    try {
+      const params = await alipayParams(env, 'alipay.trade.query',
+        { out_trade_no: orderNo });
+      const res = await fetch('https://openapi.alipay.com/gateway.do', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=utf-8' },
+        body: new URLSearchParams(params).toString(),
+      });
+      const data = await res.json().catch(() => ({}));
+      const t = data.alipay_trade_query_response || {};
+      const paidFen = Math.round(parseFloat(t.total_amount || '0') * 100);
+      if ((t.trade_status === 'TRADE_SUCCESS' ||
+           t.trade_status === 'TRADE_FINISHED') && paidFen === order.price_fen) {
+        const r = await markPaid(env, orderNo, t.trade_no || '');
+        if (r && r.ok) order = { ...order, status: 'paid', member_until: r.memberUntil };
+      }
+    } catch (_) { /* 查不到就等异步回调 */ }
+  }
+  return json({ ok: true, paid: order.status === 'paid',
+    memberUntil: fmtDate(order.member_until) });
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (url.pathname === '/health') {
-      return json({ ok: true, configured: configured(env) });
+      return json({ ok: true, configured: configured(env), alipayConfigured: alipayConfigured(env) });
     }
     if (req.method !== 'POST') return fail('只支持 POST', 405);
-    if (!configured(env)) {
-      return fail('支付服务还没配置好（Worker 密钥未配齐），现在付不了款，也不会扣款。请稍后再试，或进官方 QQ 群 1109731425 联系管理员');
-    }
     try {
-      if (url.pathname === '/pay/notify') return await handleNotify(env, req);
+      if (url.pathname === '/alipay/notify') return await handleAlipayNotify(env, req);
       const body = await req.json().catch(() => ({}));
+      if (url.pathname === '/alipay/create') return await handleAlipayCreate(env, req, body);
+      if (url.pathname === '/alipay/query') return await handleAlipayQuery(env, body);
+      if (!configured(env)) {
+        return fail('支付服务还没配置好（Worker 密钥未配齐），现在付不了款，也不会扣款。请稍后再试，或进官方 QQ 群 1109731425 联系管理员');
+      }
+      if (url.pathname === '/pay/notify') return await handleNotify(env, req);
       if (url.pathname === '/pay/create') return await handleCreate(env, req, body);
       if (url.pathname === '/pay/query') return await handleQuery(env, body);
       return fail('接口不存在', 404);
