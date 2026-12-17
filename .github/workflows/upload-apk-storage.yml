@@ -1,0 +1,51 @@
+name: Upload APK to Supabase Storage
+# 把 docs/download/ 下的 APK 传到 Supabase 公开 bucket downloads, 作国内下载主线路
+# 公开直链: https://jduouhfpbcocthcgrvhd.supabase.co/storage/v1/object/public/downloads/<文件名>
+# 注意免费版流量: cached egress 5GB/月, 42MB 包约 119 次下载; 超额先警告后可能限制整个项目
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/upload-apk-storage.yml', 'docs/download/*.apk']
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_URL: https://jduouhfpbcocthcgrvhd.supabase.co
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create public bucket and upload APKs
+        run: |
+          python3 - <<'PYEOF'
+          import glob, json, os, urllib.request, urllib.error
+          base = os.environ['SUPABASE_URL']
+          key = os.environ['SUPABASE_SERVICE_ROLE_KEY']
+          assert key, 'SUPABASE_SERVICE_ROLE_KEY secret missing'
+          hdr = {'Authorization': f'Bearer {key}', 'apikey': key}
+          # 建公开 bucket(已存在会报错, 忽略)
+          req = urllib.request.Request(base + '/storage/v1/bucket',
+              data=json.dumps({'id': 'downloads', 'name': 'downloads', 'public': True}).encode(),
+              headers={**hdr, 'Content-Type': 'application/json'}, method='POST')
+          try:
+              with urllib.request.urlopen(req, timeout=60) as r:
+                  print('bucket create', r.status, r.read()[:200])
+          except urllib.error.HTTPError as e:
+              print('bucket create (may exist)', e.code, e.read()[:200])
+          for path in sorted(glob.glob('docs/download/*.apk')):
+              name = os.path.basename(path)
+              data = open(path, 'rb').read()
+              print(name, len(data), 'bytes')
+              req = urllib.request.Request(base + '/storage/v1/object/downloads/' + name,
+                  data=data,
+                  headers={**hdr, 'Content-Type': 'application/vnd.android.package-archive',
+                           'x-upsert': 'true', 'cache-control': 'public, max-age=31536000'},
+                  method='POST')
+              with urllib.request.urlopen(req, timeout=300) as r:
+                  print('upload', name, r.status, r.read()[:200])
+              # 公开直链验活: Range 取前 1KB
+              pub = base + '/storage/v1/object/public/downloads/' + name
+              req = urllib.request.Request(pub, headers={'Range': 'bytes=0-1023'})
+              with urllib.request.urlopen(req, timeout=60) as r:
+                  body = r.read()
+                  print('public check', r.status, len(body), r.headers.get('Content-Range'), pub)
+          PYEOF
