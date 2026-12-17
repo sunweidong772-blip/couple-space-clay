@@ -6040,6 +6040,13 @@ class MinePage extends StatelessWidget {
                         onTap: () => push(context, const BindPage()),
                       ),
                       CuteListTile(
+                        leading: const StickerIcon('photo', size: 52),
+                        title: const Text('专属贴纸相框与主题'),
+                        subtitle: Text('当前主题 ${s.themeName} · 相框 ${s.albumFrame}'),
+                        trailing: const StickerIcon('chevron', size: 26, bare: true),
+                        onTap: () => push(context, const BenefitsPage()),
+                      ),
+                      CuteListTile(
                         leading: const StickerIcon('wheel', size: 52),
                         title: const Text('积分抽奖'),
                         subtitle: Text('当前 ${s.points} 积分 · 50积分抽一次'),
@@ -6721,7 +6728,9 @@ class _LotteryPageState extends State<LotteryPage> {
           Duration(milliseconds: (60 + 320 * t * t).round()));
     }
     if (!mounted) return;
-    final msg = '抽中 ${lotteryPrizes[prize].$1}，已到账';
+    final msg = prize == 3
+        ? '差一点点就中啦，好运正在路上，明天打卡攒够积分再来试试'
+        : '抽中 ${lotteryPrizes[prize].$1}，已到账';
     setState(() {
       _spinning = false;
       _result = msg;
@@ -7675,22 +7684,7 @@ class _MemberPageState extends State<MemberPage> {
               icon: 'group',
               child: const Text('支付打不开？进官方群购买兑换码'),
             )),
-            const SizedBox(height: 10),
-            SizedBox(width: double.infinity, child: CuteButton(
-              secondary: true,
-              onPressed: () async {
-                await Clipboard.setData(const ClipboardData(text: '1109731425'));
-                if (context.mounted) toast(context, '官方群号 1109731425 已复制');
-              },
-              child: const Text('复制官方群号 1109731425'),
-            )),
             const SizedBox(height: 14),
-                          CuteButton(
-                secondary: true,
-                onPressed: () => push(context, const BenefitsPage()),
-                child: const Text('专属贴纸相框与主题'),
-              ),
-              const SizedBox(height: 14),
 clayCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               const Text('兑换码开通',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
