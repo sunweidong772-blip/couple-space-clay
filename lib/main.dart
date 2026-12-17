@@ -30,6 +30,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'photo_store.dart';
 import 'sticker.dart';
 import 'amap_config.dart';
+import 'amap_view.dart';
 import 'sync.dart';
 import 'update.dart';
 import 'keep_alive.dart';
@@ -3971,22 +3972,6 @@ class _MapPainter extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
-Widget _pin(String name, Color color) => Column(
-  mainAxisSize: MainAxisSize.min,
-  children: [
-    Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        boxShadow: [BoxShadow(color: ink.withValues(alpha: 0.12), blurRadius: 8)],
-      ),
-      child: Text(name, style: const TextStyle(fontWeight: FontWeight.w700, color: ink, fontSize: 12)),
-    ),
-    const StickerIcon('pin', size: 48, bare: true),
-  ],
-);
-
 class LocationPage extends StatelessWidget {
   const LocationPage({super.key});
 
@@ -4004,24 +3989,27 @@ class LocationPage extends StatelessWidget {
               child: Stack(
                 children: [
                   Positioned.fill(
-                    child: AmapConfig.hasWebKey && Store.I.myLat != null
-                        ? Image.network(
-                            AmapConfig.staticMapUrl(
-                              lat: Store.I.myLat!,
-                              lng: Store.I.myLng!,
-                              partnerLat: Store.I.partnerLat,
-                              partnerLng: Store.I.partnerLng,
-                            ),
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) =>
-                                CustomPaint(painter: _MapPainter()),
-                          )
-                        : CustomPaint(painter: _MapPainter()),
+                    child: ListenableBuilder(
+                      listenable: Store.I,
+                      builder: (context, _) => AmapMapView(
+                        markers: [
+                          if (Store.I.myLat != null)
+                            AmapMarker(
+                                lat: Store.I.myLat!,
+                                lng: Store.I.myLng!,
+                                title: Store.I.displayMe,
+                                hue: 210),
+                          if (Store.I.partnerLat != null)
+                            AmapMarker(
+                                lat: Store.I.partnerLat!,
+                                lng: Store.I.partnerLng!,
+                                title: Store.I.displayTa,
+                                hue: 330),
+                        ],
+                        fallback: CustomPaint(painter: _MapPainter()),
+                      ),
+                    ),
                   ),
-                  if (Store.I.myLat != null)
-                    Positioned(left: 70, top: 190, child: _pin(Store.I.displayMe, blue)),
-                  if (Store.I.partnerLat != null)
-                    Positioned(right: 60, top: 70, child: _pin(Store.I.displayTa, pink)),
                   if (Store.I.myLat == null && Store.I.partnerLat == null)
                     const Center(
                       child: Padding(
@@ -4112,7 +4100,7 @@ class LocationPage extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           const Text(
-            '说明：双方同意定位共享后，位置与距离实时同步，轨迹点在「定位轨迹」页看；点「去找 Ta」用系统地图导航。',
+            '说明：地图为高德地图，双方同意定位共享后位置与距离实时同步，标记点按国内坐标校准；轨迹点在「定位轨迹」页看，点「去找 Ta」用系统地图导航。',
             style: TextStyle(color: subInk, fontSize: 12),
           ),
         ],
@@ -4229,6 +4217,33 @@ class _TrackPageState extends State<TrackPage> {
                   ],
                 ),
               ),
+              if (pts.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(28),
+                  child: SizedBox(
+                    height: 300,
+                    child: AmapMapView(
+                      markers: [
+                        AmapMarker(
+                            lat: (pts[_replay.clamp(0, pts.length - 1)]['lat'] as num)
+                                .toDouble(),
+                            lng: (pts[_replay.clamp(0, pts.length - 1)]['lng'] as num)
+                                .toDouble(),
+                            title:
+                                '${s.displayTa} ${_hhmm((pts[_replay.clamp(0, pts.length - 1)]['ts'] as num).toInt())}',
+                            hue: 330),
+                      ],
+                      polyline: [
+                        for (final e in pts)
+                          ((e['lat'] as num).toDouble(),
+                              (e['lng'] as num).toDouble())
+                      ],
+                      fallback: CustomPaint(painter: _MapPainter()),
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 14),
               clayCard(
                 child: Row(
@@ -6589,6 +6604,7 @@ class AboutPage extends StatelessWidget {
     ('http', 'BSD 3-Clause', '检查更新'),
     ('shared_preferences', 'BSD 3-Clause', '本地保存'),
     ('geolocator', 'MIT', '定位'),
+    ('高德地图 Android SDK', '高德开放平台服务协议', '实时定位 · 轨迹地图'),
     ('battery_plus / network_info_plus', 'BSD 3-Clause', '电量 · WiFi 名称'),
     ('permission_handler', 'MIT', '系统权限'),
     ('url_launcher / android_intent_plus', 'BSD 3-Clause / MIT', '打开链接 · 系统设置'),
