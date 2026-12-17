@@ -100,13 +100,16 @@ jobs:
         run: |
           python3 - <<'PYEOF2'
           p='android/app/build.gradle.kts';s=open(p).read()
+          # drop x86_64 (emulator-only) libs: AMap .so is large, keep arm64+arm32 phones
+          if 'abiFilters' not in s and 'defaultConfig {' in s:
+              s=s.replace('defaultConfig {','defaultConfig {\n        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }',1)
           dep='implementation("com.amap.api:3dmap-location-search:11.3.100_loc11.3.101_sea9.8.1")'
           if 'com.amap.api' not in s:
               if 'dependencies {' in s:
                   s=s.replace('dependencies {','dependencies {\n    '+dep,1)
               else:
                   s+='\ndependencies {\n    '+dep+'\n}\n'
-              open(p,'w').write(s)
+          open(p,'w').write(s)
           print(open(p).read()[-800:])
           PYEOF2
       - run: flutter pub get
