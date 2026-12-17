@@ -154,11 +154,15 @@ class _AmapMapViewState extends State<AmapMapView> {
           Positioned.fill(child: widget.fallback),
           Positioned.fill(
             child: Container(
-              color: Colors.white.withValues(alpha: 0.82),
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
+              // 近不透明: 底下示意地图/状态文字不透出来与同意卡文字重叠
+              color: Colors.white.withValues(alpha: 0.96),
+              // 顶部留出状态胶囊的高度, 小屏/大字体时可滚动不溢出
+              padding: const EdgeInsets.fromLTRB(20, 52, 20, 16),
+              child: Center(
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
                   const Text('开启高德地图',
                       style: TextStyle(
                           fontSize: 17,
@@ -188,9 +192,11 @@ class _AmapMapViewState extends State<AmapMapView> {
                         style: TextStyle(fontWeight: FontWeight.w800)),
                   ),
                   const SizedBox(height: 4),
-                  const Text('不同意也可以继续用示意地图，不影响定位同步',
-                      style: TextStyle(color: cuteSub, fontSize: 12)),
-                ],
+                      const Text('不同意也可以继续用示意地图，不影响定位同步',
+                          style: TextStyle(color: cuteSub, fontSize: 12)),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),

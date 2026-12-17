@@ -4469,20 +4469,9 @@ class LocationPage extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (Store.I.myLat == null && Store.I.partnerLat == null)
-                    const Center(
-                      child: Padding(
-                        padding: EdgeInsets.all(24),
-                        child: Text(
-                          '暂无位置\n绑定另一半并开启定位后，这里显示你们的位置',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                              color: ink,
-                              fontWeight: FontWeight.w800,
-                              height: 1.6),
-                        ),
-                      ),
-                    ),
+                  // 不再在地图中央叠「暂无位置」文字: 未同意高德隐私时
+                  // 中央是同意卡, 两层文字会重叠 (v1.5.23 真机 bug)。
+                  // 无位置状态由顶部胶囊 + 下方卡片说明。
                   Positioned(
                     top: 14,
                     left: 0,
