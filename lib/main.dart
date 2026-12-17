@@ -281,6 +281,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   int shellTab = 0; // 当前底部 tab, 消息页时新消息不算未读
   final Set<String> seenMids = {}; // 已处理可靠消息 id, 防双通道/保留重投重复
   final Set<String> declinedConsent = {}; // 已拒绝的权限, 对方重开前不反复弹窗
+  bool _consentLocalSet = false; // 本机设过同意开关(区分重装后从服务端恢复)
   final Set<String> _consentDialogOpen = {};
   bool _seenMid(String mid) {
     if (mid.isEmpty) return false;
@@ -303,7 +304,9 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
 
   /// 开/关我的同意: 开启时发请求给对方弹窗确认, 关闭立即失效并同步
   void setConsent(String k, bool v) {
+    _consentLocalSet = true;
     toggles[k] = v;
+    syncConsentServer(push: true);
     notifyListeners();
     save();
     publishConsentState();
@@ -325,6 +328,55 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       'type': 'consent_state',
       'consent': {for (final k in consentKeys) k: toggles[k] ?? false},
     });
+  }
+
+  /// 同意状态服务端同步: 我的开关存服务器, 对方的从服务器拉。
+  /// 打开 App/切回前台/每分钟都同步, 不再只靠 MQTT 消息
+  /// (消息丢了两边都卡在「等对方同意」, 步数电量等全不显示)。
+  Future<void> syncConsentServer({bool push = false}) async {
+    final sb = _sb;
+    if (sb == null || sb.auth.currentUser == null) return;
+    try {
+      final data = (push || _consentLocalSet)
+          ? await sb.rpc('set_my_consent', params: {
+              'p_consent': {
+                for (final k in consentKeys) k: toggles[k] ?? false
+              }
+            })
+          : await sb.rpc('get_couple_consent');
+      if (data is! Map) return;
+      // 重装/新手机本机没设过: 恢复服务器上我的同意
+      if (!_consentLocalSet && data['mine'] is Map) {
+        var changed = false;
+        for (final k in consentKeys) {
+          final v = (data['mine'] as Map)[k];
+          if (v is bool && (toggles[k] ?? false) != v) {
+            toggles[k] = v;
+            changed = true;
+          }
+        }
+        if (changed) {
+          _consentLocalSet = true;
+          notifyListeners();
+          save();
+        }
+      }
+      final before = consentKeys
+          .map((k) => partnerConsent[k] ?? false)
+          .toList();
+      _onConsentMap(data['partner']);
+      final after = consentKeys
+          .map((k) => partnerConsent[k] ?? false)
+          .toList();
+      if (before.toString() != after.toString()) {
+        // 对方同意状态变了: 立刻采集并推一份状态, 对方马上能看到
+        refreshMyStatus();
+        SyncService.I.publishStatus();
+        notifyListeners();
+      }
+    } catch (_) {
+      // SQL 未部署/网络失败静默, MQTT 同意通道仍兜底
+    }
   }
 
   void _onConsentMap(Object? raw) {
@@ -876,6 +928,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     }
     for (final k in consentKeys) {
       partnerConsent[k] = p.getBool('pc_$k') ?? false;
+      if (p.containsKey('tg_$k')) _consentLocalSet = true;
     }
     unreadChat = p.getInt('unreadChat') ?? 0;
     seenMids.addAll(p.getStringList('seenMids') ?? []);
@@ -1043,6 +1096,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         SyncService.I.ensureConnected();
         _startRealtime();
         refreshMyStatus();
+        syncConsentServer();
       }
       checkBindingStatus();
     }
@@ -1065,6 +1119,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         // 每分钟重新采集电量/WiFi/位置/天气再发心跳,
         // 旧版心跳只发启动时采集的旧值, 没采到就永远是空
         refreshMyStatus();
+        syncConsentServer();
       }
       if (partnerOnline &&
           DateTime.now().millisecondsSinceEpoch - lastPartnerAt > 90000) {
@@ -1776,6 +1831,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     SyncService.I.onPartner = _onPartner;
     SyncService.I.start(coupleCode, displayMe);
     _startRealtime();
+    syncConsentServer();
     if (myCheckins.isNotEmpty) {
       SyncService.I.publishCheckinState(myCheckins.toList());
     }
