@@ -1,0 +1,13 @@
+# Aimely 微信支付 Worker（Cloudflare 免费计划）
+# 部署后地址：https://aimely-pay.sunweidong772.workers.dev
+name = "aimely-pay"
+main = "src/index.js"
+compatibility_date = "2026-12-17"
+workers_dev = true
+
+# 非密钥变量；密钥用 wrangler secret put 或控制台 Variables and Secrets 配：
+#   WX_APP_SECRET / WX_PAY_MCH_ID / WX_PAY_API_V3_KEY / WX_PAY_CERT_SERIAL
+#   WX_PAY_PRIVATE_KEY / SUPABASE_SERVICE_ROLE_KEY
+[vars]
+WX_PAY_APP_ID = "wxdeba6931130eaed3"
+SUPABASE_URL = "https://jduouhfpbcocthcgrvhd.supabase.co"
