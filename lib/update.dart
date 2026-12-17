@@ -10,8 +10,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'download_store.dart';
 
-const appVersion = '1.5.7';
-const appBuild = 17;
+const appVersion = '1.5.8';
+const appBuild = 18;
 const _versionUrl =
     'https://raw.githubusercontent.com/sunweidong772-blip/couple-space-clay/main/version.json';
 

@@ -159,6 +159,8 @@ class Store extends ChangeNotifier {
   String dailyLine = ''; String dailyLineDay = '';
   String meetDay = ''; String partnerDailyLine = '';
   String inviteCode = ''; bool inviteRedeemed = false;
+  String quizMyQ=''; String quizMyA=''; String quizTaQ=''; String quizTaA='';
+  String truthMyQ=''; String truthTaQ=''; String truthTaA=''; String truthMyA='';
   List<Map<String,dynamic>> announcements = [];
   List<Map<String,dynamic>> officialTasks = [];
   static String genderLabel(String g) =>
@@ -1144,6 +1146,14 @@ class Store extends ChangeNotifier {
   Future<void> fetchOfficial() async {
     final sb = _sb; if (sb == null) return;
     try {
+      final data = await sb.rpc('get_official');
+      if (data is Map) {
+        announcements = ((data['announcements'] as List?) ?? []).whereType<Map>().map((e) => Map<String,dynamic>.from(e)).toList();
+        officialTasks = ((data['tasks'] as List?) ?? []).whereType<Map>().map((e) => Map<String,dynamic>.from(e)).toList();
+        notifyListeners(); return;
+      }
+    } catch (_) {}
+    try {
       final a = await sb.from('announcements').select().order('pinned', ascending: false).order('created_at', ascending: false).limit(5);
       announcements = (a as List).whereType<Map>().map((e) => Map<String,dynamic>.from(e)).toList();
       final t = await sb.from('official_tasks').select().order('created_at', ascending: false).limit(10);
@@ -1151,6 +1161,14 @@ class Store extends ChangeNotifier {
       notifyListeners();
     } catch (_) {}
   }
+  // 后台还没发内容时活动中心也不空着; 后台一发就以后台为准
+  List<Map<String,dynamic>> get showAnnouncements => announcements.isNotEmpty ? announcements : [
+    {'pinned': true, 'title': '欢迎来到 Aimely', 'body': '基础功能免费，365天双人打卡攒520积分，积分能兑换 Aimely Plus。有问题加官方QQ群 1109731425。'},
+  ];
+  List<Map<String,dynamic>> get showOfficialTasks => officialTasks.isNotEmpty ? officialTasks : [
+    {'id': 'official-welcome', 'title': '完善个人资料', 'descr': '在账号与登录填昵称、生日、城市后领取', 'points': 20},
+    {'id': 'official-douyin', 'title': '发抖音晒 Aimely', 'descr': '截图软件发抖音保留24小时不删除，联系客服审核后赠送一个月会员', 'points': 0},
+  ];
 
   /// 服务端抽奖: 返回奖品下标, -1 失败(原因放 lastServerMsg)
   String lastServerMsg = '';
@@ -1449,7 +1467,18 @@ class Store extends ChangeNotifier {
             mine: false, time: _hhmm(DateTime.now()), isReport: true));
         save();
         break;
-      case 'gomoku': break;
+      case 'quiz':
+        quizTaQ = m['q'] as String? ?? ''; quizTaA = m['answer'] as String? ?? '';
+        timeline.add(ChatItem('$displayName 回答了默契问答「$quizTaQ」：$quizTaA', mine: false, time: _hhmm(DateTime.now()), isReport: true));
+        save(); break;
+      case 'truth':
+        truthTaQ = m['q'] as String? ?? ''; truthMyA = '';
+        timeline.add(ChatItem('$displayName 发来真心话：$truthTaQ', mine: false, time: _hhmm(DateTime.now()), isReport: true));
+        save(); break;
+      case 'truth_answer':
+        truthMyQ = m['q'] as String? ?? truthMyQ; truthTaA = m['answer'] as String? ?? '';
+        timeline.add(ChatItem('$displayName 回答真心话「$truthMyQ」：$truthTaA', mine: false, time: _hhmm(DateTime.now()), isReport: true));
+        save(); break;
       case 'mood':
         partnerMood = m['mood'] as String? ?? '';
         partnerDailyLine = m['line'] as String? ?? '';
@@ -2736,14 +2765,14 @@ class HomePage extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 14),
-                  // 功能入口
+                  // 功能入口: 常用 8 个两行 + 甜蜜小事 6 个三列两行, 不再多半行
+                  const Align(alignment: Alignment.centerLeft,
+                    child: Text('常用功能', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: ink))),
+                  const SizedBox(height: 10),
                   GridView.count(
-                    crossAxisCount: 4,
-                    shrinkWrap: true,
+                    crossAxisCount: 4, shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
-                    mainAxisSpacing: 10,
-                    crossAxisSpacing: 10,
-                    childAspectRatio: 0.78,
+                    mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 0.82,
                     children: [
                       _Entry(Icons.location_on_outlined, '实时定位', pinkSoft, pink,
                           () => push(context, const LocationPage())),
@@ -2755,16 +2784,25 @@ class HomePage extends StatelessWidget {
                           () => push(context, const DailyPage())),
                       _Entry(Icons.movie_outlined, '一起看片', purpleSoft, purple,
                           () => push(context, WatchPage(
-                                me: s.displayMe,
-                                ta: s.displayTa,
-                                defaultRoom: s.bound ? s.coupleCode : '',
-                              ))),
+                                me: s.displayMe, ta: s.displayTa,
+                                defaultRoom: s.bound ? s.coupleCode : ''))),
                       _Entry(Icons.photo_library_outlined, '情侣相册', pinkSoft, pink,
                           () => push(context, const AlbumPage())),
                       _Entry(Icons.checklist_outlined, '100件小事', greenSoft, green,
                           () => push(context, const TodoPage())),
                       _Entry(Icons.link, '双人绑定', yellowSoft, yellow,
                           () => push(context, const BindPage())),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  const Align(alignment: Alignment.centerLeft,
+                    child: Text('甜蜜小事', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: ink))),
+                  const SizedBox(height: 10),
+                  GridView.count(
+                    crossAxisCount: 3, shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 1.05,
+                    children: [
                       _Entry(Icons.menu_book_outlined, '情侣日记', pinkSoft, pink,
                           () => push(context, const DiaryPage())),
                       _Entry(Icons.star_border, '愿望清单', yellowSoft, yellow,
@@ -3100,26 +3138,27 @@ class DiscoverPage extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Column(children: [
-                if (s.announcements.isNotEmpty) ...[
+                if (s.showAnnouncements.isNotEmpty) ...[
                   clayCard(color: yellowSoft, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     const Text('官方通知', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
-                    for (final a in s.announcements) Padding(padding: const EdgeInsets.only(top: 8), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    for (final a in s.showAnnouncements) Padding(padding: const EdgeInsets.only(top: 8), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text('${a['pinned'] == true ? '📌 ' : ''}${a['title']}', style: const TextStyle(fontWeight: FontWeight.w900, color: ink)),
                       Text('${a['body']}', style: const TextStyle(color: subInk, fontSize: 12, height: 1.5)),
                     ])),
                   ])),
                   const SizedBox(height: 14),
                 ],
-                if (s.officialTasks.isNotEmpty) ...[
+                if (s.showOfficialTasks.isNotEmpty) ...[
                   clayCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     const Text('官方限时任务', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
-                    for (final t in s.officialTasks) Padding(padding: const EdgeInsets.only(top: 10), child: Row(children: [
+                    for (final t in s.showOfficialTasks) Padding(padding: const EdgeInsets.only(top: 10), child: Row(children: [
                       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text('${t['title']}', style: const TextStyle(fontWeight: FontWeight.w900, color: ink)),
-                        Text('${t['descr']} · +${t['points']}积分', style: const TextStyle(color: subInk, fontSize: 12)),
+                        Text((t['points'] as num? ?? 0) > 0 ? '${t['descr']} · +${t['points']}积分' : '${t['descr']}', style: const TextStyle(color: subInk, fontSize: 12)),
                       ])),
                       if (s.claimedTasks.contains('${t['id']}')) const CuteTag(Text('已领取'))
-                      else CuteButton(onPressed: () => s.claimTaskServer('${t['id']}', (t['points'] as num?)?.toInt() ?? 10).then((m) { if (context.mounted) toast(context, m); }), child: const Text('领取')),
+                      else if ((t['points'] as num? ?? 0) > 0) CuteButton(onPressed: () => s.claimTaskServer('${t['id']}', (t['points'] as num?)?.toInt() ?? 10).then((m) { if (context.mounted) toast(context, m); }), child: const Text('领取'))
+                      else CuteButton(secondary: true, onPressed: () => toast(context, '发完保留24小时，联系客服邮箱审核发会员'), child: const Text('去参与')),
                     ])),
                   ])),
                   const SizedBox(height: 14),
@@ -7124,80 +7163,88 @@ class _GamesPageState extends State<GamesPage> {
     ('周末最想一起做什么？', ['宅家看片', '出去玩', '睡懒觉', '逛吃逛吃']),
     ('Ta 心情不好时最需要？', ['抱抱', '安静陪着', '好吃的', '逗 Ta 笑']),
     ('以后想一起去哪？', ['看海', '看雪', '大城市', '回老家']),
+    ('Ta 开心时最想？', ['分享给你', '吃好吃的', '出去逛', '抱抱你']),
+    ('吵架后谁先低头？', ['我', 'Ta', '一起冷静', '美食和解']),
   ];
-  static const _truth = ['第一次心动是什么时候？','Ta 做过最让你感动的事？','最想和 Ta 一起完成的心愿？','吵架时你最希望 Ta 怎么哄你？','用一句话形容你们的以后'];
-  int _qi = 0; String _picked = ''; String _truthQ = _truth.first;
-  final List<String> _board = List.filled(81, '');
-  String _turn = '●'; String _win = '';
-  void _tapCell(int i) {
-    if (_board[i].isNotEmpty || _win.isNotEmpty) return;
-    setState(() {
-      _board[i] = _turn;
-      final x = i % 9, y = i ~/ 9;
-      for (final d in const [(1,0),(0,1),(1,1),(1,-1)]) {
-        var n = 1;
-        for (final sgn in [1,-1]) {
-          var cx = x, cy = y;
-          while (true) { cx += d.$1*sgn; cy += d.$2*sgn;
-            if (cx<0||cx>8||cy<0||cy>8||_board[cy*9+cx]!=_turn) break; n++; }
-        }
-        if (n >= 5) _win = '$_turn 赢啦！';
-      }
-      if (_win.isEmpty) _turn = _turn == '●' ? '○' : '●';
-    });
-    if (Store.I.bound) SyncService.I.publish({'type':'gomoku','board':_board,'turn':_turn});
-  }
+  static const _truth = ['第一次心动是什么时候？','Ta 做过最让你感动的事？','最想和 Ta 一起完成的心愿？','吵架时你最希望 Ta 怎么哄你？','用一句话形容你们的以后','最想对 Ta 说但没说出口的话？'];
+  int _qi = 0; String _truthQ = _truth.first;
+  final _answerCtrl = TextEditingController();
+  @override void dispose() { _answerCtrl.dispose(); super.dispose(); }
   @override Widget build(BuildContext context) {
     final q = _quiz[_qi];
-    return SubPage(title: '双人小游戏', child: ListView(padding: const EdgeInsets.all(16), children: [
-      clayCard(color: blueSoft, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('默契问答', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
-        const SizedBox(height: 8),
-        Text(q.$1, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: ink)),
-        const SizedBox(height: 10),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          for (final o in q.$2) CuteButton(secondary: _picked != o, onPressed: () {
-            setState(() => _picked = o);
-            if (Store.I.bound) SyncService.I.publishChat('默契问答「${q.$1}」我选了：$o');
-            toast(context, Store.I.bound ? '已发给 Ta，看你们选得一样吗' : '先绑定才能发给 Ta 对答案');
-          }, child: Text(o)),
-        ]),
-        const SizedBox(height: 10),
-        CuteButton(secondary: true, onPressed: () => setState(() { _qi = (_qi+1)%_quiz.length; _picked=''; }), child: const Text('下一题')),
-      ])),
-      const SizedBox(height: 14),
-      clayCard(color: pinkSoft, child: Column(children: [
-        const StickerIcon('chat', size: 64),
-        const SizedBox(height: 8),
-        const Text('真心话', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
-        const SizedBox(height: 8),
-        Text(_truthQ, textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: ink, height: 1.5)),
-        const SizedBox(height: 12),
-        Row(children: [
-          Expanded(child: CuteButton(secondary: true, onPressed: () => setState(() => _truthQ = _truth[Random().nextInt(_truth.length)]), child: const Text('换一题'))),
-          const SizedBox(width: 10),
-          Expanded(child: CuteButton(onPressed: () {
-            if (!Store.I.bound) { toast(context, '先绑定另一半'); return; }
-            SyncService.I.publishChat('真心话：$_truthQ'); toast(context, '已发给 Ta');
-          }, child: const Text('发给 Ta'))),
-        ]),
-      ])),
-      const SizedBox(height: 14),
-      clayCard(color: yellowSoft, child: Column(children: [
-        Text(_win.isEmpty ? '双人五子棋 · 轮到 $_turn' : '双人五子棋 · $_win',
-            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
-        const SizedBox(height: 6),
-        const Text('两个人轮流在同一台手机下，或下完同步给 Ta 看棋盘', style: TextStyle(color: subInk, fontSize: 12)),
-        const SizedBox(height: 12),
-        AspectRatio(aspectRatio: 1, child: GridView.count(crossAxisCount: 9, physics: const NeverScrollableScrollPhysics(),
-          children: [for (var i=0;i<81;i++) GestureDetector(onTap: () => _tapCell(i),
-            child: Container(margin: const EdgeInsets.all(1),
-              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(6)),
-              child: Center(child: Text(_board[i], style: TextStyle(fontSize: 18, color: _board[i]=='●' ? ink : pink)))))])),
-        const SizedBox(height: 12),
-        CuteButton(secondary: true, onPressed: () => setState(() { _board.fillRange(0,81,''); _turn='●'; _win=''; }), child: const Text('重新开始')),
-      ])),
-    ]));
+    return SubPage(title: '双人小游戏', child: ListenableBuilder(listenable: Store.I, builder: (context, _) {
+      final s = Store.I;
+      final sameQ = s.quizMyQ == q.$1 && s.quizTaQ == q.$1;
+      return ListView(padding: const EdgeInsets.all(16), children: [
+        clayCard(color: blueSoft, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('默契问答', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
+          const SizedBox(height: 4),
+          const Text('两个人各选一个，选完自动同步对方答案，一样就是默契满分', style: TextStyle(color: subInk, fontSize: 12)),
+          const SizedBox(height: 8),
+          Text(q.$1, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: ink)),
+          const SizedBox(height: 10),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final o in q.$2) CuteButton(secondary: !(s.quizMyQ == q.$1 && s.quizMyA == o), onPressed: () {
+              s.update(() { s.quizMyQ = q.$1; s.quizMyA = o; });
+              if (s.bound) SyncService.I.publish({'type': 'quiz', 'q': q.$1, 'answer': o});
+              toast(context, s.bound ? '已同步给 Ta，等 Ta 也选' : '先绑定才能同步给 Ta');
+            }, child: Text(o)),
+          ]),
+          const SizedBox(height: 10),
+          if (s.quizMyQ == q.$1) Text('我选了：${s.quizMyA}', style: const TextStyle(color: ink, fontWeight: FontWeight.w700)),
+          if (s.quizTaQ == q.$1) Text('${s.displayTa} 选了：${s.quizTaA}', style: const TextStyle(color: ink, fontWeight: FontWeight.w700))
+          else if (s.bound) const Text('Ta 还没选这题', style: TextStyle(color: subInk, fontSize: 12)),
+          if (sameQ) Padding(padding: const EdgeInsets.only(top: 6),
+            child: CuteTag(Text(s.quizMyA == s.quizTaA ? '默契满分，选得一样！' : '选得不一样，聊聊为什么吧'))),
+          const SizedBox(height: 10),
+          CuteButton(secondary: true, onPressed: () => setState(() => _qi = (_qi + 1) % _quiz.length), child: const Text('下一题')),
+        ])),
+        const SizedBox(height: 14),
+        clayCard(color: pinkSoft, child: Column(children: [
+          const StickerIcon('chat', size: 64),
+          const SizedBox(height: 8),
+          const Text('真心话', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
+          const SizedBox(height: 4),
+          const Text('把问题发给 Ta，Ta 在自己手机上回答，答案自动同步回来', style: TextStyle(color: subInk, fontSize: 12), textAlign: TextAlign.center),
+          const SizedBox(height: 8),
+          Text(_truthQ, textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: ink, height: 1.5)),
+          const SizedBox(height: 12),
+          Row(children: [
+            Expanded(child: CuteButton(secondary: true, onPressed: () => setState(() => _truthQ = _truth[Random().nextInt(_truth.length)]), child: const Text('换一题'))),
+            const SizedBox(width: 10),
+            Expanded(child: CuteButton(onPressed: () {
+              if (!s.bound) { toast(context, '先绑定另一半'); return; }
+              s.update(() { s.truthMyQ = _truthQ; s.truthTaA = ''; });
+              SyncService.I.publish({'type': 'truth', 'q': _truthQ});
+              toast(context, '已发给 Ta，等 Ta 回答');
+            }, child: const Text('发给 Ta'))),
+          ]),
+          if (s.truthTaA.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12),
+            child: Text('${s.displayTa} 回答「${s.truthMyQ}」：${s.truthTaA}', style: const TextStyle(color: ink, height: 1.5, fontWeight: FontWeight.w700))),
+        ])),
+        if (s.truthTaQ.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          clayCard(color: yellowSoft, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('${s.displayTa} 问你', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
+            const SizedBox(height: 8),
+            Text(s.truthTaQ, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: ink, height: 1.5)),
+            const SizedBox(height: 10),
+            if (s.truthMyA.isNotEmpty) Text('我回答了：${s.truthMyA}', style: const TextStyle(color: ink, fontWeight: FontWeight.w700))
+            else ...[
+              TextField(controller: _answerCtrl, maxLength: 120, decoration: cuteInput('写下你的真心话')),
+              const SizedBox(height: 10),
+              SizedBox(width: double.infinity, child: CuteButton(onPressed: () {
+                final t = _answerCtrl.text.trim(); if (t.isEmpty) return;
+                s.update(() => s.truthMyA = t);
+                if (s.bound) SyncService.I.publish({'type': 'truth_answer', 'q': s.truthTaQ, 'answer': t});
+                _answerCtrl.clear();
+                toast(context, '答案已同步给 Ta');
+              }, child: const Text('回答 Ta'))),
+            ],
+          ])),
+        ],
+      ]);
+    }));
   }
 }
 

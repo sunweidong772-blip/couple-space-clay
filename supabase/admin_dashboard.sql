@@ -172,6 +172,14 @@ begin
 end $$;
 
 revoke all on function public._is_admin() from public, anon, authenticated;
+create or replace function public.get_official() returns jsonb
+language sql security definer set search_path = public as $$
+  select jsonb_build_object(
+    'announcements', coalesce((select jsonb_agg(row_to_json(a) order by a.pinned desc, a.created_at desc) from (select * from public.announcements where active order by pinned desc, created_at desc limit 5) a),'[]'::jsonb),
+    'tasks', coalesce((select jsonb_agg(row_to_json(t) order by t.created_at desc) from (select * from public.official_tasks where active and (ends_at is null or ends_at > now()) order by created_at desc limit 10) t),'[]'::jsonb))
+$$;
+grant select on public.announcements, public.official_tasks to anon, authenticated;
+grant execute on function public.get_official() to anon, authenticated;
 grant execute on function public.sync_profile(text,text,text,text,text) to authenticated;
 grant execute on function public.redeem_invite(text) to authenticated;
 grant execute on function public.submit_photo_review(text,text,text) to authenticated;
@@ -189,4 +197,8 @@ insert into public.announcements(title,body,pinned) values
 on conflict do nothing;
 insert into public.official_tasks(id,title,descr,points) values
 ('official-welcome','完善个人资料','在账号与登录填昵称、生日、城市后领取',20)
+on conflict (id) do nothing;
+
+insert into public.official_tasks(id,title,descr,points) values
+('official-douyin','发抖音晒 Aimely','截图软件发抖音保留24小时不删除，联系客服审核后赠送一个月会员',0)
 on conflict (id) do nothing;
