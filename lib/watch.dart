@@ -614,7 +614,7 @@ class _WatchPageState extends State<WatchPage> {
                 ),
                 child: Row(
                   children: [
-                    const StickerIcon('hearts', size: 40),
+                    const StickerIcon('linkPair', size: 40),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
@@ -840,7 +840,7 @@ class _WatchPageState extends State<WatchPage> {
                   const SizedBox(width: 10),
                   CuteButton(
                     onPressed: _searching ? null : _search,
-                    icon: 'compass',
+                    icon: 'movie',
                     child: Text(_searching ? '搜索中' : '搜片'),
                   ),
                 ],

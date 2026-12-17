@@ -549,11 +549,11 @@ String stickerKindFor(IconData icon) {
   final m = <IconData, String>{
     Icons.location_on_outlined: 'pin', Icons.location_on: 'pin',
     Icons.route_outlined: 'route', Icons.restaurant_outlined: 'bowl',
-    Icons.favorite_border: 'heart', Icons.favorite: 'heart',
+    Icons.favorite_border: 'sunrise', Icons.favorite: 'rings',
     Icons.phone_android_outlined: 'phone', Icons.lock_outline: 'lock',
-    Icons.build_outlined: 'wand', Icons.link: 'hearts',
+    Icons.build_outlined: 'wand', Icons.link: 'linkPair',
     Icons.directions_walk: 'walk', Icons.battery_charging_full: 'battery',
-    Icons.wifi: 'wifi', Icons.wb_sunny_outlined: 'sun',
+    Icons.wifi: 'wifi', Icons.wb_sunny_outlined: 'weather',
     Icons.home_outlined: 'home', Icons.home: 'home',
     Icons.chat_bubble_outline: 'chat', Icons.chat_bubble: 'chat',
     Icons.explore_outlined: 'compass', Icons.explore: 'compass',
@@ -569,17 +569,28 @@ String stickerKindFor(IconData icon) {
     Icons.call_outlined: 'sos', Icons.lock_open_outlined: 'lock',
     Icons.play_arrow: 'play', Icons.pause: 'pause',
     Icons.replay_10: 'back', Icons.forward_10: 'fwd',
-    Icons.chevron_right: 'chevron', Icons.photo_library_outlined: 'camera',
-    Icons.checklist_outlined: 'check', Icons.star_outline: 'star',
-    Icons.star: 'star', Icons.star_border: 'star',
+    Icons.chevron_right: 'chevron', Icons.photo_library_outlined: 'photo',
+    Icons.checklist_outlined: 'target', Icons.star_outline: 'star',
+    Icons.star: 'crown', Icons.star_border: 'star',
     Icons.menu_book_outlined: 'book', Icons.volunteer_activism_outlined: 'hug',
     Icons.savings_outlined: 'jar', Icons.sports_esports_outlined: 'game',
     Icons.mood_outlined: 'mood', Icons.calendar_month_outlined: 'calendar',
     Icons.cake_outlined: 'cake', Icons.mail_outline: 'mail',
-    Icons.favorite_outline: 'heart', Icons.emoji_emotions_outlined: 'mood',
+    Icons.favorite_outline: 'sunrise', Icons.emoji_emotions_outlined: 'mood',
   };
   return m[icon] ?? 'heart';
 }
+
+/// 心情文案 -> 专属心情脸图标
+String moodKindFor(String mood) => switch (mood) {
+      '开心' => 'moodHappy',
+      '甜甜的' => 'moodSweet',
+      '平静' => 'moodCalm',
+      '有点累' => 'moodTired',
+      '想 Ta' => 'moodMiss',
+      '小委屈' => 'moodSad',
+      _ => 'mood',
+    };
 
 class _StickerPainter extends CustomPainter {
   _StickerPainter(this.kind);
@@ -643,6 +654,43 @@ class _StickerPainter extends CustomPainter {
       case 'mood': _mood(canvas); break;
       case 'calendar': _calendar(canvas); break;
       case 'mail': _mail(canvas); break;
+      case 'moodHappy': _moodFace(canvas, 'happy'); break;
+      case 'moodSweet': _moodFace(canvas, 'sweet'); break;
+      case 'moodCalm': _moodFace(canvas, 'calm'); break;
+      case 'moodTired': _moodFace(canvas, 'tired'); break;
+      case 'moodMiss': _moodFace(canvas, 'miss'); break;
+      case 'moodSad': _moodFace(canvas, 'sad'); break;
+      case 'rings': _rings(canvas); break;
+      case 'weather': _weather(canvas); break;
+      case 'gift': _gift(canvas); break;
+      case 'wheel': _wheel(canvas); break;
+      case 'crown': _crown(canvas); break;
+      case 'coin': _coin(canvas); break;
+      case 'save': _save(canvas); break;
+      case 'key': _key(canvas); break;
+      case 'brokenHeart': _brokenHeart(canvas); break;
+      case 'hourglass': _hourglass(canvas); break;
+      case 'photo': _photo(canvas); break;
+      case 'flag': _flag(canvas); break;
+      case 'pen': _pen(canvas); break;
+      case 'support': _support(canvas); break;
+      case 'cube': _cube(canvas); break;
+      case 'update': _update(canvas); break;
+      case 'shield': _shield(canvas); break;
+      case 'bell': _bell(canvas); break;
+      case 'trophy': _trophy(canvas); break;
+      case 'target': _target(canvas); break;
+      case 'swap': _swap(canvas); break;
+      case 'linkPair': _linkPair(canvas); break;
+      case 'group': _group(canvas); break;
+      case 'globe': _globe(canvas); break;
+      case 'truth': _truth(canvas); break;
+      case 'quiz': _quiz(canvas); break;
+      case 'meet': _meet(canvas); break;
+      case 'stamp': _stamp(canvas); break;
+      case 'sunrise': _sunrise(canvas); break;
+      case 'ticket': _ticket(canvas); break;
+      case 'rainbow': _rainbow(canvas); break;
       default: _heartFace(canvas, 24, 24, 17, cutePink2);
     }
   }
@@ -1195,5 +1243,294 @@ class _StickerPainter extends CustomPainter {
     final p = Path()..moveTo(8, 15)..lineTo(24, 27)..lineTo(40, 15);
     c.drawPath(p, line..strokeWidth = 2.6);
     shape(c, heartPath(24, 32, 5), cutePink);
+  }
+
+  // ----- 心情脸: 每种心情一张脸 -----
+  void _moodFace(Canvas c, String m) {
+    final col = switch (m) {
+      'happy' => cuteYellow, 'sweet' => const Color(0xFFFFC2D4),
+      'calm' => const Color(0xFFBDEBD0), 'tired' => const Color(0xFFD9D2F7),
+      'miss' => const Color(0xFFFFD9B8), _ => const Color(0xFFBFE0FF),
+    };
+    circle(c, const Offset(24, 25), 16.5, col);
+    void blush() {
+      c.drawCircle(const Offset(14.5, 29), 3, fill(const Color(0xFFFFB3C9)));
+      c.drawCircle(const Offset(33.5, 29), 3, fill(const Color(0xFFFFB3C9)));
+    }
+    void arcEye(double x, bool up) {
+      final p = Path()..moveTo(x - 3.4, 23)..quadraticBezierTo(x, up ? 18.6 : 27, x + 3.4, 23);
+      c.drawPath(p, line..strokeWidth = 2.8);
+    }
+    switch (m) {
+      case 'happy':
+        arcEye(17.5, true); arcEye(30.5, true); blush();
+        final mouth = Path()..moveTo(17, 28.5)..quadraticBezierTo(24, 38, 31, 28.5)..quadraticBezierTo(24, 32.5, 17, 28.5)..close();
+        shape(c, mouth, const Color(0xFF8A4B5E));
+        _star(c, 40, 9, 5, cutePink2); _star(c, 8, 12, 4, cutePurple);
+      case 'sweet':
+        shape(c, heartPath(17.5, 22.5, 5), cutePink);
+        shape(c, heartPath(30.5, 22.5, 5), cutePink); blush();
+        final p = Path()..moveTo(20, 30)..quadraticBezierTo(24, 34, 28, 30);
+        c.drawPath(p, line..strokeWidth = 2.8);
+        shape(c, heartPath(40, 10, 5.5), cutePink2);
+        shape(c, heartPath(8, 13, 4), cuteYellow);
+      case 'calm':
+        arcEye(17.5, false); arcEye(30.5, false); blush();
+        final p = Path()..moveTo(21, 30.5)..quadraticBezierTo(24, 32.8, 27, 30.5);
+        c.drawPath(p, line..strokeWidth = 2.6);
+        final leaf = Path()..moveTo(30, 9)..cubicTo(34, 3, 40, 4, 41, 4)..cubicTo(40, 10, 36, 13, 30, 9)..close();
+        shape(c, leaf, cuteGreen);
+      case 'tired':
+        c.drawLine(const Offset(14, 23), const Offset(21, 23), line..strokeWidth = 2.8);
+        c.drawLine(const Offset(27, 23), const Offset(34, 23), line..strokeWidth = 2.8);
+        final yawn = Path()..addOval(const Rect.fromLTWH(20, 28, 8, 9));
+        shape(c, yawn, const Color(0xFF8A6BA8));
+        for (final (x, y, s) in [(36.0, 12.0, 5.0), (41.0, 5.0, 3.6)]) {
+          final z = Path()..moveTo(x - s / 2, y - s / 2)..lineTo(x + s / 2, y - s / 2)..lineTo(x - s / 2, y + s / 2)..lineTo(x + s / 2, y + s / 2);
+          c.drawPath(z, line..color = cutePurple..strokeWidth = 2.4);
+        }
+      case 'miss':
+        c.drawCircle(const Offset(18.5, 21), 2.1, fill(cuteInk));
+        c.drawCircle(const Offset(31.5, 21), 2.1, fill(cuteInk)); blush();
+        final p = Path()..moveTo(20.5, 31)..quadraticBezierTo(24, 33.6, 27.5, 31);
+        c.drawPath(p, line..strokeWidth = 2.6);
+        circle(c, const Offset(37, 15), 2.6, Colors.white);
+        circle(c, const Offset(41, 9), 6.5, Colors.white);
+        shape(c, heartPath(41, 9.5, 4.2), cutePink);
+      default: // sad 小委屈
+        c.drawCircle(const Offset(17.5, 23), 2.4, fill(cuteInk));
+        c.drawCircle(const Offset(30.5, 23), 2.4, fill(cuteInk));
+        c.drawCircle(const Offset(18.3, 22.2), 0.9, fill(Colors.white));
+        c.drawCircle(const Offset(31.3, 22.2), 0.9, fill(Colors.white));
+        final brow = Path()..moveTo(13.5, 17.5)..lineTo(20, 19.5)..moveTo(34.5, 17.5)..lineTo(28, 19.5);
+        c.drawPath(brow, line..strokeWidth = 2.4);
+        final wave = Path()..moveTo(19, 33)..quadraticBezierTo(21.5, 30.8, 24, 33)..quadraticBezierTo(26.5, 35.2, 29, 33);
+        c.drawPath(wave, line..strokeWidth = 2.6);
+        for (final x in [11.0, 37.0]) {
+          final drop = Path()..moveTo(x, 25)..cubicTo(x - 3, 30, x - 2.4, 34, x, 34)..cubicTo(x + 2.4, 34, x + 3, 30, x, 25)..close();
+          shape(c, drop, cuteBlue);
+        }
+    }
+  }
+  // ----- 专属功能图标 -----
+  void _rings(Canvas c) {
+    circle(c, const Offset(18, 29), 11, Colors.transparent);
+    c.drawCircle(const Offset(18, 29), 11, line..color = const Color(0xFFF0A13C)..strokeWidth = 4.4);
+    c.drawCircle(const Offset(31, 29), 11, line..color = cutePink..strokeWidth = 4.4);
+    _star(c, 24, 10, 7, cuteBlue);
+  }
+  void _weather(Canvas c) {
+    circle(c, const Offset(17, 16), 8, cuteYellow); face(c, 17, 15, 0.5);
+    final cloud = Path()..moveTo(13, 38)..cubicTo(7, 38, 6, 30, 12, 28)..cubicTo(14, 21, 24, 20, 28, 25)..cubicTo(36, 23, 41, 29, 39, 34)..cubicTo(38, 37, 35, 38, 31, 38)..close();
+    shape(c, cloud, Colors.white);
+  }
+  void _gift(Canvas c) {
+    rrect(c, const Rect.fromLTWH(10, 20, 28, 22), 5, cutePink2);
+    rrect(c, const Rect.fromLTWH(7, 14, 34, 9), 4, cutePurple);
+    c.drawLine(const Offset(24, 14), const Offset(24, 42), Paint()..color = cuteYellow..strokeWidth = 5);
+    circle(c, const Offset(17, 10), 5.5, Colors.transparent);
+    c.drawCircle(const Offset(17, 10), 5.5, line..color = cutePink..strokeWidth = 3.4);
+    c.drawCircle(const Offset(31, 10), 5.5, line..color = cutePink..strokeWidth = 3.4);
+  }
+  void _wheel(Canvas c) {
+    final cols = [cutePink2, cuteYellow, cuteGreen, cuteBlue, cutePurple, const Color(0xFFFFB3C9)];
+    for (var i = 0; i < 6; i++) {
+      final p = Path()..moveTo(24, 25)..arcTo(Rect.fromCircle(center: const Offset(24, 25), radius: 17), i * pi / 3, pi / 3, false)..close();
+      shape(c, p, cols[i]);
+    }
+    circle(c, const Offset(24, 25), 5.5, Colors.white); face(c, 24, 24, 0.42);
+    final tri = Path()..moveTo(20, 3)..lineTo(28, 3)..lineTo(24, 10)..close();
+    shape(c, tri, cutePink);
+  }
+  void _crown(Canvas c) {
+    final p = Path()..moveTo(8, 36)..lineTo(7, 16)..lineTo(17, 25)..lineTo(24, 11)..lineTo(31, 25)..lineTo(41, 16)..lineTo(40, 36)..close();
+    shape(c, p, cuteYellow);
+    rrect(c, const Rect.fromLTWH(8, 36, 32, 6), 3, cutePink2);
+    shape(c, heartPath(24, 29, 6), cutePink);
+    circle(c, const Offset(7, 13), 3.4, cuteBlue);
+    circle(c, const Offset(24, 8), 3.6, cutePink2);
+    circle(c, const Offset(41, 13), 3.4, cuteGreen);
+  }
+  void _coin(Canvas c) {
+    circle(c, const Offset(24, 24), 17, cuteYellow);
+    c.drawCircle(const Offset(24, 24), 12.5, line..color = const Color(0xFFF0A13C)..strokeWidth = 2.4);
+    shape(c, heartPath(24, 24.5, 8), const Color(0xFFF0A13C));
+    _star(c, 40, 9, 4.5, cutePink2);
+  }
+  void _save(Canvas c) {
+    final p = Path()..moveTo(13, 6)..lineTo(35, 6)..lineTo(35, 42)..lineTo(24, 33)..lineTo(13, 42)..close();
+    shape(c, p, cuteGreen); face(c, 24, 19, 0.8);
+  }
+  void _key(Canvas c) {
+    circle(c, const Offset(16, 24), 10, cuteYellow);
+    shape(c, heartPath(16, 24.5, 5.5), Colors.white);
+    c.drawLine(const Offset(24, 24), const Offset(42, 24), line..strokeWidth = 5);
+    c.drawLine(const Offset(36, 24), const Offset(36, 32), line..strokeWidth = 4.4);
+    c.drawLine(const Offset(42, 24), const Offset(42, 30), line..strokeWidth = 4.4);
+  }
+  void _brokenHeart(Canvas c) {
+    final left = Path()..moveTo(24, 41)..cubicTo(8, 30, 8, 14, 17, 11)..cubicTo(21, 10, 24, 14, 24, 18)..lineTo(20, 23)..lineTo(25, 27)..lineTo(21, 32)..close();
+    final right = Path()..moveTo(27, 41)..cubicTo(40, 31, 41, 15, 32, 11.5)..cubicTo(28.5, 10.5, 26, 13, 25.5, 17)..lineTo(22.5, 22)..lineTo(27.5, 26.5)..lineTo(23.5, 31.5)..close();
+    shape(c, left, cutePink2); shape(c, right, const Color(0xFFD9A7BC));
+    c.drawCircle(const Offset(15, 22), 1.8, fill(cuteInk));
+    c.drawCircle(const Offset(34, 22), 1.8, fill(cuteInk));
+  }
+  void _hourglass(Canvas c) {
+    c.drawLine(const Offset(13, 6), const Offset(35, 6), line..strokeWidth = 4.6);
+    c.drawLine(const Offset(13, 42), const Offset(35, 42), line..strokeWidth = 4.6);
+    final glass = Path()..moveTo(15, 8)..cubicTo(15, 18, 21, 20, 24, 24)..cubicTo(27, 20, 33, 18, 33, 8)..moveTo(15, 40)..cubicTo(15, 30, 21, 28, 24, 24)..cubicTo(27, 28, 33, 30, 33, 40);
+    c.drawPath(glass, line..strokeWidth = 3);
+    shape(c, heartPath(24, 35, 6), cutePink2);
+    c.drawCircle(const Offset(24, 15), 2.4, fill(cuteYellow));
+  }
+  void _photo(Canvas c) {
+    rrect(c, const Rect.fromLTWH(7, 10, 34, 29), 6, Colors.white);
+    circle(c, const Offset(16, 19), 4, cuteYellow);
+    final hill = Path()..moveTo(9, 37)..lineTo(20, 25)..lineTo(27, 32)..lineTo(32, 27)..lineTo(39, 37)..close();
+    shape(c, hill, cuteGreen);
+    shape(c, heartPath(34, 17, 4.5), cutePink);
+  }
+  void _flag(Canvas c) {
+    c.drawLine(const Offset(13, 5), const Offset(13, 43), line..strokeWidth = 4);
+    final p = Path()..moveTo(13, 7)..cubicTo(21, 4, 27, 10, 38, 7)..lineTo(38, 21)..cubicTo(27, 24, 21, 18, 13, 21)..close();
+    shape(c, p, cutePink2); face(c, 26, 13.5, 0.6);
+  }
+  void _pen(Canvas c) {
+    final p = Path()..moveTo(33, 6)..lineTo(42, 15)..lineTo(20, 37)..lineTo(9, 40)..lineTo(12, 29)..close();
+    shape(c, p, cuteYellow);
+    c.drawLine(const Offset(29, 10), const Offset(38, 19), line..strokeWidth = 3);
+    shape(c, heartPath(15, 34, 4), cutePink);
+  }
+  void _support(Canvas c) {
+    final band = Path()..moveTo(10, 30)..cubicTo(10, 13, 38, 13, 38, 30);
+    c.drawPath(band, line..strokeWidth = 4.6);
+    rrect(c, const Rect.fromLTWH(6, 27, 10, 15), 5, cuteBlue);
+    rrect(c, const Rect.fromLTWH(32, 27, 10, 15), 5, cuteBlue);
+    final mic = Path()..moveTo(37, 42)..cubicTo(33, 45, 27, 45, 24, 43);
+    c.drawPath(mic, line..strokeWidth = 3.6);
+    circle(c, const Offset(22, 43), 3.4, cutePink);
+    face(c, 24, 27, 0.75);
+  }
+  void _cube(Canvas c) {
+    final top = Path()..moveTo(24, 5)..lineTo(40, 14)..lineTo(24, 23)..lineTo(8, 14)..close();
+    final left = Path()..moveTo(8, 14)..lineTo(24, 23)..lineTo(24, 42)..lineTo(8, 33)..close();
+    final right = Path()..moveTo(40, 14)..lineTo(24, 23)..lineTo(24, 42)..lineTo(40, 33)..close();
+    shape(c, left, cutePink2); shape(c, right, cutePurple); shape(c, top, cuteYellow);
+    face(c, 24, 14, 0.55);
+  }
+  void _update(Canvas c) {
+    final arc = Path()..arcTo(Rect.fromCircle(center: const Offset(24, 25), radius: 15), -0.4, 4.4, false);
+    c.drawPath(arc, line..color = cuteBlue..strokeWidth = 5);
+    final tri = Path()..moveTo(38, 8)..lineTo(41, 19)..lineTo(30, 16)..close();
+    shape(c, tri, cutePink);
+    shape(c, heartPath(24, 25.5, 7), cutePink2);
+  }
+  void _shield(Canvas c) {
+    final p = Path()..moveTo(24, 5)..lineTo(39, 11)..cubicTo(39, 26, 33, 37, 24, 43)..cubicTo(15, 37, 9, 26, 9, 11)..close();
+    shape(c, p, cuteBlue); shape(c, heartPath(24, 24, 9), Colors.white); face(c, 24, 23, 0.6);
+  }
+  void _bell(Canvas c) {
+    final p = Path()..moveTo(14, 36)..cubicTo(14, 24, 17, 13, 24, 13)..cubicTo(31, 13, 34, 24, 34, 36)..lineTo(38, 40)..lineTo(10, 40)..close();
+    shape(c, p, cuteYellow); circle(c, const Offset(24, 10), 4, cutePink2);
+    circle(c, const Offset(24, 43), 3.6, cutePink); face(c, 24, 27, 0.7);
+  }
+  void _trophy(Canvas c) {
+    final cup = Path()..moveTo(14, 7)..lineTo(34, 7)..cubicTo(34, 20, 30, 27, 24, 27)..cubicTo(18, 27, 14, 20, 14, 7)..close();
+    shape(c, cup, cuteYellow);
+    c.drawArc(const Rect.fromLTWH(5, 9, 14, 14), 1.4, 3.2, false, line..color = const Color(0xFFF0A13C)..strokeWidth = 3.6);
+    c.drawArc(const Rect.fromLTWH(29, 9, 14, 14), -1.5, 3.2, false, line..color = const Color(0xFFF0A13C)..strokeWidth = 3.6);
+    shape(c, heartPath(24, 16.5, 6), cutePink);
+    c.drawLine(const Offset(24, 27), const Offset(24, 35), line..strokeWidth = 4.4);
+    rrect(c, const Rect.fromLTWH(14, 35, 20, 7), 3.5, cutePink2);
+  }
+  void _target(Canvas c) {
+    circle(c, const Offset(22, 26), 16, Colors.white);
+    circle(c, const Offset(22, 26), 11, cutePink2);
+    circle(c, const Offset(22, 26), 6, Colors.white);
+    shape(c, heartPath(22, 26.5, 4), cutePink);
+    c.drawLine(const Offset(40, 8), const Offset(25, 23), line..strokeWidth = 3.6);
+    final fletch = Path()..moveTo(40, 8)..lineTo(33, 8)..lineTo(40, 15)..close();
+    shape(c, fletch, cuteBlue);
+  }
+  void _swap(Canvas c) {
+    final a = Path()..moveTo(10, 18)..lineTo(32, 18)..moveTo(27, 12)..lineTo(34, 18)..lineTo(27, 24);
+    final b = Path()..moveTo(38, 32)..lineTo(16, 32)..moveTo(21, 26)..lineTo(14, 32)..lineTo(21, 38);
+    c.drawPath(a, line..color = cutePink..strokeWidth = 4.6);
+    c.drawPath(b, line..color = cuteBlue..strokeWidth = 4.6);
+    circle(c, const Offset(24, 25), 4.6, cuteYellow);
+  }
+  void _linkPair(Canvas c) {
+    final a = RRect.fromRectAndRadius(const Rect.fromLTWH(6, 15, 24, 15), const Radius.circular(7.5));
+    final b = RRect.fromRectAndRadius(const Rect.fromLTWH(18, 22, 24, 15), const Radius.circular(7.5));
+    c.save(); c.translate(18, 22.5); c.rotate(-0.6); c.translate(-18, -22.5);
+    c.drawRRect(a, line..color = cutePink..strokeWidth = 5); c.restore();
+    c.save(); c.translate(30, 29.5); c.rotate(-0.6); c.translate(-30, -29.5);
+    c.drawRRect(b, line..color = cuteBlue..strokeWidth = 5); c.restore();
+    shape(c, heartPath(24, 25.5, 5), cuteYellow);
+  }
+  void _group(Canvas c) {
+    circle(c, const Offset(17, 18), 8, cuteYellow); face(c, 17, 17, 0.6);
+    circle(c, const Offset(33, 18), 8, cuteBlue); face(c, 33, 17, 0.6);
+    final b1 = Path()..moveTo(6, 42)..cubicTo(7, 33, 12, 29, 17, 29)..cubicTo(21, 29, 24, 32, 25, 42)..close();
+    final b2 = Path()..moveTo(24, 42)..cubicTo(25, 33, 29, 29, 33, 29)..cubicTo(38, 29, 42, 33, 43, 42)..close();
+    shape(c, b1, cutePink2); shape(c, b2, cutePurple);
+  }
+  void _globe(Canvas c) {
+    circle(c, const Offset(24, 24), 17, cuteBlueSoft);
+    c.drawCircle(const Offset(24, 24), 17, line);
+    c.drawOval(const Rect.fromLTWH(16, 7, 16, 34), line..strokeWidth = 2.2);
+    c.drawLine(const Offset(7.5, 24), const Offset(40.5, 24), line..strokeWidth = 2.2);
+    shape(c, heartPath(24, 24.5, 6), cutePink);
+  }
+  void _truth(Canvas c) {
+    final p = Path()..moveTo(24, 42)..cubicTo(10, 32, 8, 18, 15, 12)..cubicTo(19.5, 8.5, 24, 12, 24, 16)..cubicTo(24, 12, 28.5, 8.5, 33, 12)..cubicTo(40, 18, 38, 32, 24, 42)..close();
+    shape(c, p, cutePink2);
+    final q = Path()..moveTo(19, 19)..cubicTo(19, 14.5, 29, 14.5, 28.5, 19)..cubicTo(28, 22.5, 24, 22.5, 24, 26);
+    c.drawPath(q, Paint()..color = Colors.white..style = PaintingStyle.stroke..strokeWidth = 3.6..strokeCap = StrokeCap.round);
+    c.drawCircle(const Offset(24, 30.5), 2.2, fill(Colors.white));
+  }
+  void _quiz(Canvas c) {
+    circle(c, const Offset(24, 24), 17, cutePurple);
+    final q = Path()..moveTo(17, 18)..cubicTo(17, 11, 31, 11, 30.5, 18)..cubicTo(30, 23, 24, 23, 24, 28);
+    c.drawPath(q, Paint()..color = Colors.white..style = PaintingStyle.stroke..strokeWidth = 4.4..strokeCap = StrokeCap.round);
+    c.drawCircle(const Offset(24, 34), 2.6, fill(cuteYellow));
+    _star(c, 40, 8, 4, cuteYellow);
+  }
+  void _meet(Canvas c) {
+    rrect(c, const Rect.fromLTWH(8, 12, 32, 30), 6, Colors.white);
+    rrect(c, const Rect.fromLTWH(8, 12, 32, 10), 5, cuteBlue);
+    c.drawLine(const Offset(16, 8), const Offset(16, 16), line..strokeWidth = 3.6);
+    c.drawLine(const Offset(32, 8), const Offset(32, 16), line..strokeWidth = 3.6);
+    shape(c, heartPath(24, 32, 8), cutePink);
+    _star(c, 39, 36, 4.5, cuteYellow);
+  }
+  void _stamp(Canvas c) {
+    rrect(c, const Rect.fromLTWH(11, 26, 26, 10), 4, cutePink2);
+    rrect(c, const Rect.fromLTWH(8, 36, 32, 7), 3.5, cutePurple);
+    circle(c, const Offset(24, 16), 8.5, cuteYellow); face(c, 24, 15, 0.65);
+    c.drawLine(const Offset(24, 24), const Offset(24, 27), line..strokeWidth = 4);
+  }
+  void _sunrise(Canvas c) {
+    for (final a in [-2.6, -2.0, -1.57, -1.15, -0.55]) {
+      c.drawLine(Offset(24 + 15 * cos(a), 30 + 15 * sin(a)), Offset(24 + 19.5 * cos(a), 30 + 19.5 * sin(a)), line..color = const Color(0xFFF0A13C)..strokeWidth = 3.8);
+    }
+    final sun = Path()..arcTo(Rect.fromCircle(center: const Offset(24, 30), radius: 12), pi, pi, false)..close();
+    shape(c, sun, cuteYellow); face(c, 24, 27, 0.7);
+    c.drawLine(const Offset(6, 36), const Offset(42, 36), line..color = cuteGreen..strokeWidth = 4.4);
+    shape(c, heartPath(24, 40, 4.5), cutePink);
+  }
+  void _ticket(Canvas c) {
+    final p = Path()..moveTo(7, 15)..lineTo(41, 15)..cubicTo(36, 20, 36, 28, 41, 33)..lineTo(7, 33)..cubicTo(12, 28, 12, 20, 7, 15)..close();
+    shape(c, p, cuteYellow);
+    c.drawLine(const Offset(30, 17), const Offset(30, 31), line..strokeWidth = 2.2);
+    shape(c, heartPath(18, 24.5, 6), cutePink);
+  }
+  void _rainbow(Canvas c) {
+    for (final (r, col) in [(17.0, cutePink2), (12.5, cuteYellow), (8.0, cuteGreen)]) {
+      c.drawArc(Rect.fromCircle(center: const Offset(24, 34), radius: r), pi, pi, false, line..color = col..strokeWidth = 4.6);
+    }
+    circle(c, const Offset(8, 35), 6, Colors.white);
+    circle(c, const Offset(40, 35), 6, Colors.white);
+    shape(c, heartPath(24, 36, 5), cutePink);
   }
 }

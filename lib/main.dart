@@ -1713,7 +1713,7 @@ class Store extends ChangeNotifier {
         backgroundColor: const Color(0xFFFFF9FB),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(32)),
         title: Row(children: [
-          const StickerIcon('lock', size: 44),
+          const StickerIcon('shield', size: 44),
           const SizedBox(width: 10),
           Expanded(
             child: Text('$name 请求开启「$key」',
@@ -2423,7 +2423,7 @@ class SubPage extends StatelessWidget {
                 style: const TextStyle(
                     fontWeight: FontWeight.w900, fontSize: 21, color: ink)),
             const SizedBox(width: 7),
-            const StickerIcon('heart', size: 26, bare: true),
+            const StickerIcon('star', size: 26, bare: true),
           ],
         ),
       ),
@@ -2634,7 +2634,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                                 const AccountPage(firstFlow: true));
                           }
                         },
-                        icon: 'heart',
+                        icon: 'home',
                         child: Text(Store.I.loggedIn
                             ? '进入我们的空间'
                             : '下一步：邮箱注册登录'),
@@ -2684,7 +2684,7 @@ class HomePage extends StatelessWidget {
                             : const BindPage()),
                     child: Row(
                       children: [
-                        const StickerIcon('heart', size: 62),
+                        const StickerIcon('rings', size: 62),
                         const SizedBox(width: 14),
                         Expanded(
                           child: Column(
@@ -2859,7 +2859,7 @@ class HomePage extends StatelessWidget {
                       _Entry(Icons.sports_esports_outlined, '双人小游戏', blueSoft, blue,
                           () => push(context, const GamesPage())),
                       _Entry(Icons.mood_outlined, '心情打卡', greenSoft, green,
-                          () => push(context, const MoodPage())),
+                          () => push(context, const MoodPage()), kind: moodKindFor(s.myMoodDay == s.todayKey ? s.myMood : '')),
                       _Entry(Icons.volunteer_activism_outlined, '和好按钮', purpleSoft, purple,
                           () => push(context, const ReconcilePage())),
                       _Entry(Icons.savings_outlined, '存钱罐', yellowSoft, yellow,
@@ -2908,12 +2908,13 @@ class _Stat extends StatelessWidget {
 }
 
 class _Entry extends StatelessWidget {
-  const _Entry(this.icon, this.label, this.bg, this.fg, this.onTap);
+  const _Entry(this.icon, this.label, this.bg, this.fg, this.onTap, {this.kind});
   final IconData icon;
   final String label;
   final Color bg;
   final Color fg;
   final VoidCallback onTap;
+  final String? kind; // 专属贴纸 kind, 优先于 icon 映射
 
   @override
   Widget build(BuildContext context) => clayCard(
@@ -2922,7 +2923,7 @@ class _Entry extends StatelessWidget {
     child: Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        iconTile(icon, bg, fg, 50),
+        kind != null ? StickerIcon(kind!, size: 64) : iconTile(icon, bg, fg, 50),
         const SizedBox(height: 8),
         FittedBox(
           fit: BoxFit.scaleDown,
@@ -2976,7 +2977,7 @@ class _ReportPageState extends State<ReportPage> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const StickerIcon('hearts', size: 84),
+              const StickerIcon('chat', size: 84),
               const SizedBox(height: 12),
               Text(
                 s.bound ? '还没有消息' : '还没绑定另一半',
@@ -2995,7 +2996,7 @@ class _ReportPageState extends State<ReportPage> {
                 const SizedBox(height: 16),
                 CuteButton(
                   onPressed: () => push(context, const BindPage()),
-                  icon: 'hearts',
+                  icon: 'linkPair',
                   child: const Text('去双人绑定'),
                 ),
               ],
@@ -3189,7 +3190,7 @@ class DiscoverPage extends StatelessWidget {
               child: Column(children: [
                 if (s.showAnnouncements.isNotEmpty) ...[
                   clayCard(color: yellowSoft, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    const Text('官方通知', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
+                    const Row(children: [StickerIcon('bell', size: 40), SizedBox(width: 8), Text('官方通知', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink))]),
                     for (final a in s.showAnnouncements) Padding(padding: const EdgeInsets.only(top: 8), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text('${a['pinned'] == true ? '📌 ' : ''}${a['title']}', style: const TextStyle(fontWeight: FontWeight.w900, color: ink)),
                       Text('${a['body']}', style: const TextStyle(color: subInk, fontSize: 12, height: 1.5)),
@@ -3199,7 +3200,7 @@ class DiscoverPage extends StatelessWidget {
                 ],
                 if (s.showOfficialTasks.isNotEmpty) ...[
                   clayCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    const Text('官方限时任务', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
+                    const Row(children: [StickerIcon('ticket', size: 40), SizedBox(width: 8), Text('官方限时任务', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink))]),
                     for (final t in s.showOfficialTasks) Padding(padding: const EdgeInsets.only(top: 10), child: Row(children: [
                       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text('${t['title']}', style: const TextStyle(fontWeight: FontWeight.w900, color: ink)),
@@ -3218,7 +3219,7 @@ class DiscoverPage extends StatelessWidget {
                   color: purpleSoft,
                   onTap: () => push(context, const LotteryPage()),
                   child: Row(children: [
-                    const StickerIcon('star', size: 58),
+                    const StickerIcon('wheel', size: 58),
                     const SizedBox(width: 12),
                     Expanded(child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -3271,7 +3272,7 @@ class DiscoverPage extends StatelessWidget {
                 ]),
                 const SizedBox(height: 14),
                 clayCard(color: greenSoft, child: Row(children: [
-                  const StickerIcon('hearts', size: 54),
+                  const StickerIcon('gift', size: 54),
                   const SizedBox(width: 12),
                   Expanded(child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -3398,7 +3399,7 @@ class DiscoverPage extends StatelessWidget {
         child: clayCard(color: bg, onTap: onTap,
           padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 2),
           child: Column(children: [
-            Icon(icon, color: fg, size: 26),
+            StickerIcon(stickerKindFor(icon), size: 40, bare: true),
             const SizedBox(height: 5),
             Text(title, maxLines: 1,
                 style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: ink)),
@@ -3731,7 +3732,7 @@ class AnniversaryPage extends StatelessWidget {
                 color: pinkSoft,
                 child: Column(
                   children: [
-                    const StickerIcon('heart', size: 104),
+                    const StickerIcon('rings', size: 104),
                     const SizedBox(height: 8),
                     Text(
                       s.bound
@@ -4068,7 +4069,7 @@ class _TrackPageState extends State<TrackPage> {
                     CuteButton(
                       onPressed: () => push(context,
                           s.bound ? const AuthPage() : const BindPage()),
-                      icon: s.bound ? 'lock' : 'hearts',
+                      icon: s.bound ? 'shield' : 'linkPair',
                       child: Text(s.bound ? '去授权中心开定位' : '去双人绑定'),
                     ),
                   ],
@@ -4268,7 +4269,7 @@ class _BindPageState extends State<BindPage> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(32)),
         title: const Row(
           children: [
-            StickerIcon('heart', size: 44),
+            StickerIcon('brokenHeart', size: 44),
             SizedBox(width: 10),
             Expanded(
               child: Text('真的要解除绑定吗？',
@@ -4304,7 +4305,7 @@ class _BindPageState extends State<BindPage> {
           ),
           CuteButton(
             onPressed: () => Navigator.of(dctx).pop(false),
-            icon: 'heart',
+            icon: 'hug',
             child: const Text('我再想想'),
           ),
         ],
@@ -4325,7 +4326,7 @@ class _BindPageState extends State<BindPage> {
         actions: [
           CuteButton(
             onPressed: () => Navigator.of(dctx).pop(false),
-            icon: 'heart',
+            icon: 'hug',
             child: const Text('我再想想'),
           ),
           GestureDetector(
@@ -4357,7 +4358,7 @@ class _BindPageState extends State<BindPage> {
         padding: const EdgeInsets.only(bottom: 8),
         child: Row(
           children: [
-            const StickerIcon('heart', size: 28, bare: true),
+            StickerIcon(const ['calendar', 'target', 'stamp', 'photo', 'coin'][label.hashCode.abs() % 5], size: 28, bare: true),
             const SizedBox(width: 8),
             Expanded(
                 child: Text(label, style: const TextStyle(color: subInk))),
@@ -4384,7 +4385,7 @@ class _BindPageState extends State<BindPage> {
                   color: blueSoft,
                   child: Column(
                     children: [
-                      const StickerIcon('hearts', size: 64),
+                      const StickerIcon('hourglass', size: 64),
                       const SizedBox(height: 8),
                       const Text('等待对方确认绑定',
                           style: TextStyle(
@@ -4506,7 +4507,7 @@ class _BindPageState extends State<BindPage> {
                                   await s.bindWithCodeServer(_codeCtrl.text);
                               if (context.mounted) toast(context, msg);
                             },
-                            icon: 'hearts',
+                            icon: 'linkPair',
                             child: const Text('绑定'),
                           ),
                         ],
@@ -4628,7 +4629,7 @@ class _BindPageState extends State<BindPage> {
                         }
                         toast(context, '已保存');
                       },
-                      icon: 'heart',
+                      icon: 'save',
                       child: const Text('保存'),
                     ),
                   ],
@@ -4670,7 +4671,7 @@ class _BindPageState extends State<BindPage> {
               const SizedBox(height: 12),
               CuteButton(
                 onPressed: () => push(context, const AuthPage()),
-                icon: 'lock',
+                icon: 'shield',
                 child: const Text('去授权中心开系统权限'),
               ),
               const SizedBox(height: 12),
@@ -5123,7 +5124,7 @@ class _AccountPageState extends State<AccountPage> {
                           }
                           toast(context, '已保存');
                         },
-                        icon: 'heart',
+                        icon: 'save',
                         child: const Text('保存资料'),
                       ),
                     ),
@@ -5136,7 +5137,7 @@ class _AccountPageState extends State<AccountPage> {
                   color: greenSoft,
                   child: Column(
                     children: [
-                      const StickerIcon('hearts', size: 72),
+                      const StickerIcon('key', size: 72),
                       const SizedBox(height: 8),
                       Text(s.accountEmail,
                           style: const TextStyle(
@@ -5157,7 +5158,7 @@ class _AccountPageState extends State<AccountPage> {
                           width: double.infinity,
                           child: CuteButton(
                             onPressed: () => Navigator.of(context).pop(),
-                            icon: 'heart',
+                            icon: 'home',
                             child: const Text('进入我们的空间'),
                           ),
                         ),
@@ -5248,7 +5249,7 @@ class _AccountPageState extends State<AccountPage> {
                           onPressed: _busy
                               ? null
                               : (_mode == 'login' ? _login : _verifyAndSetPassword),
-                          icon: 'heart',
+                          icon: 'key',
                           child: Text(_busy
                               ? '处理中…'
                               : _mode == 'login'
@@ -5357,7 +5358,7 @@ class MinePage extends StatelessWidget {
                   CuteGroup(
                     children: [
                       CuteListTile(
-                        leading: const StickerIcon('person', size: 52),
+                        leading: const StickerIcon('key', size: 52),
                         title: const Text('账号与登录'),
                         subtitle: Text(s.loggedIn
                             ? s.accountEmail
@@ -5366,42 +5367,42 @@ class MinePage extends StatelessWidget {
                         onTap: () => push(context, const AccountPage()),
                       ),
                       CuteListTile(
-                        leading: const StickerIcon('hearts', size: 52),
+                        leading: const StickerIcon('linkPair', size: 52),
                         title: const Text('双人绑定'),
                         subtitle: const Text('随机配对码、绑定状态'),
                         trailing: const StickerIcon('chevron', size: 26, bare: true),
                         onTap: () => push(context, const BindPage()),
                       ),
                       CuteListTile(
-                        leading: const StickerIcon('star', size: 52),
+                        leading: const StickerIcon('wheel', size: 52),
                         title: const Text('积分抽奖'),
                         subtitle: Text('当前 ${s.points} 积分 · 50积分抽一次'),
                         trailing: const StickerIcon('chevron', size: 26, bare: true),
                         onTap: () => push(context, const LotteryPage()),
                       ),
                       CuteListTile(
-                        leading: const StickerIcon('lock', size: 52),
+                        leading: const StickerIcon('shield', size: 52),
                         title: const Text('授权中心'),
                         subtitle: const Text('定位 / WiFi / 步数 / 通知'),
                         trailing: const StickerIcon('chevron', size: 26, bare: true),
                         onTap: () => push(context, const AuthPage()),
                       ),
                       CuteListTile(
-                        leading: const StickerIcon('compass', size: 52),
+                        leading: const StickerIcon('update', size: 52),
                         title: const Text('检查更新'),
                         subtitle: const Text('当前版本 v$appVersion · 未上架，安装提示风险点继续安装'),
                         trailing: const StickerIcon('chevron', size: 26, bare: true),
                         onTap: () => checkUpdate(context, manual: true),
                       ),
                       CuteListTile(
-                        leading: const StickerIcon('chat', size: 52),
+                        leading: const StickerIcon('support', size: 52),
                         title: const Text('联系我们'),
                         subtitle: const Text('官方 QQ 群 1109731425 · 客服邮箱'),
                         trailing: const StickerIcon('chevron', size: 26, bare: true),
                         onTap: () => push(context, const AboutPage()),
                       ),
                       CuteListTile(
-                        leading: const StickerIcon('heart', size: 52),
+                        leading: const StickerIcon('cube', size: 52),
                         title: const Text('关于与开源许可'),
                         subtitle: const Text('Aimely v$appVersion · 主要开源组件'),
                         trailing: const StickerIcon('chevron', size: 26, bare: true),
@@ -5635,7 +5636,7 @@ class _AlbumPageState extends State<AlbumPage> {
                 color: pinkSoft,
                 child: Row(
                   children: [
-                    const StickerIcon('camera', size: 58),
+                    const StickerIcon('photo', size: 58),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
@@ -5669,7 +5670,7 @@ class _AlbumPageState extends State<AlbumPage> {
                 clayCard(
                   child: const Column(
                     children: [
-                      StickerIcon('hearts', size: 84),
+                      StickerIcon('photo', size: 84),
                       SizedBox(height: 12),
                       Text('相册还是空的',
                           style: TextStyle(
@@ -5713,7 +5714,7 @@ class _AlbumPageState extends State<AlbumPage> {
                               Positioned(
                                 top: 4, right: 4,
                                 child: StickerIcon(
-                                    s.albumFrame == '星星贴纸' ? 'star' : 'heart',
+                                    s.albumFrame == '星星贴纸' ? 'star' : (s.albumFrame == '彩虹相框' ? 'rainbow' : 'heart'),
                                     size: 34, bare: true),
                               ),
                             if (s.albumFrame == '彩虹相框')
@@ -5961,7 +5962,7 @@ class _TodoPageState extends State<TodoPage> {
                     for (final e in items)
                       CuteListTile(
                         leading: StickerIcon(
-                            s.todoDone.contains(e.$1) ? 'check' : 'heart',
+                            s.todoDone.contains(e.$1) ? 'check' : 'flag',
                             size: 44),
                         title: Text(
                           e.$2,
@@ -6086,9 +6087,7 @@ class _LotteryPageState extends State<LotteryPage> {
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           StickerIcon(
-              index == 0 || index == 5
-                  ? 'star'
-                  : (index == 1 || index == 6 ? 'check' : 'heart'),
+              const ['crown', 'ticket', 'coin', 'moodHappy', 'gift', 'star', 'ticket', 'trophy'][index],
               size: 40,
               bare: true),
           const SizedBox(height: 4),
@@ -6300,7 +6299,7 @@ class AboutPage extends StatelessWidget {
                   }
                 }
               },
-              icon: 'chat',
+              icon: 'group',
               child: const Text('一键加官方 QQ 群'),
             ),
           ),
@@ -6331,7 +6330,7 @@ class AboutPage extends StatelessWidget {
                 mode: LaunchMode.externalApplication),
             child: const Row(
               children: [
-                StickerIcon('compass', size: 54),
+                StickerIcon('globe', size: 54),
                 SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -6382,7 +6381,7 @@ class _CheckinHomeCard extends StatelessWidget {
       color: yellowSoft,
       onTap: () => push(context, const CheckinPage()),
       child: Row(children: [
-        const StickerIcon('cake', size: 58),
+        const StickerIcon('stamp', size: 58),
         const SizedBox(width: 12),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -6416,7 +6415,7 @@ class _MemberHomeCard extends StatelessWidget {
       color: purpleSoft,
       onTap: () => push(context, const MemberPage()),
       child: Row(children: [
-        const StickerIcon('star', size: 58),
+        const StickerIcon('crown', size: 58),
         const SizedBox(width: 12),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -6502,7 +6501,7 @@ class CheckinPage extends StatelessWidget {
                       if (!s.bound) { push(context, const BindPage()); return; }
                       s.checkInServer().then((m) { if (context.mounted) toast(context, m); });
                     },
-                    icon: 'heart',
+                    icon: 'stamp',
                     child: Text(!s.bound ? '先绑定另一半' : (s.checkedToday ? '今天已签到' : '今日签到')),
                   ),
                 ),
@@ -6564,7 +6563,7 @@ class CheckinPage extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 6),
                   child: Row(children: [
-                    StickerIcon(s.claimedMilestones.contains('ms-${e.key}') ? 'check' : 'star',
+                    StickerIcon(s.claimedMilestones.contains('ms-${e.key}') ? 'check' : 'trophy',
                         size: 30, bare: true),
                     const SizedBox(width: 8),
                     Expanded(child: Text('连续${e.key}天 +${e.value}积分',
@@ -6597,7 +6596,7 @@ class CheckinPage extends StatelessWidget {
               const SizedBox(height: 12),
               SizedBox(width: double.infinity, child: CuteButton(
                 onPressed: () => push(context, const LotteryPage()),
-                icon: 'star',
+                icon: 'wheel',
                 child: const Text('去积分抽奖（50积分/次）'),
               )),
             ])),
@@ -6784,7 +6783,7 @@ class _MemberPageState extends State<MemberPage> {
           final s = Store.I;
           return ListView(padding: const EdgeInsets.all(16), children: [
             clayCard(color: purpleSoft, child: Row(children: [
-              const StickerIcon('star', size: 62),
+              const StickerIcon('crown', size: 62),
               const SizedBox(width: 12),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(s.isMember ? 'Aimely Plus 生效中' : '普通用户',
@@ -6799,7 +6798,7 @@ class _MemberPageState extends State<MemberPage> {
               clayCard(
                 color: const Color(0xFFFFE3EC),
                 child: Row(children: [
-                  const StickerIcon('calendar', size: 48),
+                  const StickerIcon('bell', size: 48),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
@@ -6934,7 +6933,7 @@ clayCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const SizedBox(height: 14),
             clayCard(color: yellowSoft, onTap: () => push(context, const CheckinPage()),
               child: Row(children: [
-                const StickerIcon('cake', size: 54),
+                const StickerIcon('swap', size: 54),
                 const SizedBox(width: 12),
                 Expanded(child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -6988,7 +6987,7 @@ class _DiaryPageState extends State<DiaryPage> {
                 _ctrl.clear();
                 toast(context, '日记记好啦');
               },
-              icon: 'heart', child: const Text('记一篇'),
+              icon: 'pen', child: const Text('记一篇'),
             )),
           ])),
           const SizedBox(height: 14),
@@ -7047,8 +7046,7 @@ class _WishPageState extends State<WishPage> {
             for (final w in s.wishes)
               Padding(padding: const EdgeInsets.only(bottom: 10),
                 child: clayCard(child: Row(children: [
-                  Icon(w['done'] == true ? Icons.check_circle : Icons.star_border,
-                      color: pink),
+                  StickerIcon(w['done'] == true ? 'check' : 'star', size: 40),
                   const SizedBox(width: 10),
                   Expanded(child: Text('${w['text']}',
                       style: TextStyle(color: ink, fontWeight: FontWeight.w800,
@@ -7073,7 +7071,7 @@ class ReconcilePage extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       children: [
         clayCard(color: pinkSoft, child: Column(children: [
-          const StickerIcon('hearts', size: 90),
+          const StickerIcon('hug', size: 90),
           const SizedBox(height: 12),
           const Text('吵架了？先抱抱',
               style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: ink)),
@@ -7092,7 +7090,7 @@ class ReconcilePage extends StatelessWidget {
               s.sendReconcile();
               toast(context, '和好请求发给 Ta 啦');
             },
-            icon: 'heart', child: const Text('我们和好吧'),
+            icon: 'hug', child: const Text('我们和好吧'),
           )),
         ])),
       ],
@@ -7111,7 +7109,7 @@ class WeatherPage extends StatelessWidget {
         Widget card(String title, String weather, Color bg) => clayCard(
               color: bg,
               child: Column(children: [
-                const StickerIcon('sun', size: 64),
+                StickerIcon(title.contains('我') ? 'weather' : 'sun', size: 64),
                 const SizedBox(height: 8),
                 Text(title,
                     style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
@@ -7160,7 +7158,7 @@ class _JarPageState extends State<JarPage> {
         final ratio = s.jarTarget > 0 ? s.jarSaved / s.jarTarget : 0.0;
         return ListView(padding: const EdgeInsets.all(16), children: [
           clayCard(color: yellowSoft, child: Column(children: [
-            const StickerIcon('cake', size: 84),
+            const StickerIcon('jar', size: 84),
             const SizedBox(height: 10),
             Text(s.jarGoalName,
                 style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: ink)),
@@ -7268,7 +7266,7 @@ class _GamesPageState extends State<GamesPage> {
       final sameQ = s.quizMyQ == q.$1 && s.quizTaQ == q.$1;
       return ListView(padding: const EdgeInsets.all(16), children: [
         clayCard(color: blueSoft, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('默契问答', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
+          const Row(children: [StickerIcon('quiz', size: 44), SizedBox(width: 10), Text('默契问答', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink))]),
           const SizedBox(height: 4),
           const Text('两个人各选一个，选完自动同步对方答案，一样就是默契满分', style: TextStyle(color: subInk, fontSize: 12)),
           const SizedBox(height: 8),
@@ -7292,7 +7290,7 @@ class _GamesPageState extends State<GamesPage> {
         ])),
         const SizedBox(height: 14),
         clayCard(color: pinkSoft, child: Column(children: [
-          const StickerIcon('chat', size: 64),
+          const StickerIcon('truth', size: 64),
           const SizedBox(height: 8),
           const Text('真心话', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
           const SizedBox(height: 4),
@@ -7351,24 +7349,42 @@ class _MoodPageState extends State<MoodPage> {
       final s = Store.I;
       final meet = DateTime.tryParse(s.meetDay);
       final meetLeft = meet == null ? null : DateTime(meet.year, meet.month, meet.day).difference(DateTime(DateTime.now().year, DateTime.now().month, DateTime.now().day)).inDays;
+      final moodToday = s.myMoodDay == s.todayKey ? s.myMood : '';
+      final moodColor = switch (moodToday) {
+        '开心' => yellowSoft, '甜甜的' => pinkSoft, '平静' => greenSoft,
+        '有点累' => purpleSoft, '想 Ta' => const Color(0xFFFFE8D6),
+        '小委屈' => blueSoft, _ => greenSoft,
+      };
       return ListView(padding: const EdgeInsets.all(16), children: [
-        clayCard(color: greenSoft, child: Column(children: [
-          const StickerIcon('mood', size: 76),
+        AnimatedContainer(duration: const Duration(milliseconds: 350),
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(32)),
+          child: clayCard(color: moodColor, child: Column(children: [
+          AnimatedSwitcher(duration: const Duration(milliseconds: 380),
+            transitionBuilder: (child, anim) => ScaleTransition(
+              scale: Tween<double>(begin: 0.6, end: 1).animate(
+                  CurvedAnimation(parent: anim, curve: Curves.easeOutBack)),
+              child: FadeTransition(opacity: anim, child: child)),
+            child: StickerIcon(moodKindFor(moodToday), size: 88,
+                key: ValueKey(moodKindFor(moodToday)))),
           const SizedBox(height: 8),
-          Text(s.myMoodDay == s.todayKey && s.myMood.isNotEmpty ? '我今天：${s.myMood}' : '今天心情怎么样？',
+          Text(moodToday.isNotEmpty ? '我今天：$moodToday' : '今天心情怎么样？',
               style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: ink)),
-          if (s.partnerMood.isNotEmpty) ...[const SizedBox(height: 4),
-            Text('${s.displayTa} 今天：${s.partnerMood}', style: const TextStyle(color: subInk))],
+          if (s.partnerMood.isNotEmpty) ...[const SizedBox(height: 6),
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              StickerIcon(moodKindFor(s.partnerMood), size: 34, bare: true),
+              const SizedBox(width: 6),
+              Text('${s.displayTa} 今天：${s.partnerMood}', style: const TextStyle(color: subInk)),
+            ])],
           const SizedBox(height: 12),
           Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
             for (final m in ['开心','甜甜的','平静','有点累','想 Ta','小委屈'])
-              CuteButton(secondary: s.myMood != m, onPressed: () {
+              CuteButton(secondary: s.myMood != m, icon: moodKindFor(m), onPressed: () {
                 s.update(() { s.myMood = m; s.myMoodDay = s.todayKey; });
                 if (s.bound) SyncService.I.publish({'type':'mood','mood':m,'line':s.dailyLine});
                 toast(context, s.bound ? '心情已告诉 Ta' : '记好啦，绑定后能告诉 Ta');
               }, child: Text(m)),
           ]),
-        ])),
+        ]))),
         const SizedBox(height: 14),
         clayCard(color: pinkSoft, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Text('今日一句话', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
@@ -7387,7 +7403,7 @@ class _MoodPageState extends State<MoodPage> {
         ])),
         const SizedBox(height: 14),
         clayCard(color: yellowSoft, child: Column(children: [
-          const StickerIcon('calendar', size: 68),
+          const StickerIcon('meet', size: 68),
           const SizedBox(height: 8),
           Text(meetLeft == null ? '下次见面是哪天？' : meetLeft > 0 ? '还有 $meetLeft 天见面' : meetLeft == 0 ? '就是今天见面！' : '见面日已过，定下一个吧',
               style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: ink)),
