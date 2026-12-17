@@ -5381,7 +5381,7 @@ class MinePage extends StatelessWidget {
                       CuteListTile(
                         leading: const StickerIcon('compass', size: 52),
                         title: const Text('检查更新'),
-                        subtitle: const Text('当前版本 v$appVersion'),
+                        subtitle: const Text('当前版本 v$appVersion · 未上架，安装提示风险点继续安装'),
                         trailing: const StickerIcon('chevron', size: 26, bare: true),
                         onTap: () => checkUpdate(context, manual: true),
                       ),

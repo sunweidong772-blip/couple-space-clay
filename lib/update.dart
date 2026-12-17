@@ -108,7 +108,11 @@ Future<void> checkUpdate(BuildContext context, {bool manual = false}) async {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('发现新版本 v$latestVersion'),
-        content: Text(changelog.isEmpty ? '有新版本可以更新啦' : changelog),
+        content: SingleChildScrollView(
+          child: Text(
+            '${changelog.isEmpty ? '有新版本可以更新啦' : changelog}\n\n安装说明：Aimely 还没上架应用商店，安装时手机可能提示「未验证 / 有风险」甚至报毒，这是未上架应用的正常提示，不是真有病毒。点「继续安装 / 仍要安装」即可；若被拦截，在设置里允许浏览器或 Aimely「安装应用」，或暂时关闭「纯净模式」后再装。请只从产品主页和官方 QQ 群下载，别用来路不明的安装包。',
+          ),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
