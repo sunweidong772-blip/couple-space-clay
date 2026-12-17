@@ -31,7 +31,7 @@ UI 奶油风，基于开源设计库：
 
 ## 发版清单（每版必做）
 
-1. 先建 GitHub Release 传 `Aimely-vX.Y.Z.apk`，实测直链可下载；同时把同一 APK 放 `docs/download/Aimely-vX.Y.Z.apk`（官网同域名直下为主线路，删旧版文件），再更新 `version.json`（build +1，`downloadUrl` 写官网直下链接，`downloadUrls` 依次官网/fastgit/ednovas/gh-proxy.org/gh-proxy.com/官方直连）。**禁用随机子域名镜像（如 xsadwsd.kdns.fr，2026-12-17 被手机浏览器标钓鱼欺诈）和跳转型镜像（如 tvv.tw→ghproxy.icu）。**
+1. 先建 GitHub Release 传 `Aimely-vX.Y.Z.apk`，实测直链可下载；同时把同一 APK 放 `docs/download/Aimely-vX.Y.Z.apk`（删旧版文件），push 后工作流 `upload-apk-storage.yml` 自动传 Supabase 公开 bucket `downloads`，主线路用 `https://jduouhfpbcocthcgrvhd.supabase.co/storage/v1/object/public/downloads/Aimely-vX.Y.Z.apk`（supabase.co 国内真机可达；免费版 egress 5GB/月，42MB 包约 119 次下载，超额先警告后可能限制整个项目，下载量涨起来须迁蓝奏云/Gitee/魔搭等国内托管），再更新 `version.json`（build +1，`downloadUrl` 写 Supabase 直链，`downloadUrls` 依次 Supabase/官网/fastgit/ednovas/gh-proxy.org/官方直连；gh-proxy.com 实测 KB 级已弃用）。**禁用随机子域名镜像（如 xsadwsd.kdns.fr，2026-12-17 被手机浏览器标钓鱼欺诈）和跳转型镜像（如 tvv.tw→ghproxy.icu）。**
    国内免 VPN 更新链路：App 检查更新依次试 Supabase RPC `get_app_version` → gh-proxy.com 镜像 → jsDelivr(gcore/fastly/cdn) → gh.ddlc.top → raw 直连；APK 下载依次试 gh-proxy.com / gh.ddlc.top / gh-proxy.org 镜像 → 直连。发版后须在 Supabase 更新 `app_version` 表一行（见 `supabase/app_version.sql`），并 purge jsDelivr 缓存：https://purge.jsdelivr.net/gh/sunweidong772-blip/couple-space-clay@main/version.json
 2. 同步产品主页 `docs/index.html`：下载链接、当前版本、更新日志新增本版完整条目（每版写全，不删旧版）。
 3. 交付附已修复清单，未真机验证不称跑通。
