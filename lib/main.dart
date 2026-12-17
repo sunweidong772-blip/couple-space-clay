@@ -6825,6 +6825,8 @@ class _MemberPageState extends State<MemberPage> {
   static const _alipayAppId = String.fromEnvironment('ALIPAY_APP_ID');
   static const _alipayOrderApi = String.fromEnvironment('ALIPAY_ORDER_API');
 
+  // 在线支付对接完成后恢复调用 _pay（微信/支付宝）；当前会员页改走进群购买兑换码。
+  // ignore: unused_element
   Future<void> _pay(String channel) async {
     final plan = _plans[_plan]!;
     if (channel != '微信') {
@@ -6863,6 +6865,33 @@ class _MemberPageState extends State<MemberPage> {
         '微信支付 · ${plan.$1} ${plan.$2}',
         '没能打开微信，请确认已安装微信后重试。',
       );
+    }
+  }
+
+  Future<void> _joinGroupToBuyCode() async {
+    final plan = _plans[_plan]!;
+    await Clipboard.setData(ClipboardData(
+        text: '我想购买 Aimely Plus 兑换码：${plan.$1} ${plan.$2}（${plan.$3}）'));
+    var ok = false;
+    try {
+      ok = await launchUrl(
+        Uri.parse(
+            'mqqapi://card/show_pslcard?src_type=internal&version=1&uin=1109731425&card_type=group&source=qrcode'),
+        mode: LaunchMode.externalApplication,
+      );
+    } catch (_) {
+      ok = false;
+    }
+    if (!ok && mounted) {
+      await Clipboard.setData(const ClipboardData(text: '1109731425'));
+      if (mounted) {
+        _payDialog(
+          '进官方群购买兑换码',
+          '没能拉起 QQ，官方群号 1109731425 已复制。\n\n加群后联系管理员购买 ${plan.$1}（${plan.$2}）兑换码，拿到兑换码后回到这里，在下方「兑换码开通」输入即可，两个人一起生效。',
+        );
+      }
+    } else if (mounted) {
+      toast(context, '购买信息已复制，进群后发给管理员即可');
     }
   }
 
@@ -7001,15 +7030,32 @@ class _MemberPageState extends State<MemberPage> {
               ],
             ]),
             const SizedBox(height: 16),
+            clayCard(color: yellowSoft, child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('进官方群购买兑换码',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
+                const SizedBox(height: 4),
+                Text(
+                  '微信 / 支付宝在线支付还在对接中，先进官方 QQ 群 1109731425 联系管理员购买兑换码。选好上方套餐点下方按钮，购买信息会自动复制，进群发给管理员即可；拿到兑换码后在下方输入开通，两个人一起生效。',
+                  style: const TextStyle(color: subInk, fontSize: 12, height: 1.6),
+                ),
+              ],
+            )),
+            const SizedBox(height: 10),
             SizedBox(width: double.infinity, child: CuteButton(
-              onPressed: () => _pay('微信'),
-              child: const Text('微信支付开通'),
+              onPressed: _joinGroupToBuyCode,
+              icon: 'group',
+              child: const Text('一键加官方群购买兑换码'),
             )),
             const SizedBox(height: 10),
             SizedBox(width: double.infinity, child: CuteButton(
               secondary: true,
-              onPressed: () => _pay('支付宝'),
-              child: const Text('支付宝开通'),
+              onPressed: () async {
+                await Clipboard.setData(const ClipboardData(text: '1109731425'));
+                if (context.mounted) toast(context, '官方群号 1109731425 已复制');
+              },
+              child: const Text('复制官方群号 1109731425'),
             )),
             const SizedBox(height: 14),
                           CuteButton(
@@ -7061,7 +7107,7 @@ clayCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               ])),
             const SizedBox(height: 14),
             const Text(
-              'Aimely Plus 开通后两个人一起生效。支付完成返回 Aimely，即可查看生效状态。',
+              'Aimely Plus 开通后两个人一起生效。进群购买兑换码后，回到本页下方输入兑换码即可开通；积分兑换和抽奖开通不受影响。',
               style: TextStyle(color: subInk, fontSize: 12, height: 1.6),
             ),
           ]);
