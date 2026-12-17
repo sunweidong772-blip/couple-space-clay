@@ -602,7 +602,7 @@ class Store extends ChangeNotifier {
       if (roll < lotteryPrizes[i].$2) return i;
       roll -= lotteryPrizes[i].$2;
     }
-    return 3; // 谢谢参与兜底
+    return 3; // 差一点点兜底
   }
 
   String applyLotteryPrize(int index) {
@@ -637,7 +637,7 @@ class Store extends ChangeNotifier {
         msg = '抽中积分100，已到账（现有 $points 积分）';
         break;
       default:
-        msg = '谢谢参与，明天打卡攒够积分再来';
+        msg = '差一点点就中啦，好运正在路上，明天打卡攒够积分再来试试';
     }
     notifyListeners();
     save();
@@ -6659,7 +6659,7 @@ const lotteryPrizes = <(String, int)>[
   ('Aimely Plus 1天', 5),
   ('补签卡1张', 15),
   ('积分20', 25),
-  ('谢谢参与', 20),
+  ('差一点点', 20),
   ('积分50', 15),
   ('Aimely Plus 3天', 3),
   ('补签卡2张', 7),
