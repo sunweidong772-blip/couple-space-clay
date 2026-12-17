@@ -300,6 +300,14 @@ class Store extends ChangeNotifier {
       memberPlan.isNotEmpty &&
       memberUntil != null &&
       memberUntil!.isAfter(DateTime.now());
+  int? get memberDaysLeft => memberUntil == null
+      ? null
+      : memberUntil!.difference(DateTime.now()).inDays +
+          (memberUntil!.isAfter(DateTime.now()) ? 1 : 0);
+  bool get memberExpiringSoon =>
+      isMember && memberDaysLeft != null && memberDaysLeft! <= 7;
+  bool get memberExpired =>
+      memberPlan.isNotEmpty && memberUntil != null && !isMember;
   String get memberLabel => isMember
       ? '${{'month':'Aimely 初心月','quarter':'Aimely 心动季','year':'Aimely 四季'}[memberPlan] ?? 'Aimely Plus'} · 至 ${memberUntil!.year}-${memberUntil!.month}-${memberUntil!.day}'
       : '普通用户';
@@ -6414,8 +6422,22 @@ class _MemberHomeCard extends StatelessWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(s.isMember ? 'Aimely Plus 生效中' : '开通 Aimely Plus',
                 style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
-            Text(s.isMember ? s.memberLabel : '开通享补签免费 · 积分双倍',
-                style: const TextStyle(color: subInk, fontSize: 12)),
+            Text(
+                s.memberExpiringSoon
+                    ? '还剩 ${s.memberDaysLeft} 天到期，点这里续费'
+                    : s.memberExpired
+                        ? 'Aimely Plus 已到期，点这里续费'
+                        : s.isMember
+                            ? s.memberLabel
+                            : '开通享补签免费 · 积分双倍',
+                style: TextStyle(
+                    color: (s.memberExpiringSoon || s.memberExpired)
+                        ? const Color(0xFFD81B60)
+                        : subInk,
+                    fontSize: 12,
+                    fontWeight: (s.memberExpiringSoon || s.memberExpired)
+                        ? FontWeight.w800
+                        : FontWeight.normal)),
           ]),
         ),
         const StickerIcon('chevron', size: 26, bare: true),
@@ -6772,6 +6794,25 @@ class _MemberPageState extends State<MemberPage> {
                     style: const TextStyle(color: subInk, fontSize: 12)),
               ])),
             ])),
+            if (s.memberExpiringSoon || s.memberExpired) ...[
+              const SizedBox(height: 14),
+              clayCard(
+                color: const Color(0xFFFFE3EC),
+                child: Row(children: [
+                  const StickerIcon('calendar', size: 48),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      s.memberExpired
+                          ? 'Aimely Plus 已到期，补签免费、积分双倍等权益已暂停。选下方套餐续费，两个人一起生效。'
+                          : 'Aimely Plus 还剩 ${s.memberDaysLeft} 天到期（至 ${s.memberUntil!.month}月${s.memberUntil!.day}日），提前续费天数顺延叠加，不浪费。',
+                      style: const TextStyle(
+                          color: Color(0xFFD81B60), fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ]),
+              ),
+            ],
             const SizedBox(height: 14),
             clayCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               const Text('普通用户 vs Aimely Plus',

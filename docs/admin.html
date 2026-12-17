@@ -4,11 +4,11 @@
 <style>body{font-family:system-ui;background:#fff6f8;color:#5b4350;margin:0;padding:20px;max-width:1000px;margin:auto}
 .card{background:#fff;border-radius:20px;padding:18px;margin:14px 0;box-shadow:0 4px 20px #f3d7e0}
 button{background:#f06a93;color:#fff;border:0;border-radius:999px;padding:10px 20px;font-weight:700;cursor:pointer}
-input,textarea{width:100%;padding:10px;border:1px solid #f0c9d6;border-radius:12px;margin:6px 0;box-sizing:border-box}
+input,textarea,select{width:100%;padding:10px;border:1px solid #f0c9d6;border-radius:12px;margin:6px 0;box-sizing:border-box}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
 .stat{background:#ffe3ec;border-radius:16px;padding:14px;text-align:center}.stat b{font-size:26px;display:block}
 table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px;border-bottom:1px solid #f6e3ea;text-align:left}
-img{width:110px;height:110px;object-fit:cover;border-radius:12px}</style></head><body>
+.warn{color:#d81b60;font-weight:800}.dim{color:#b08d9c}img{width:110px;height:110px;object-fit:cover;border-radius:12px}</style></head><body>
 <h1>Aimely 后台数据看板</h1>
 <div class="card" id="loginCard"><h3>管理员登录</h3>
 <input id="email" placeholder="管理员邮箱"><input id="pass" type="password" placeholder="密码">
@@ -18,6 +18,24 @@ img{width:110px;height:110px;object-fit:cover;border-radius:12px}</style></head>
 <div class="card"><h3>数据概览</h3><div class="grid" id="stats"></div>
 <button onclick="loadAll()">刷新</button></div>
 <div class="card"><h3>用户资料</h3><div style="overflow:auto"><table id="users"></table></div></div>
+<div class="card"><h3>兑换码批量生成</h3>
+<label>数量 <input id="genCount" type="number" value="10" min="1" max="500" style="width:90px;display:inline-block"></label>
+<label>套餐 <select id="genPlan" style="width:auto;display:inline-block" onchange="genPlanDays()">
+<option value="month">Aimely 初心月（30天）</option><option value="quarter">Aimely 心动季（90天）</option>
+<option value="year">Aimely 四季（365天）</option><option value="custom">自定义天数</option></select></label>
+<label>天数 <input id="genDays" type="number" value="30" min="1" style="width:80px;display:inline-block"></label>
+<label>码有效期(天，空=不过期) <input id="genExpires" type="number" min="1" style="width:90px;display:inline-block"></label>
+<button onclick="genCodes()">批量生成</button> <span id="genMsg"></span>
+<textarea id="genOut" rows="6" placeholder="生成的兑换码会出现在这里，一行一个" style="display:none"></textarea>
+<div id="genBtns" style="display:none"><button onclick="copyCodes()">复制全部</button>
+<button onclick="downloadCodes()" style="background:#b08d9c">下载 .txt</button></div></div>
+<div class="card"><h3>兑换码使用情况</h3><div id="codeSummary"></div>
+<label>筛选 <select id="codeFilter" style="width:auto;display:inline-block" onchange="loadCodes()">
+<option value="all">全部</option><option value="unused">未使用</option>
+<option value="used">已使用</option><option value="expired">已过期</option></select></label>
+<div style="overflow:auto"><table id="codes"></table></div></div>
+<div class="card"><h3>会员到期列表（快到期在前）</h3><div id="memberWarn"></div>
+<div style="overflow:auto"><table id="members"></table></div></div>
 <div class="card"><h3>照片审核（待审）</h3><div id="photos"></div></div>
 <div class="card"><h3>发布公告（发现页官方通知）</h3>
 <input id="annTitle" placeholder="标题"><textarea id="annBody" placeholder="内容"></textarea>
@@ -40,7 +58,7 @@ async function login(){const {error}=await sb.auth.signInWithPassword({email:$('
 async function rpc(n,p){const {data,error}=await sb.rpc(n,p||{});if(error)throw error;return data;}
 async function loadAll(){try{
  const s=await rpc('admin_stats');
- const labels={users:'注册用户',todayUsers:'今日注册',profiles:'已填资料',boundPairs:'已绑定对数',downloads:'下载记录',members:'会员(对)',pendingPhotos:'待审照片',invitesUsed:'邀请已生效'};
+ const labels={users:'注册用户',todayUsers:'今日注册',profiles:'已填资料',boundPairs:'已绑定对数',downloads:'下载记录',members:'会员(对)',expiring7:'7天内到期',codesUnused:'兑换码未用',codesUsed:'兑换码已用',pendingPhotos:'待审照片',invitesUsed:'邀请已生效'};
  $('stats').innerHTML=Object.entries(labels).map(([k,v])=>`<div class="stat"><b>${s[k]??0}</b>${v}</div>`).join('');
  const u=await rpc('admin_users',{p_limit:100});
  $('users').innerHTML='<tr><th>邮箱</th><th>昵称</th><th>性别</th><th>生日</th><th>城市</th><th>签名</th><th>邀请码</th><th>积分</th><th>注册</th></tr>'+
@@ -55,6 +73,7 @@ async function loadAll(){try{
    <button onclick="toggleAnn('${a.id}',${!a.active})">${a.active?'下线':'上线'}</button></p>`).join('');
  window._anns=c.announcements;
  $('tasks').innerHTML=c.tasks.map(t=>`<p>${t.active?'✅':'⏸'}<b>${t.title}</b> ${t.descr} +${t.points}分 ${t.ends_at?'截止'+t.ends_at.slice(0,16):''}</p>`).join('');
+await loadCodes(); await loadMembers();
 }catch(e){alert('加载失败：'+e.message+'（确认已执行 admin_dashboard.sql 且邮箱在 admins 表）');}}
 async function review(id,st){await rpc('admin_review_photo',{p_id:id,p_status:st});loadAll();}
 async function saveAnn(){await rpc('admin_save_announcement',{p_id:null,p_title:$('annTitle').value,p_body:$('annBody').value,p_pinned:$('annPin').checked,p_active:true});loadAll();}
@@ -62,4 +81,47 @@ async function toggleAnn(id,active){const a=window._anns.find(x=>x.id===id);
  await rpc('admin_save_announcement',{p_id:id,p_title:a.title,p_body:a.body,p_pinned:a.pinned,p_active:active});loadAll();}
 async function saveTask(){await rpc('admin_save_task',{p_id:$('taskId').value,p_title:$('taskTitle').value,p_descr:$('taskDescr').value,
  p_points:+$('taskPoints').value,p_active:true,p_ends:$('taskEnds').value?new Date($('taskEnds').value).toISOString():null});loadAll();}
+
+const planName={month:'初心月',quarter:'心动季',year:'四季'};
+function genPlanDays(){const v=$('genPlan').value;
+ $('genDays').value={month:30,quarter:90,year:365}[v]||$('genDays').value;}
+async function genCodes(){try{
+ const plan=$('genPlan').value==='custom'?'month':$('genPlan').value;
+ const codes=await rpc('admin_gen_codes',{p_count:+$('genCount').value,p_days:+$('genDays').value,
+  p_plan:plan,p_expires_days:$('genExpires').value?+$('genExpires').value:null});
+ $('genOut').style.display='block';$('genBtns').style.display='block';
+ $('genOut').value=codes.join('\n');
+ $('genMsg').textContent='已生成 '+codes.length+' 个';
+ loadCodes();}catch(e){alert('生成失败：'+e.message+'（确认已执行 admin_redeem.sql）');}}
+function copyCodes(){$('genOut').select();navigator.clipboard.writeText($('genOut').value);
+ $('genMsg').textContent='已复制全部兑换码';}
+function downloadCodes(){const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([$('genOut').value],{type:'text/plain'}));
+ a.download='aimely-redeem-codes.txt';a.click();}
+async function loadCodes(){try{
+ const r=await rpc('admin_list_codes',{p_limit:200,p_status:$('codeFilter').value});
+ const m=r.summary;
+ $('codeSummary').innerHTML=`共 ${m.total} 个 · 未使用 <b>${m.unused}</b> · 已使用 ${m.used} · 已过期 ${m.expired}`;
+ const st={unused:'未使用',used:'已使用',expired:'已过期'};
+ $('codes').innerHTML='<tr><th>兑换码</th><th>套餐</th><th>天数</th><th>状态</th><th>使用者</th><th>情侣码</th><th>使用时间</th><th>码过期</th><th>生成</th></tr>'+
+  r.codes.map(x=>`<tr><td>${x.code}</td><td>${planName[x.plan]||x.plan}</td><td>${x.days}</td>
+   <td class="${x.status==='unused'?'warn':x.status==='expired'?'dim':''}">${st[x.status]}</td>
+   <td>${x.used_by_email||''}</td><td>${x.used_couple_code||''}</td>
+   <td>${(x.used_at||'').slice(0,16).replace('T',' ')}</td><td>${(x.expires_at||'').slice(0,10)}</td>
+   <td>${(x.created_at||'').slice(0,10)}</td></tr>`).join('')||'<tr><td>暂无兑换码</td></tr>';
+}catch(e){$('codeSummary').textContent='兑换码加载失败：'+e.message+'（确认已执行 admin_redeem.sql）';}}
+async function loadMembers(){try{
+ const ms=await rpc('admin_members',{p_limit:200});
+ const soon=ms.filter(x=>x.days_left>0&&x.days_left<=7).length;
+ const gone=ms.filter(x=>x.days_left<=0).length;
+ $('memberWarn').innerHTML=(soon?`<p class="warn">⚠ ${soon} 对会员 7 天内到期，记得提醒续费</p>`:'')+
+  (gone?`<p class="dim">${gone} 对会员已过期</p>`:'');
+ $('members').innerHTML='<tr><th>情侣码</th><th>双方</th><th>套餐</th><th>到期日</th><th>剩余</th><th>状态</th></tr>'+
+  ms.map(x=>`<tr><td>${x.couple_code}</td>
+   <td>${x.owner_nickname||''} ${x.owner_email||''}${x.partner_email?' / '+(x.partner_nickname||'')+' '+x.partner_email:''}</td>
+   <td>${planName[x.plan]||x.plan}</td><td>${(x.member_until||'').slice(0,10)}</td>
+   <td class="${x.days_left>0&&x.days_left<=7?'warn':x.days_left<=0?'dim':''}">${x.days_left>0?x.days_left+' 天':'—'}</td>
+   <td class="${x.days_left>0&&x.days_left<=7?'warn':x.days_left<=0?'dim':''}">${x.days_left<=0?'已过期':x.days_left<=7?'快到期，提醒续费':'生效中'}</td></tr>`).join('')
+  ||'<tr><td>暂无会员</td></tr>';
+}catch(e){$('memberWarn').textContent='会员列表加载失败：'+e.message+'（确认已执行 admin_redeem.sql）';}}
 </script></body></html>
