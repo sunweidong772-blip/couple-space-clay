@@ -5,6 +5,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: version alignment guard (pubspec vs lib/update.dart)
+        run: |
+          python3 - <<'PYEOF'
+          import re,sys
+          pub=open('pubspec.yaml').read()
+          m=re.search(r'^version:\s*([0-9.]+)\+(\d+)',pub,re.M)
+          upd=open('lib/update.dart').read()
+          v=re.search(r"appVersion = '([0-9.]+)'",upd).group(1)
+          b=re.search(r'appBuild = (\d+)',upd).group(1)
+          print('pubspec',m.group(1),m.group(2),'update.dart',v,b)
+          if m.group(1)!=v or m.group(2)!=b:
+              sys.exit('VERSION MISMATCH: pubspec vs lib/update.dart, update popup would loop')
+          PYEOF
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '17'}
       - uses: subosito/flutter-action@v2
