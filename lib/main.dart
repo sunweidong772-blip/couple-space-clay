@@ -158,6 +158,9 @@ class Store extends ChangeNotifier {
   String myMood = ''; String myMoodDay = ''; String partnerMood = '';
   String dailyLine = ''; String dailyLineDay = '';
   String meetDay = ''; String partnerDailyLine = '';
+  String inviteCode = ''; bool inviteRedeemed = false;
+  List<Map<String,dynamic>> announcements = [];
+  List<Map<String,dynamic>> officialTasks = [];
   static String genderLabel(String g) =>
       {'male': '男生', 'female': '女生', 'secret': '不透露'}[g] ?? '不透露';
   String get myGenderLabel => genderLabel(myGender);
@@ -666,6 +669,7 @@ class Store extends ChangeNotifier {
     partnerMood = p.getString('partnerMood') ?? '';
     dailyLine = p.getString('dailyLine') ?? ''; dailyLineDay = p.getString('dailyLineDay') ?? '';
     meetDay = p.getString('meetDay') ?? ''; partnerDailyLine = p.getString('partnerDailyLine') ?? '';
+    inviteCode = p.getString('inviteCode') ?? ''; inviteRedeemed = p.getBool('inviteRedeemed') ?? false;
     checked.addAll(p.getStringList('checked') ?? []);
     points = p.getInt('points') ?? 0;
     makeupCards = p.getInt('makeupCards') ?? 0;
@@ -733,6 +737,7 @@ class Store extends ChangeNotifier {
     loaded = true;
     notifyListeners();
     _initAuth();
+    fetchOfficial();
     _startSync();
     refreshMyStatus(report: true);
   }
@@ -765,6 +770,7 @@ class Store extends ChangeNotifier {
     await p.setString('partnerMood', partnerMood);
     await p.setString('dailyLine', dailyLine); await p.setString('dailyLineDay', dailyLineDay);
     await p.setString('meetDay', meetDay); await p.setString('partnerDailyLine', partnerDailyLine);
+    await p.setString('inviteCode', inviteCode); await p.setBool('inviteRedeemed', inviteRedeemed);
     await p.setStringList('checked', checked.toList());
     await p.setInt('points', points);
     await p.setInt('makeupCards', makeupCards);
@@ -832,6 +838,8 @@ class Store extends ChangeNotifier {
         _restoreFromAccount(data.session!.user);
         registerMyCode();
         syncServerAssets();
+        syncProfileServer();
+        fetchOfficial();
         // 只在刚登录成功时触发欢迎邮件; 会话恢复/刷新 token 不重复触发
         if (data.event == AuthChangeEvent.signedIn) {
           _maybeSendWelcomeEmail(data.session!.user);
@@ -1100,6 +1108,48 @@ class Store extends ChangeNotifier {
     } catch (e) {
       return _serverErr(e);
     }
+  }
+
+  Future<void> syncProfileServer() async {
+    final sb = _sb;
+    if (sb == null || sb.auth.currentUser == null) return;
+    try {
+      final data = await sb.rpc('sync_profile', params: {
+        'p_nickname': me, 'p_gender': myGender, 'p_birthday': myBirthday,
+        'p_city': myCity, 'p_signature': mySignature});
+      if (data is Map) {
+        inviteCode = '${data['inviteCode'] ?? inviteCode}';
+        if (data['invitedBy'] != null) inviteRedeemed = true;
+        notifyListeners(); save();
+      }
+    } catch (_) {}
+  }
+  Future<String> redeemInvite(String code) async {
+    final sb = _sb;
+    if (sb == null || sb.auth.currentUser == null) return '先登录再填邀请码';
+    try {
+      await syncProfileServer();
+      await sb.rpc('redeem_invite', params: {'p_code': code.trim().toUpperCase()});
+      inviteRedeemed = true; notifyListeners(); save();
+      await syncServerAssets();
+      return '邀请码已生效，你 +20 积分，邀请你的好友 +50 积分';
+    } catch (e) {
+      final m = e.toString();
+      if (m.contains('ALREADY_INVITED')) return '你已经填过邀请码啦';
+      if (m.contains('INVITE_NOT_FOUND')) return '邀请码不存在，检查一下';
+      if (m.contains('INVITE_IS_MINE')) return '不能填自己的邀请码';
+      return '邀请码没生效，稍后再试';
+    }
+  }
+  Future<void> fetchOfficial() async {
+    final sb = _sb; if (sb == null) return;
+    try {
+      final a = await sb.from('announcements').select().order('pinned', ascending: false).order('created_at', ascending: false).limit(5);
+      announcements = (a as List).whereType<Map>().map((e) => Map<String,dynamic>.from(e)).toList();
+      final t = await sb.from('official_tasks').select().order('created_at', ascending: false).limit(10);
+      officialTasks = (t as List).whereType<Map>().map((e) => Map<String,dynamic>.from(e)).toList();
+      notifyListeners();
+    } catch (_) {}
   }
 
   /// 服务端抽奖: 返回奖品下标, -1 失败(原因放 lastServerMsg)
@@ -1729,6 +1779,7 @@ class Store extends ChangeNotifier {
     notifyListeners();
     await _saveAlbum();
     SyncService.I.publish({'type': 'photo', 'photo': photo.toJson()});
+    try { await _sb?.rpc('submit_photo_review', params: {'p_id': id, 'p_thumb': thumbB64, 'p_caption': caption.trim()}); } catch (_) {}
     return '照片已上传，对方打开 App 就能看到';
   }
 
@@ -2984,6 +3035,30 @@ class _ReportPageState extends State<ReportPage> {
   }
 }
 
+
+class _InviteRedeemCard extends StatefulWidget {
+  @override State<_InviteRedeemCard> createState() => _InviteRedeemCardState();
+}
+class _InviteRedeemCardState extends State<_InviteRedeemCard> {
+  final _ctrl = TextEditingController();
+  @override void dispose() { _ctrl.dispose(); super.dispose(); }
+  @override Widget build(BuildContext context) => clayCard(color: blueSoft, child: Column(
+    crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('填好友的邀请码', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
+      const SizedBox(height: 4),
+      const Text('被好友邀请下载的，填 TA 的邀请码（不是配对码），你得20积分、TA得50积分，只能填一次。', style: TextStyle(color: subInk, fontSize: 12, height: 1.5)),
+      const SizedBox(height: 10),
+      Row(children: [
+        Expanded(child: TextField(controller: _ctrl, decoration: cuteInput('AIMELY-XXXXXX'))),
+        const SizedBox(width: 10),
+        CuteButton(onPressed: () async {
+          final m = await Store.I.redeemInvite(_ctrl.text);
+          if (context.mounted) toast(context, m);
+        }, child: const Text('确认')),
+      ]),
+    ]));
+}
+
 // ---------- 活动中心 ----------
 class DiscoverPage extends StatelessWidget {
   const DiscoverPage({super.key});
@@ -3025,6 +3100,30 @@ class DiscoverPage extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Column(children: [
+                if (s.announcements.isNotEmpty) ...[
+                  clayCard(color: yellowSoft, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const Text('官方通知', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
+                    for (final a in s.announcements) Padding(padding: const EdgeInsets.only(top: 8), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('${a['pinned'] == true ? '📌 ' : ''}${a['title']}', style: const TextStyle(fontWeight: FontWeight.w900, color: ink)),
+                      Text('${a['body']}', style: const TextStyle(color: subInk, fontSize: 12, height: 1.5)),
+                    ])),
+                  ])),
+                  const SizedBox(height: 14),
+                ],
+                if (s.officialTasks.isNotEmpty) ...[
+                  clayCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const Text('官方限时任务', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
+                    for (final t in s.officialTasks) Padding(padding: const EdgeInsets.only(top: 10), child: Row(children: [
+                      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('${t['title']}', style: const TextStyle(fontWeight: FontWeight.w900, color: ink)),
+                        Text('${t['descr']} · +${t['points']}积分', style: const TextStyle(color: subInk, fontSize: 12)),
+                      ])),
+                      if (s.claimedTasks.contains('${t['id']}')) const CuteTag(Text('已领取'))
+                      else CuteButton(onPressed: () => s.claimTaskServer('${t['id']}', (t['points'] as num?)?.toInt() ?? 10).then((m) { if (context.mounted) toast(context, m); }), child: const Text('领取')),
+                    ])),
+                  ])),
+                  const SizedBox(height: 14),
+                ],
                 _CheckinHomeCard(),
                 const SizedBox(height: 14),
                 clayCard(
@@ -3091,22 +3190,25 @@ class DiscoverPage extends StatelessWidget {
                     children: const [
                       Text('邀请好友得积分',
                           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
-                      Text('复制邀请发给好友，每周首次分享 +20积分',
+                      Text('好友下载注册后输入你的邀请码，你得50积分、好友得20积分。邀请码和配对码是两个码，别弄混。',
                           style: TextStyle(color: subInk, fontSize: 12)),
                     ],
                   )),
                   CuteButton(
                     onPressed: () async {
+                      await s.syncProfileServer();
                       await Clipboard.setData(ClipboardData(
-                          text: '邀请你和我一起用 Aimely\n下载：$aimelyHomeUrl'));
-                      if (context.mounted) {
-                        s.claimTaskServer('invite-$weekKey', 20).then((m) { if (context.mounted) toast(context, m); });
-                      }
+                          text: '邀请你和我一起用 Aimely\n下载：$aimelyHomeUrl\n注册后在活动中心输入邀请码：${s.inviteCode.isEmpty ? '登录后生成' : s.inviteCode}，我们都能得积分'));
+                      if (context.mounted) toast(context, s.inviteCode.isEmpty ? '先登录生成邀请码' : '邀请文案已复制，好友填码后积分才到账');
                     },
                     child: const Text('复制邀请'),
                   ),
                 ])),
                 const SizedBox(height: 14),
+                if (!s.inviteRedeemed) ...[
+                  _InviteRedeemCard(),
+                  const SizedBox(height: 14),
+                ],
                 clayCard(child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [

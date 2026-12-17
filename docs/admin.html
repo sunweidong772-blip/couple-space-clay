@@ -1,0 +1,65 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Aimely 后台</title>
+<style>body{font-family:system-ui;background:#fff6f8;color:#5b4350;margin:0;padding:20px;max-width:1000px;margin:auto}
+.card{background:#fff;border-radius:20px;padding:18px;margin:14px 0;box-shadow:0 4px 20px #f3d7e0}
+button{background:#f06a93;color:#fff;border:0;border-radius:999px;padding:10px 20px;font-weight:700;cursor:pointer}
+input,textarea{width:100%;padding:10px;border:1px solid #f0c9d6;border-radius:12px;margin:6px 0;box-sizing:border-box}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.stat{background:#ffe3ec;border-radius:16px;padding:14px;text-align:center}.stat b{font-size:26px;display:block}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px;border-bottom:1px solid #f6e3ea;text-align:left}
+img{width:110px;height:110px;object-fit:cover;border-radius:12px}</style></head><body>
+<h1>Aimely 后台数据看板</h1>
+<div class="card" id="loginCard"><h3>管理员登录</h3>
+<input id="email" placeholder="管理员邮箱"><input id="pass" type="password" placeholder="密码">
+<button onclick="login()">登录</button> <span id="msg"></span>
+<p style="color:#b08d9c;font-size:13px">用 App 里注册的管理员邮箱+密码登录。管理员名单在 Supabase admins 表维护。</p></div>
+<div id="panel" style="display:none">
+<div class="card"><h3>数据概览</h3><div class="grid" id="stats"></div>
+<button onclick="loadAll()">刷新</button></div>
+<div class="card"><h3>用户资料</h3><div style="overflow:auto"><table id="users"></table></div></div>
+<div class="card"><h3>照片审核（待审）</h3><div id="photos"></div></div>
+<div class="card"><h3>发布公告（发现页官方通知）</h3>
+<input id="annTitle" placeholder="标题"><textarea id="annBody" placeholder="内容"></textarea>
+<label><input type="checkbox" id="annPin" style="width:auto"> 置顶</label>
+<button onclick="saveAnn()">发布公告</button><div id="anns"></div></div>
+<div class="card"><h3>官方限时任务</h3>
+<input id="taskId" placeholder="任务ID（英文，如 official-20261220）">
+<input id="taskTitle" placeholder="标题"><input id="taskDescr" placeholder="说明">
+<input id="taskPoints" type="number" value="20" placeholder="积分">
+<input id="taskEnds" type="datetime-local">
+<button onclick="saveTask()">保存任务</button><div id="tasks"></div></div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const sb = supabase.createClient('https://jduouhfpbcocthcgrvhd.supabase.co','sb_publishable_8Bfuno5NA5yiZwVbQBU6Hw_3uJ10yg6');
+const $=id=>document.getElementById(id);
+async function login(){const {error}=await sb.auth.signInWithPassword({email:$('email').value,password:$('pass').value});
+ if(error){$('msg').textContent='登录失败：'+error.message;return;}
+ $('loginCard').style.display='none';$('panel').style.display='block';loadAll();}
+async function rpc(n,p){const {data,error}=await sb.rpc(n,p||{});if(error)throw error;return data;}
+async function loadAll(){try{
+ const s=await rpc('admin_stats');
+ const labels={users:'注册用户',todayUsers:'今日注册',profiles:'已填资料',boundPairs:'已绑定对数',downloads:'下载记录',members:'会员(对)',pendingPhotos:'待审照片',invitesUsed:'邀请已生效'};
+ $('stats').innerHTML=Object.entries(labels).map(([k,v])=>`<div class="stat"><b>${s[k]??0}</b>${v}</div>`).join('');
+ const u=await rpc('admin_users',{p_limit:100});
+ $('users').innerHTML='<tr><th>邮箱</th><th>昵称</th><th>性别</th><th>生日</th><th>城市</th><th>签名</th><th>邀请码</th><th>积分</th><th>注册</th></tr>'+
+  u.map(x=>`<tr><td>${x.email||''}</td><td>${x.nickname||''}</td><td>${x.gender||''}</td><td>${x.birthday||''}</td><td>${x.city||''}</td><td>${x.signature||''}</td><td>${x.invite_code||''}</td><td>${x.points??0}</td><td>${(x.created_at||'').slice(0,10)}</td></tr>`).join('');
+ const ph=await rpc('admin_photo_queue');
+ $('photos').innerHTML=ph.length?ph.map(x=>`<div style="display:inline-block;margin:8px;text-align:center">
+   <img src="data:image/jpeg;base64,${x.thumb_b64}"><br>${x.caption||''}<br>
+   <button onclick="review('${x.id}','approved')">通过</button>
+   <button onclick="review('${x.id}','rejected')" style="background:#b08d9c">驳回</button></div>`).join(''):'没有待审照片';
+ const c=await rpc('admin_list_content');
+ $('anns').innerHTML=c.announcements.map(a=>`<p>${a.active?'✅':'⏸'} ${a.pinned?'📌':''}<b>${a.title}</b> ${a.body}
+   <button onclick="toggleAnn('${a.id}',${!a.active})">${a.active?'下线':'上线'}</button></p>`).join('');
+ window._anns=c.announcements;
+ $('tasks').innerHTML=c.tasks.map(t=>`<p>${t.active?'✅':'⏸'}<b>${t.title}</b> ${t.descr} +${t.points}分 ${t.ends_at?'截止'+t.ends_at.slice(0,16):''}</p>`).join('');
+}catch(e){alert('加载失败：'+e.message+'（确认已执行 admin_dashboard.sql 且邮箱在 admins 表）');}}
+async function review(id,st){await rpc('admin_review_photo',{p_id:id,p_status:st});loadAll();}
+async function saveAnn(){await rpc('admin_save_announcement',{p_id:null,p_title:$('annTitle').value,p_body:$('annBody').value,p_pinned:$('annPin').checked,p_active:true});loadAll();}
+async function toggleAnn(id,active){const a=window._anns.find(x=>x.id===id);
+ await rpc('admin_save_announcement',{p_id:id,p_title:a.title,p_body:a.body,p_pinned:a.pinned,p_active:active});loadAll();}
+async function saveTask(){await rpc('admin_save_task',{p_id:$('taskId').value,p_title:$('taskTitle').value,p_descr:$('taskDescr').value,
+ p_points:+$('taskPoints').value,p_active:true,p_ends:$('taskEnds').value?new Date($('taskEnds').value).toISOString():null});loadAll();}
+</script></body></html>

@@ -348,5 +348,9 @@ footer a{color:var(--butter);font-weight:800}
     </footer>
   </section>
 </div>
+<script>document.querySelectorAll('a[href*=".apk"]').forEach(a=>a.addEventListener('click',()=>{
+fetch('https://jduouhfpbcocthcgrvhd.supabase.co/rest/v1/rpc/record_download',{method:'POST',
+headers:{'apikey':'sb_publishable_8Bfuno5NA5yiZwVbQBU6Hw_3uJ10yg6','Content-Type':'application/json'},
+body:JSON.stringify({p_version:'1.5.7'})}).catch(()=>{})}));</script>
 </body>
 </html>
