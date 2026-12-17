@@ -39,9 +39,6 @@ jobs:
                   s=s.replace('<application',f'<uses-permission android:name="android.permission.{perm}"/>\n    <application',1)
           if 'usesCleartextTraffic' not in s:
               s=s.replace('<application','<application android:usesCleartextTraffic="true"',1)
-          amap='    <meta-data android:name="com.amap.api.v2.apikey" android:value="a2ef79843d25bb999ccb2ab5c462967c"/>\n'
-          if 'com.amap.api.v2.apikey' not in s:
-              s=s.replace('</application>', amap+'    </application>',1)
           svc='    <service android:name=".KeepAliveService" android:exported="false" android:foregroundServiceType="specialUse"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="couple message and report sync keep-alive"/></service>\n'
           if 'KeepAliveService' not in s:
               s=s.replace('</application>', svc+'    </application>',1)
@@ -51,7 +48,7 @@ jobs:
           open(p,'w').write(s);print(open(p).read())
           PYEOF
           mkdir -p android/app/src/main/kotlin/com/xiaofangkuai/couple_space
-          cp android-src/KeepAliveService.kt android-src/MainActivity.kt android-src/AmapMapView.kt android/app/src/main/kotlin/com/xiaofangkuai/couple_space/
+          cp android-src/KeepAliveService.kt android-src/MainActivity.kt android/app/src/main/kotlin/com/xiaofangkuai/couple_space/
       - name: install Aimely launcher icon
         run: |
           rm -rf android/app/src/main/res/mipmap-anydpi-v26
@@ -99,15 +96,15 @@ jobs:
           s=s.replace('signingConfigs.getByName("debug")','signingConfigs.getByName("release")')
           open(p,'w').write(s);print(s)
           PYEOF
-      - name: add AMap + Alipay Android SDK dependencies
+      - name: add Alipay Android SDK dependency
         run: |
           python3 - <<'PYEOF2'
           p='android/app/build.gradle.kts';s=open(p).read()
           # drop x86_64 (emulator-only) libs: AMap .so is large, keep arm64+arm32 phones
           if 'abiFilters' not in s and 'defaultConfig {' in s:
               s=s.replace('defaultConfig {','defaultConfig {\n        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }',1)
-          dep='implementation("com.amap.api:3dmap-location-search:11.3.100_loc11.3.101_sea9.8.1")\n    implementation("com.alipay.sdk:alipaysdk-android:+@aar")'
-          if 'com.amap.api' not in s:
+          dep='implementation("com.alipay.sdk:alipaysdk-android:+@aar")'
+          if 'alipaysdk' not in s:
               if 'dependencies {' in s:
                   s=s.replace('dependencies {','dependencies {\n    '+dep,1)
               else:
