@@ -241,10 +241,17 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   RealtimeChannel? _rtChannel;
   String _rtCode = '';
   int _rtLastTryMs = 0;
+  // 数据库同步通道游标: 已拉到的最大消息 id, 持久化防重复/防漏
+  int _syncCursor = 0;
+  bool _syncCursorInit = false;
+  bool _syncPolling = false;
+  Timer? _syncPollTimer;
+  bool dbSyncOk = false; // 数据库通道最近一次拉取是否成功
   String get syncStatusLabel {
     final mqtt = SyncService.I.brokerCount;
     final parts = <String>[
-      if (mqtt > 0) '同步通道已连接($mqtt/2)',
+      if (dbSyncOk) '同步通道已连接',
+      if (mqtt > 0) '实时通道已连接($mqtt/2)',
       if (rtConnected) '备用通道已连接',
     ];
     if (lastPartnerAt > 0) {
@@ -316,8 +323,26 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       SyncService.I.publishReliable({'type': 'consent_request', 'key': k});
     }
     if (k == '定位共享' || k == '自动报备') {
-      refreshMyStatus();
-      SyncService.I.publishStatus();
+      if (v) {
+        // 开双人开关顺带申请系统权限: 旧版只开开关不申请定位权限,
+        // 位置/WiFi 采不到, 对方永远看不到 (电量不受影响但也被同意门控)
+        () async {
+          try {
+            await Permission.locationWhenInUse.request();
+          } catch (_) {}
+          if (k == '自动报备') {
+            try {
+              await Permission.activityRecognition.request();
+            } catch (_) {}
+            _startPedometer();
+          }
+          await refreshMyStatus();
+          SyncService.I.publishStatus();
+        }();
+      } else {
+        refreshMyStatus();
+        SyncService.I.publishStatus();
+      }
     }
   }
 
@@ -931,6 +956,8 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       if (p.containsKey('tg_$k')) _consentLocalSet = true;
     }
     unreadChat = p.getInt('unreadChat') ?? 0;
+    _syncCursor = p.getInt('syncCursor') ?? 0;
+    _syncCursorInit = p.getBool('syncCursorInit') ?? false;
     seenMids.addAll(p.getStringList('seenMids') ?? []);
     declinedConsent.addAll(p.getStringList('declinedConsent') ?? []);
     // 后台守护默认开 (已绑定时): 旧版默认关, 关 App 就收不到推送。
@@ -1030,6 +1057,8 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       await p.setBool('pc_$k', partnerConsent[k] ?? false);
     }
     await p.setInt('unreadChat', unreadChat);
+    await p.setInt('syncCursor', _syncCursor);
+    await p.setBool('syncCursorInit', _syncCursorInit);
     await p.setStringList('seenMids', seenMids.toList());
     await p.setStringList('declinedConsent', declinedConsent.toList());
     _syncToAccount();
@@ -1065,6 +1094,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     partnerWifi = ''; partnerBattery = null; partnerCharging = false;
     partnerLat = null; partnerLng = null; partnerSteps = null; partnerWeather = '';
     partnerOnline = false; syncConnected = false;
+    _syncCursor = 0; _syncCursorInit = false; dbSyncOk = false;
     timeline.clear(); checked.clear();
     points = 0; makeupCards = 0; lotteryTickets = 0; monthCardQuals = 0;
     memberPlan = ''; memberUntil = null;
@@ -1095,6 +1125,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         _startSync();
         SyncService.I.ensureConnected();
         _startRealtime();
+        _pollSyncMessages();
         refreshMyStatus();
         syncConsentServer();
       }
@@ -1789,13 +1820,86 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _broadcastSync(Map<String, dynamic> msg) {
+    // 数据库通道 (主通道): 走登录同一域名 HTTPS 入库, 对方轮询拉取。
+    // MQTT/Realtime 在部分手机网络连不上时, 这条保证消息/状态/定位互通。
+    _sendDbSync(msg);
     if (!rtConnected) _startRealtime();
     final ch = _rtChannel;
     if (ch == null || _rtCode != coupleCode || coupleCode.isEmpty) return;
     try {
-      if (jsonEncode(msg).length > 100000) return; // 大图只走 MQTT
+      if (jsonEncode(msg).length > 100000) return; // 大图只走 MQTT/数据库
       ch.sendBroadcastMessage(event: 'sync', payload: msg);
     } catch (_) {}
+  }
+
+  void _sendDbSync(Map<String, dynamic> msg) {
+    final sb = _sb;
+    if (sb == null || sb.auth.currentUser == null) return;
+    final type = msg['type'] as String? ?? '';
+    if (type.isEmpty || type == 'ack') return;
+    final mid = msg['mid'] as String? ?? '';
+    if (mid.isEmpty) return;
+    if (jsonEncode(msg).length > 400000) return;
+    () async {
+      try {
+        await sb.rpc('send_couple_message', params: {
+          'p_mid': mid,
+          'p_type': type,
+          'p_payload': msg,
+        });
+      } catch (_) {
+        // SQL 未部署/网络失败静默, MQTT/Realtime 仍兜底; 状态类下轮心跳重发
+      }
+    }();
+  }
+
+  /// 数据库通道拉取: 每 5 秒拉对方发来的新消息 (聊天/状态/定位/电量/
+  /// WiFi/轨迹/同意状态全在里面), 按 mid 与其它通道去重。
+  Future<void> _pollSyncMessages() async {
+    final sb = _sb;
+    if (sb == null || sb.auth.currentUser == null) return;
+    if (coupleCode.isEmpty || _syncPolling) return;
+    _syncPolling = true;
+    try {
+      final data = await sb.rpc('fetch_couple_messages',
+          params: {'p_after_id': _syncCursor});
+      if (data is! Map) return;
+      dbSyncOk = true;
+      final msgs = data['messages'];
+      var maxId = _syncCursor;
+      if (msgs is List) {
+        // 首次拉取只处理状态类, 事件类 (旧聊天/报备) 不重放刷屏;
+        // 之后游标持久化, 离线期间的新消息都会补收
+        const stateTypes = {
+          'status', 'hello', 'consent_state', 'checkin_state', 'profile',
+          'avatar', 'todo_state', 'wish_state', 'member', 'album_ids',
+          'food_vote', 'mood', 'meet', 'jar',
+        };
+        for (final e in msgs) {
+          if (e is! Map) continue;
+          final id = (e['id'] as num?)?.toInt() ?? 0;
+          if (id > maxId) maxId = id;
+          final payload = e['payload'];
+          if (payload is! Map) continue;
+          final m = Map<String, dynamic>.from(payload);
+          if (!_syncCursorInit && !stateTypes.contains(m['type'])) continue;
+          SyncService.I.handleIncoming(m);
+        }
+      }
+      final serverMax = (data['maxId'] as num?)?.toInt() ?? maxId;
+      if (serverMax > maxId) maxId = serverMax;
+      if (maxId != _syncCursor || !_syncCursorInit) {
+        _syncCursor = maxId;
+        // 还有下一页时保持首次模式, 旧事件不重放
+        if (msgs is! List || msgs.length < 100) _syncCursorInit = true;
+        save();
+      }
+      notifyListeners();
+    } catch (_) {
+      dbSyncOk = false;
+    } finally {
+      _syncPolling = false;
+    }
   }
 
   void _startSync() {
@@ -1831,6 +1935,12 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     SyncService.I.onPartner = _onPartner;
     SyncService.I.start(coupleCode, displayMe);
     _startRealtime();
+    // 数据库通道轮询 (主通道): 打开 App 立刻拉, 之后每 5 秒拉
+    _pollSyncMessages();
+    _syncPollTimer ??=
+        Timer.periodic(const Duration(seconds: 5), (_) {
+      if (coupleCode.isNotEmpty) _pollSyncMessages();
+    });
     syncConsentServer();
     if (myCheckins.isNotEmpty) {
       SyncService.I.publishCheckinState(myCheckins.toList());
@@ -2286,13 +2396,28 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       final perm = await Geolocator.checkPermission();
       if (perm == LocationPermission.always ||
           perm == LocationPermission.whileInUse) {
-        final pos = await Geolocator.getCurrentPosition(
-            locationSettings: const LocationSettings(
-                accuracy: LocationAccuracy.medium,
-                timeLimit: Duration(seconds: 10)));
-        myLat = pos.latitude;
-        myLng = pos.longitude;
-        if (consentEffective('定位共享')) _recordTrackPoint();
+        // 先用上次位置兜底: 室内定位超时旧版直接发空, 对方看不到位置;
+        // 有兜底先同步, 当前位置取到再覆盖
+        try {
+          final last = await Geolocator.getLastKnownPosition();
+          if (last != null && myLat == null) {
+            myLat = last.latitude;
+            myLng = last.longitude;
+          }
+        } catch (_) {}
+        try {
+          final pos = await Geolocator.getCurrentPosition(
+              locationSettings: const LocationSettings(
+                  accuracy: LocationAccuracy.medium,
+                  timeLimit: Duration(seconds: 10)));
+          myLat = pos.latitude;
+          myLng = pos.longitude;
+        } catch (_) {
+          // 超时保留上次位置, 不清空
+        }
+        if (myLat != null && consentEffective('定位共享')) {
+          _recordTrackPoint();
+        }
         await _refreshWeather();
       }
     } catch (_) {}

@@ -374,14 +374,20 @@ class SyncService {
 
   void publish(Map<String, dynamic> msg) {
     if (!active) return;
+    final ts = DateTime.now().millisecondsSinceEpoch;
     final full = {
       ...msg,
       'from': myId,
       'name': me,
-      'ts': DateTime.now().millisecondsSinceEpoch,
+      'ts': ts,
+      // 每条消息都带唯一 mid: MQTT 双节点 + Realtime + 数据库
+      // 三通道同 mid 去重, 数据库入库也靠它防重复
+      'mid': (msg['mid'] as String?)?.isNotEmpty == true
+          ? msg['mid']
+          : '$myId-$ts-${_seq++}',
     };
     _mqtt?.publish(full);
-    onPublish?.call(full); // Supabase 备用通道同步一份
+    onPublish?.call(full); // Realtime + 数据库通道同步一份
   }
 
   void publishStatus() {
