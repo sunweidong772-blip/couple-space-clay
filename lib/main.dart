@@ -133,7 +133,7 @@ class CoupleApp extends StatelessWidget {
 }
 
 /// 全局状态（本地持久化；双人同步需接后端，见「我的」页说明）
-class Store extends ChangeNotifier {
+class Store extends ChangeNotifier with WidgetsBindingObserver {
   bool keepAliveOn = false; // 前台服务保活开关(授权中心)
   Store._();
   static final Store I = Store._();
@@ -236,6 +236,18 @@ class Store extends ChangeNotifier {
   final List<Map<String, dynamic>> partnerTrack = [];
   bool partnerOnline = false;
   bool syncConnected = false;
+  int lastPartnerAt = 0; // 最近收到对方消息时间, 超90秒判离线
+  bool rtConnected = false; // Supabase 备用通道是否连通
+  RealtimeChannel? _rtChannel;
+  String _rtCode = '';
+  String get syncStatusLabel {
+    final mqtt = SyncService.I.brokerCount;
+    final parts = <String>[
+      if (mqtt > 0) '同步通道已连接($mqtt/2)',
+      if (rtConnected) '备用通道已连接',
+    ];
+    return parts.isEmpty ? '同步通道连接中…' : parts.join(' · ');
+  }
   final List<ChatItem> timeline = [];
 
   String get partnerWifiLabel =>
@@ -1014,12 +1026,40 @@ class Store extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool _lifecycleHooked = false;
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      // 切回前台立刻自愈: 断了重连, 连着打招呼刷对方在线
+      if (coupleCode.isNotEmpty) {
+        _startSync();
+        SyncService.I.ensureConnected();
+        _startRealtime();
+      }
+      checkBindingStatus();
+    }
+  }
+
   void _initAuth() {
+    if (!_lifecycleHooked) {
+      _lifecycleHooked = true;
+      WidgetsBinding.instance.addObserver(this);
+    }
     final sb = _sb;
     if (sb == null) return;
     accountEmail = sb.auth.currentUser?.email ?? '';
     // 每分钟查一次账号状态+资产: 后台封禁/直送会员不用重登, 1分钟内同步到 App
     _statusTimer ??= Timer.periodic(const Duration(seconds: 60), (_) async {
+      // 同步自愈 + 在线过期判定(心跳30秒, 90秒没消息判离线)
+      if (coupleCode.isNotEmpty) {
+        SyncService.I.ensureConnected();
+        _startRealtime();
+      }
+      if (partnerOnline &&
+          DateTime.now().millisecondsSinceEpoch - lastPartnerAt > 90000) {
+        partnerOnline = false;
+        notifyListeners();
+      }
       if (_sb?.auth.currentUser == null) return;
       await checkAccountStatus();
       if (!accountBanned) {
@@ -1292,6 +1332,12 @@ class Store extends ChangeNotifier {
       }
     } catch (_) {
       // get_my_binding 未部署或网络失败: 不误判未绑定, 等下轮/MQTT
+    }
+    // 情侣码已与服务器一致时也要自愈同步通道(旧版只在变化时启动)
+    if (coupleCode.isNotEmpty) {
+      _startSync();
+      SyncService.I.ensureConnected();
+      _startRealtime();
     }
     return bound;
   }
@@ -1632,8 +1678,54 @@ class Store extends ChangeNotifier {
     SyncService.I.publishProfile(myGender, myCall, taCall);
   }
 
+  /// Supabase 实时广播备用通道: MQTT 节点都被挡时, 聊天/在线/定位
+  /// 经 supabase.co 转发(与登录记账同一域名, 国内可达)。无需建表。
+  void _startRealtime() {
+    final sb = _sb;
+    if (sb == null || coupleCode.isEmpty) return;
+    if (_rtChannel != null && _rtCode == coupleCode) return;
+    final old = _rtChannel;
+    if (old != null) {
+      try { sb.removeChannel(old); } catch (_) {}
+    }
+    _rtCode = coupleCode;
+    rtConnected = false;
+    final ch = sb.channel('xfk-couple-$coupleCode',
+        opts: const RealtimeChannelConfig(self: false));
+    _rtChannel = ch;
+    ch.onBroadcast(
+      event: 'sync',
+      callback: (payload) {
+        if (_rtCode != coupleCode || coupleCode.isEmpty) return;
+        var m = payload;
+        if (m['payload'] is Map) {
+          m = Map<String, dynamic>.from(m['payload'] as Map);
+        }
+        if (m['type'] == null) return;
+        SyncService.I.handleIncoming(Map<String, dynamic>.from(m));
+      },
+    ).subscribe((status, error) {
+      rtConnected = status == RealtimeSubscribeStatus.subscribed;
+      if (rtConnected) {
+        SyncService.I.publish({'type': 'hello'});
+        SyncService.I.publishStatus();
+      }
+      notifyListeners();
+    });
+  }
+
+  void _broadcastSync(Map<String, dynamic> msg) {
+    final ch = _rtChannel;
+    if (ch == null || _rtCode != coupleCode || coupleCode.isEmpty) return;
+    try {
+      if (jsonEncode(msg).length > 100000) return; // 大图只走 MQTT
+      ch.sendBroadcastMessage(event: 'sync', payload: msg);
+    } catch (_) {}
+  }
+
   void _startSync() {
     if (coupleCode.isEmpty) return;
+    SyncService.I.onPublish = _broadcastSync;
     SyncService.I.statusProvider = () => {
           'gender': myGender,
           'callName': myCall,
@@ -1663,6 +1755,7 @@ class Store extends ChangeNotifier {
     SyncService.I.checkinProvider = () => myCheckins.toList();
     SyncService.I.onPartner = _onPartner;
     SyncService.I.start(coupleCode, displayMe);
+    _startRealtime();
     if (myCheckins.isNotEmpty) {
       SyncService.I.publishCheckinState(myCheckins.toList());
     }
@@ -1673,6 +1766,7 @@ class Store extends ChangeNotifier {
 
   void _onPartner(Map<String, dynamic> m) {
     partnerOnline = true;
+    lastPartnerAt = DateTime.now().millisecondsSinceEpoch;
     // 对方真的在频道里出现 = 输入了配对码并打开了 App, 这才算绑定成功。
     // member 是服务端 retain 同步, 不算对方确认。
     if (!partnerConfirmed && coupleCode.isNotEmpty &&
@@ -4937,6 +5031,10 @@ class _BindPageState extends State<BindPage> {
                       const SizedBox(height: 4),
                       Text('情侣码 ${s.coupleCode} · ${s.partnerOnline ? '对方在线' : '等对方打开 App'}',
                           style: const TextStyle(color: subInk)),
+                      const SizedBox(height: 4),
+                      Text(s.syncStatusLabel,
+                          style: const TextStyle(
+                              color: subInk, fontSize: 12)),
                       const SizedBox(height: 4),
                       Text('对方 WiFi：${s.partnerWifiLabel}',
                           style: const TextStyle(color: subInk)),

@@ -8,16 +8,43 @@ import 'dart:typed_data';
 
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+class _BrokerConn {
+  _BrokerConn(this.url);
+  final String url;
+  WebSocketChannel? ch;
+  StreamSubscription? sub;
+  Timer? ping;
+  Timer? timeout;
+  bool connected = false;
+  final List<int> buf = [];
+  void dispose() {
+    ping?.cancel();
+    timeout?.cancel();
+    sub?.cancel();
+    try { ch?.sink.close(); } catch (_) {}
+    ch = null;
+    connected = false;
+  }
+}
+
+/// 双节点同时连接: 国内节点 broker-cn 与全球节点 broker.emqx.io 都连,
+/// 发布双发、接收去重。任一节点被运营商/VPN 挡住, 另一条还能通;
+/// 旧版只连国内节点, 连不上就静默死亡, 双方永远显示不在线。
 class CoupleMqtt {
   CoupleMqtt({required this.onMessage, required this.onStatus});
   final void Function(Map<String, dynamic>) onMessage;
   final void Function(bool connected) onStatus;
 
-  WebSocketChannel? _ch;
-  StreamSubscription? _sub;
-  Timer? _ping;
+  static const brokers = [
+    'wss://broker-cn.emqx.io:8084/mqtt',
+    'wss://broker.emqx.io:8084/mqtt',
+  ];
+  final List<_BrokerConn> _conns = [];
   String _topic = '';
-  final List<int> _buf = [];
+  bool _closed = false;
+
+  int get connectedCount => _conns.where((c) => c.connected).length;
+  bool get anyConnected => connectedCount > 0;
 
   static List<int> _encLen(int n) {
     final out = <int>[];
@@ -41,40 +68,55 @@ class CoupleMqtt {
 
   void connect(String topic, String clientId) {
     close();
+    _closed = false;
     _topic = topic;
-    _buf.clear();
-    try {
-      _ch = WebSocketChannel.connect(
-        Uri.parse('wss://broker-cn.emqx.io:8084/mqtt'),
-        protocols: ['mqtt'],
-      );
-    } catch (_) {
-      onStatus(false);
-      return;
-    }
-    _sub = _ch!.stream.listen(
-      (data) {
-        if (data is List<int>) _feed(data);
-      },
-      onError: (_) => onStatus(false),
-      onDone: () => onStatus(false),
-    );
-    final vh = [..._encStr('MQTT'), 4, 2, 0, 60];
-    _ch!.sink.add(_packet(0x10, [...vh, ..._encStr(clientId)]));
-    _ping = Timer.periodic(const Duration(seconds: 30), (_) {
+    for (var i = 0; i < brokers.length; i++) {
+      final c = _BrokerConn(brokers[i]);
+      _conns.add(c);
       try {
-        _ch?.sink.add(Uint8List.fromList([0xC0, 0x00]));
+        c.ch = WebSocketChannel.connect(Uri.parse(c.url), protocols: ['mqtt']);
+      } catch (_) {
+        continue;
+      }
+      // 连接超时自愈: 8 秒没收到 CONNACK 就掐掉这条, 不无限等
+      c.timeout = Timer(const Duration(seconds: 8), () {
+        if (!c.connected && !_closed) {
+          c.dispose();
+          onStatus(anyConnected);
+        }
+      });
+      c.sub = c.ch!.stream.listen(
+        (data) {
+          if (data is List<int>) _feed(c, data);
+        },
+        onError: (_) {
+          c.connected = false;
+          onStatus(anyConnected);
+        },
+        onDone: () {
+          c.connected = false;
+          if (!_closed) onStatus(anyConnected);
+        },
+      );
+      final vh = [..._encStr('MQTT'), 4, 2, 0, 60];
+      try {
+        c.ch!.sink.add(_packet(0x10, [...vh, ..._encStr('$clientId-$i')]));
       } catch (_) {}
-    });
+      c.ping = Timer.periodic(const Duration(seconds: 30), (_) {
+        try {
+          c.ch?.sink.add(Uint8List.fromList([0xC0, 0x00]));
+        } catch (_) {}
+      });
+    }
   }
 
-  void _feed(List<int> data) {
-    _buf.addAll(data);
+  void _feed(_BrokerConn c, List<int> data) {
+    c.buf.addAll(data);
     while (true) {
-      if (_buf.length < 2) return;
+      if (c.buf.length < 2) return;
       var idx = 1, mult = 1, rem = 0, complete = false;
-      while (idx < _buf.length && idx <= 5) {
-        final b = _buf[idx++];
+      while (idx < c.buf.length && idx <= 5) {
+        final b = c.buf[idx++];
         rem += (b & 0x7F) * mult;
         mult *= 128;
         if (b & 0x80 == 0) {
@@ -82,22 +124,31 @@ class CoupleMqtt {
           break;
         }
       }
-      if (!complete || _buf.length < idx + rem) return;
-      final type = _buf[0];
-      final payload = _buf.sublist(idx, idx + rem);
-      _buf.removeRange(0, idx + rem);
-      _handle(type, payload);
+      if (!complete || c.buf.length < idx + rem) return;
+      final type = c.buf[0];
+      final payload = c.buf.sublist(idx, idx + rem);
+      c.buf.removeRange(0, idx + rem);
+      _handle(c, type, payload);
     }
   }
 
   int _packetId = 0;
+  int _nextPid() {
+    _packetId = (_packetId + 1) & 0xFFFF;
+    if (_packetId == 0) _packetId = 1;
+    return _packetId;
+  }
 
-  void _handle(int type, List<int> p) {
+  void _handle(_BrokerConn c, int type, List<int> p) {
     if (type == 0x20) {
+      c.timeout?.cancel();
+      c.connected = true;
       // 主频道 + 收件箱子频道: 聊天/权限请求走保留消息, 对方离线也能补收
-      _ch?.sink.add(_packet(0x82, [
-        0, 1, ..._encStr(_topic), 1, ..._encStr('$_topic/inbox/+'), 1,
-      ]));
+      try {
+        c.ch?.sink.add(_packet(0x82, [
+          0, 1, ..._encStr(_topic), 1, ..._encStr('$_topic/inbox/+'), 1,
+        ]));
+      } catch (_) {}
       onStatus(true);
     } else if (type & 0xF0 == 0x30) {
       if (p.length < 2) return;
@@ -111,7 +162,7 @@ class CoupleMqtt {
         final pid = (p[off] << 8) | p[off + 1];
         off += 2;
         try {
-          _ch?.sink.add(Uint8List.fromList([0x40, 2, pid >> 8, pid & 0xFF]));
+          c.ch?.sink.add(Uint8List.fromList([0x40, 2, pid >> 8, pid & 0xFF]));
         } catch (_) {}
       }
       if (off > p.length) return;
@@ -127,49 +178,46 @@ class CoupleMqtt {
     }
   }
 
+  void _sendAll(Uint8List packet) {
+    for (final c in _conns) {
+      try {
+        c.ch?.sink.add(packet);
+      } catch (_) {}
+    }
+  }
+
   void publish(Map<String, dynamic> msg) {
-    try {
-      _ch?.sink.add(
-        _packet(0x30, [..._encStr(_topic), ...utf8.encode(jsonEncode(msg))]),
-      );
-    } catch (_) {}
+    _sendAll(
+        _packet(0x30, [..._encStr(_topic), ...utf8.encode(jsonEncode(msg))]));
   }
 
   /// 可靠投递: QoS1 + 保留消息发到收件箱子频道, 对方不在线时
   /// broker 先存着, 对方下次上线订阅即收到, 收到后由对方清除保留。
-  /// 旧版 QoS0 不保留: 对方关 App 时聊天/权限请求直接丢失。
   void publishReliable(Map<String, dynamic> msg, String msgId) {
-    try {
-      _packetId = (_packetId + 1) & 0xFFFF;
-      if (_packetId == 0) _packetId = 1;
-      _ch?.sink.add(_packet(0x33, [
-        ..._encStr('$_topic/inbox/$msgId'),
-        _packetId >> 8, _packetId & 0xFF,
-        ...utf8.encode(jsonEncode(msg)),
-      ]));
-    } catch (_) {}
+    final pid = _nextPid();
+    _sendAll(_packet(0x33, [
+      ..._encStr('$_topic/inbox/$msgId'),
+      pid >> 8, pid & 0xFF,
+      ...utf8.encode(jsonEncode(msg)),
+    ]));
   }
 
   /// 清除某条收件箱保留消息 (收到并处理后调用, 防重连重复投递)
   void clearRetained(String topic) {
     if (topic.isEmpty) return;
-    try {
-      _packetId = (_packetId + 1) & 0xFFFF;
-      if (_packetId == 0) _packetId = 1;
-      _ch?.sink.add(_packet(0x33, [
-        ..._encStr(topic),
-        _packetId >> 8, _packetId & 0xFF,
-      ]));
-    } catch (_) {}
+    final pid = _nextPid();
+    _sendAll(_packet(0x33, [
+      ..._encStr(topic),
+      pid >> 8, pid & 0xFF,
+    ]));
   }
 
   void close() {
-    _ping?.cancel();
-    _sub?.cancel();
-    try {
-      _ch?.sink.close();
-    } catch (_) {}
-    _ch = null;
+    _closed = true;
+    for (final c in _conns) {
+      c.dispose();
+    }
+    _conns.clear();
   }
 }
 
@@ -190,6 +238,11 @@ class SyncService {
 
   void Function(Map<String, dynamic> msg)? onPartner;
   void Function(bool connected)? onConn;
+  /// 备用通道钩子: 每条发出的消息同时经 Supabase 实时广播发一份,
+  /// MQTT 两条节点都被挡时聊天/在线/定位还能到 (接收端按 mid/ts 去重)
+  void Function(Map<String, dynamic> msg)? onPublish;
+  int get brokerCount => _mqtt?.connectedCount ?? 0;
+  final Set<String> _seenKeys = {};
   Map<String, dynamic> Function()? statusProvider;
   List<String> Function()? checkinProvider;
 
@@ -200,8 +253,8 @@ class SyncService {
     _wantConnected = true;
     if (code == coupleCode && _mqtt != null) {
       me = myName;
-      // 已断线但对象还在时也要重连, 旧版直接 return 会永远收不到对方消息
-      if (!connected) _scheduleReconnect();
+      // 已断线立刻重连, 不等定时器
+      if (!connected) _connect();
       return;
     }
     code = coupleCode;
@@ -217,21 +270,42 @@ class SyncService {
     });
   }
 
+  /// 统一收消息入口 (MQTT 双节点 + Supabase 备用通道共用, 先去重)
+  void handleIncoming(Map<String, dynamic> m) {
+    if (m['from'] == myId) return; // 自己的保留消息留给对方清
+    final mid = m['mid'] as String? ?? '';
+    final key = mid.isNotEmpty
+        ? 'mid:$mid'
+        : '${m['from']}|${m['type']}|${m['ts']}';
+    // member 是服务端保留消息(无 ts), 不去重, 每次开通都要处理
+    if (m['type'] != 'member' && !_seenKeys.add(key)) return;
+    if (_seenKeys.length > 500) _seenKeys.remove(_seenKeys.first);
+    onPartner?.call(m);
+    final inboxTopic = m['_inboxTopic'] as String? ?? '';
+    if (inboxTopic.isNotEmpty) _mqtt?.clearRetained(inboxTopic);
+    // 对方上线/打招呼时回一份自己的状态, 让对方立刻看到 WiFi/电量/位置
+    if (m['type'] == 'hello') {
+      publishStatus();
+      final ds = checkinProvider?.call();
+      if (ds != null && ds.isNotEmpty) publishCheckinState(ds);
+    }
+  }
+
+  /// 前台恢复/每分钟检查时调用: 断了立刻重连, 连着就打招呼刷在线
+  void ensureConnected() {
+    if (!_wantConnected || code.isEmpty) return;
+    if (!connected) {
+      _connect();
+    } else {
+      publish({'type': 'hello'});
+      publishStatus();
+    }
+  }
+
   void _connect() {
     _mqtt?.close();
     _mqtt = CoupleMqtt(
-      onMessage: (m) {
-        if (m['from'] == myId) return; // 自己的保留消息留给对方清
-        onPartner?.call(m);
-        final inboxTopic = m['_inboxTopic'] as String? ?? '';
-        if (inboxTopic.isNotEmpty) _mqtt?.clearRetained(inboxTopic);
-        // 对方上线/打招呼时回一份自己的状态, 让对方立刻看到 WiFi/电量/位置
-        if (m['type'] == 'hello') {
-          publishStatus();
-          final ds = checkinProvider?.call();
-          if (ds != null && ds.isNotEmpty) publishCheckinState(ds);
-        }
-      },
+      onMessage: handleIncoming,
       onStatus: (ok) {
         connected = ok;
         onConn?.call(ok);
@@ -254,7 +328,11 @@ class SyncService {
     _mqtt!.connect('xfk-couple-sync/$code', 'xfk-sync-$myId');
     _heartbeat?.cancel();
     _heartbeat = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (connected) publishStatus();
+      if (connected) {
+        publishStatus();
+      } else if (_wantConnected && code.isNotEmpty) {
+        _connect(); // 断线自愈: 每30秒重试, 不再一断到底
+      }
     });
   }
 
@@ -270,12 +348,14 @@ class SyncService {
 
   void publish(Map<String, dynamic> msg) {
     if (!active) return;
-    _mqtt?.publish({
+    final full = {
       ...msg,
       'from': myId,
       'name': me,
       'ts': DateTime.now().millisecondsSinceEpoch,
-    });
+    };
+    _mqtt?.publish(full);
+    onPublish?.call(full); // Supabase 备用通道同步一份
   }
 
   void publishStatus() {
