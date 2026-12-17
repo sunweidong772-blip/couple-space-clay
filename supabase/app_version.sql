@@ -15,7 +15,7 @@ values (1, 29, '1.5.19',
   'https://github.com/sunweidong772-blip/couple-space-clay/releases/download/v1.5.19/Aimely-v1.5.19.apk',
   '· 发抖音任务必须@并关注Aimely官方账号才生效, 没@没关注不发奖励
 · 365天打卡循环: 满365天得520积分后自动开启新一轮, 里程碑每轮重新发放, 累计天数不清零
-· 专属主题从4个扩到12个: 新增蜜桃橙/柠檬黄/樱花粉/玫瑰红/薰衣草/海盐蓝/抹茶绿/可可棕')
+· 专属主题从4个扩到12个: 新增蜜桃橙/柠檬黄/樱花粉/玫瑰红/薰衣草/海盐蓝/抹茶绿/可可棕\n· 会员到账邮箱通知: 自己开通/兑换码/积分兑换/抽奖/管理员直送, 到账后双方注册邮箱都收到通知')
 on conflict (id) do update
   set build = excluded.build, version = excluded.version,
       download_url = excluded.download_url, changelog = excluded.changelog;

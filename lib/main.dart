@@ -1196,6 +1196,20 @@ class Store extends ChangeNotifier {
     }
   }
 
+  // 会员到账邮箱通知: 触发服务端发送队列里自己情侣码的待发邮件
+  // (积分兑换/抽奖开通后立即调; 平时同步时节流调, 兜底直送待生效绑定后到账)
+  int _memberEmailFlushAt = 0;
+  Future<void> flushMemberEmail({bool force = false}) async {
+    final sb = _sb;
+    if (sb == null || sb.auth.currentUser == null) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (!force && now - _memberEmailFlushAt < 10 * 60 * 1000) return;
+    _memberEmailFlushAt = now;
+    try {
+      await sb.functions.invoke('member-email');
+    } catch (_) {}
+  }
+
   Future<String?> registerMyCode() async {
     final sb = _sb;
     if (sb == null || sb.auth.currentUser == null) return '先登录，配对码才能登记';
@@ -1236,6 +1250,7 @@ class Store extends ChangeNotifier {
     if (sb == null || sb.auth.currentUser == null) return;
     try {
       _applyAssets(await sb.rpc('get_my_assets'));
+      flushMemberEmail();
     } catch (e) {
       if (e.toString().contains('ACCOUNT_BANNED')) {
         accountBanned = true;
@@ -1394,7 +1409,10 @@ class Store extends ChangeNotifier {
         'p_kind': kind, 'p_idem': idem, 'p_couple_code': syncCode,
       });
       _applyAssets(data);
-      if (kind == 'month') await syncServerAssets();
+      if (kind == 'month') {
+        await syncServerAssets();
+        await flushMemberEmail(force: true);
+      }
       return kind == 'makeup'
           ? '兑换成功，补签卡 +1'
           : kind == 'lottery'
@@ -1504,6 +1522,7 @@ class Store extends ChangeNotifier {
           params: {'p_idem': idem, 'p_couple_code': syncCode});
       _applyAssets(data);
       await syncServerAssets();
+      await flushMemberEmail(force: true);
       if (data is Map && data['prize'] is num) {
         return (data['prize'] as num).toInt();
       }

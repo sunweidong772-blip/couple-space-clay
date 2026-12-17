@@ -119,8 +119,18 @@ async function checkCoupleCode(env, code) {
 
 // 幂等开通：SQL 里行锁 + 只开通一次（见 supabase/pay_orders.sql）
 async function markPaid(env, orderNo, transactionId) {
-  return sbRpc(env, 'pay_mark_paid',
+  const r = await sbRpc(env, 'pay_mark_paid',
     { p_order_no: orderNo, p_transaction_id: transactionId || '' });
+  if (r && r.ok && !r.alreadyPaid) {
+    // 会员到账邮箱通知 (失败不挡开通, 队列里下次触发重试)
+    fetch(env.SUPABASE_URL + '/functions/v1/member-email', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + env.SUPABASE_SERVICE_ROLE_KEY,
+        'Content-Type': 'application/json' },
+      body: '{}',
+    }).catch(() => {});
+  }
+  return r;
 }
 
 // 回调地址 = 本函数地址去掉路由后缀，如 .../functions/v1/aimely-pay + /pay/notify

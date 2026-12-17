@@ -183,6 +183,16 @@ Deno.serve(async (req: Request) => {
     console.error("mqtt sync failed", e);
   }
 
+  // 会员到账邮箱通知 (失败不挡兑换, 队列里下次触发重试)
+  fetch(`${supabaseUrl}/functions/v1/member-email`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${serviceRoleKey}`,
+      "Content-Type": "application/json",
+    },
+    body: "{}",
+  }).catch(() => {});
+
   return json({
     ok: true,
     plan,

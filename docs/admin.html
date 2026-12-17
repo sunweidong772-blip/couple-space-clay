@@ -151,6 +151,7 @@ async function grantMember(){const email=$('grantEmail').value.trim();
    ?'已开通：'+r.email+' Aimely '+planName[r.plan]+' 至 '+(r.memberUntil||'').slice(0,10)+'（双人生效）'
    :'已存待生效：'+r.email+' 还没绑定，绑定后自动开通 '+r.pendingDays+' 天';
   if(r.banned)$('grantMsg').textContent+='（注意：该账号当前被封禁）';
+  try{await sb.functions.invoke('member-email');$('grantMsg').textContent+='，到账邮件已发送';}catch(e){}
   loadAll();
  }catch(e){alert('送会员失败：'+e.message+'（确认已执行 admin_ban_member.sql，邮箱是已注册账号）');}}
 async function banUser(i){const x=window._users[i];

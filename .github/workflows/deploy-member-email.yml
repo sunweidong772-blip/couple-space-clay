@@ -1,0 +1,23 @@
+name: Deploy member-email Edge Function
+
+# 会员到账邮箱通知函数 + 兑换码函数(开通后触发邮件)。
+# 前置: 先在 Supabase SQL Editor 执行 supabase/member_email.sql。
+# SMTP secrets 复用欢迎邮件已设置的 SMTP_USER / SMTP_PASS(项目级)。
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: jduouhfpbcocthcgrvhd
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Deploy member-email function
+        run: supabase functions deploy member-email --yes --project-ref "$PROJECT_REF"
+      - name: Deploy redeem-code function
+        run: supabase functions deploy redeem-code --yes --project-ref "$PROJECT_REF"
