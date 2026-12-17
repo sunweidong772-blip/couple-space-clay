@@ -3,310 +3,338 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Aimely — 我们的双人小空间</title>
-<meta name="description" content="Aimely 情侣空间：双人绑定、365天打卡、情侣相册、100件小事、一起看片、纪念日。支持男女、男男、女女自由组合。">
+<title>Aimely — 把日子，过成两个人的</title>
+<meta name="description" content="Aimely 情侣空间：双人绑定、365天打卡、情侣相册、100件小事、一起看片、定位轨迹。基础功能免费，支持男女、男男、女女。">
 <link rel="icon" href="icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=ZCOOL+KuaiLe&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=ZCOOL+KuaiLe&family=Noto+Serif+SC:wght@600;900&display=swap" rel="stylesheet">
 <style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body {
-    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
-    background: linear-gradient(180deg, #FFF6F8 0%, #FFE9F1 55%, #FFF3D9 100%);
-    color: #4A2B3A; line-height: 1.7;
-  }
-  .wrap { max-width: 960px; margin: 0 auto; padding: 28px 20px 64px; }
-  .hero { text-align: center; padding: 44px 16px 10px; position: relative; }
-  .hero img.icon {
-    width: 128px; height: 128px; border-radius: 32px;
-    border: 4px solid #fff; box-shadow: 0 16px 36px rgba(214,100,140,.35);
-    transform: rotate(-3deg);
-  }
-  h1 {
-    font-size: 56px; letter-spacing: 2px; margin: 18px 0 4px;
-    color: #4A2B3A; font-weight: 900;
-  }
-  h1 .a { color: #F06A93; } h1 .b { color: #F5A623; }
-  h1 .c { color: #7C6BD9; } h1 .d { color: #3FA97C; }
-  .tagline { font-size: 19px; font-weight: 700; }
-  .sub { color: #9A7183; margin-top: 8px; }
-  .btns { margin: 26px 0 8px; display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
-  .btn {
-    display: inline-block; padding: 15px 34px; border-radius: 999px;
-    font-size: 17px; font-weight: 900; text-decoration: none;
-    border: 3px solid #fff; box-shadow: 0 10px 24px rgba(214,100,140,.35);
-  }
-  .btn-main { background: linear-gradient(90deg, #FF9EB8, #F06A93); color: #fff; }
-  .btn-sub { background: #fff; color: #F06A93; }
-  .ver { color: #9A7183; font-size: 13px; }
-  .cloud {
-    position: absolute; background: #fff; border-radius: 999px; opacity: .85;
-  }
-  .cloud::before, .cloud::after {
-    content: ""; position: absolute; background: #fff; border-radius: 50%;
-  }
-  .c1 { width: 110px; height: 36px; top: 30px; left: 4%; }
-  .c1::before { width: 52px; height: 52px; top: -26px; left: 16px; }
-  .c1::after { width: 38px; height: 38px; top: -18px; right: 14px; }
-  .c2 { width: 90px; height: 30px; top: 90px; right: 3%; }
-  .c2::before { width: 44px; height: 44px; top: -22px; left: 12px; }
-  .c2::after { width: 32px; height: 32px; top: -14px; right: 12px; }
-  h2 { font-size: 26px; font-weight: 900; margin: 44px 0 16px; text-align: center; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; }
-  .card {
-    background: #fff; border: 3px solid #fff; border-radius: 28px;
-    padding: 22px; box-shadow: 0 10px 26px rgba(214,100,140,.16);
-  }
-  .card.pink { background: #FFE3EC; } .card.yellow { background: #FFF0C9; }
-  .card.purple { background: #E9E4FF; } .card.green { background: #DEEEFF; }
-  .card h3 { font-size: 18px; font-weight: 900; margin-bottom: 6px; }
-  .card p { color: #7A5566; font-size: 14px; }
-  .dot {
-    width: 46px; height: 46px; border-radius: 50%; margin-bottom: 12px;
-    border: 3px solid #4A2B3A; position: relative;
-  }
-  .dot::after {
-    content: ""; position: absolute; width: 8px; height: 8px; border-radius: 50%;
-    background: #4A2B3A; top: 16px; left: 11px;
-    box-shadow: 16px 0 0 #4A2B3A;
-  }
-  .d-pink { background: #FF9EB8; } .d-yellow { background: #FFD166; }
-  .d-purple { background: #B8A9F0; } .d-green { background: #8FD6B4; }
-  .d-blue { background: #9EC9F5; } .d-red { background: #FF8FA3; }
-  .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; }
-  .step-num {
-    display: inline-flex; align-items: center; justify-content: center;
-    width: 34px; height: 34px; border-radius: 50%; background: #F06A93;
-    color: #fff; font-weight: 900; margin-bottom: 10px; border: 3px solid #fff;
-  }
-  table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 24px; overflow: hidden; box-shadow: 0 10px 26px rgba(214,100,140,.16); }
-  th, td { padding: 14px 18px; text-align: left; font-size: 15px; }
-  th { background: #FFE3EC; font-weight: 900; }
-  tr + tr td { border-top: 2px solid #FFF0F4; }
-  .note { color: #9A7183; font-size: 13px; margin-top: 12px; text-align: center; }
-  footer { text-align: center; color: #9A7183; font-size: 13px; margin-top: 52px; line-height: 2; }
-
-  nav{position:sticky;top:12px;z-index:9;display:flex;gap:8px;justify-content:center;flex-wrap:wrap;background:rgba(255,255,255,.82);backdrop-filter:blur(8px);border:3px solid #fff;border-radius:999px;padding:8px;box-shadow:0 10px 26px rgba(214,100,140,.18)}
-  nav a{color:#4A2B3A;text-decoration:none;font-weight:900;font-size:14px;padding:6px 14px;border-radius:999px}
-  nav a:hover{background:#FFE3EC}
-  .shots{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:18px}
-  .phone{background:#4A2B3A;border-radius:36px;padding:10px;transform:rotate(-1.5deg);box-shadow:0 18px 36px rgba(74,43,58,.28)}
-  .phone:nth-child(even){transform:rotate(1.5deg)}
-  .phone img{width:100%;border-radius:28px;display:block}
-  .phone figcaption{color:#fff;text-align:center;font-weight:900;padding:8px 0 4px;font-size:14px}
-  .price{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px}
-  .price .card{text-align:center}
-  .price .big{font-size:40px;font-weight:900;color:#F06A93}
-  .price .hot{outline:4px solid #F06A93;transform:rotate(-1deg)}
-  .tag{display:inline-block;background:#F06A93;color:#fff;border-radius:999px;padding:2px 12px;font-size:12px;font-weight:900}
-  details{background:#fff;border-radius:22px;padding:16px 20px;margin-bottom:12px;box-shadow:0 8px 20px rgba(214,100,140,.14)}
-  summary{font-weight:900;cursor:pointer}
-  details p{color:#7A5566;font-size:14px;margin-top:8px}
-  .log{background:#fff;border-radius:28px;padding:24px;box-shadow:0 10px 26px rgba(214,100,140,.16)}
-  .log li{margin-left:20px;color:#7A5566}
-  .marquee{overflow:hidden;white-space:nowrap;background:#4A2B3A;color:#FFE3EC;border-radius:999px;padding:8px 0;font-weight:900;margin:26px 0}
-  .marquee span{display:inline-block;animation:scroll 22s linear infinite}
-  @keyframes scroll{from{transform:translateX(0)}to{transform:translateX(-50%)}}
-  .heart{color:#F06A93}
-  .name-sec{margin:52px 0 8px;background:linear-gradient(135deg,#FFE3EC,#FFF0C9 55%,#E9E4FF);border:4px solid #fff;border-radius:40px;padding:44px 24px 38px;text-align:center;box-shadow:0 18px 40px rgba(214,100,140,.22);position:relative;overflow:hidden}
-  .name-sec .kicker{font-weight:900;color:#9A7183;letter-spacing:4px;font-size:13px}
-  .bubble{font-family:"ZCOOL KuaiLe","PingFang SC",sans-serif;font-size:clamp(64px,14vw,118px);line-height:1.15;margin:10px 0 2px}
-  .bubble span{display:inline-block;text-shadow:3px 3px 0 #fff,-2px -2px 0 #fff,2px -2px 0 #fff,-2px 2px 0 #fff,0 8px 0 rgba(74,43,58,.14)}
-  .bubble .l1{color:#F06A93;transform:rotate(-4deg)}
-  .bubble .l2{color:#F5A623;transform:rotate(3deg) translateY(-6px)}
-  .bubble .l3{color:#7C6BD9;transform:rotate(-2deg)}
-  .bubble .l4{color:#3FA97C;transform:rotate(2deg) translateY(-4px)}
-  .bubble .l5{color:#4A90D9;transform:rotate(-3deg)}
-  .bubble .l6{color:#F06A93;transform:rotate(4deg) translateY(-6px)}
-  .wave{width:min(420px,80%);height:14px;margin:2px auto 18px;background:radial-gradient(circle at 10px -4px,transparent 12px,#F06A93 13px);background-size:28px 14px;opacity:.75;border-radius:999px}
-  .formula{display:flex;gap:14px;justify-content:center;align-items:stretch;flex-wrap:wrap;margin-top:8px}
-  .formula .part{background:#fff;border-radius:26px;padding:18px 26px;box-shadow:0 10px 24px rgba(214,100,140,.18);min-width:190px}
-  .formula .word{font-family:"ZCOOL KuaiLe",sans-serif;font-size:44px;line-height:1.1}
-  .formula .mean{font-weight:900;font-size:17px;margin-top:4px}
-  .formula .desc{color:#7A5566;font-size:13px}
-  .formula .op{align-self:center;font-family:"ZCOOL KuaiLe",sans-serif;font-size:40px;color:#F06A93}
-  .pron{margin-top:22px;font-size:19px;font-weight:900}
-  .pron .hl{background:#F06A93;color:#fff;border-radius:999px;padding:3px 16px;font-family:"ZCOOL KuaiLe",sans-serif;font-size:22px;letter-spacing:2px}
-  .name-sec .story{color:#7A5566;max-width:620px;margin:14px auto 0;font-size:15px}
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--ink:#2b1626;--plum:#3a1d33;--paper:#fff8ec;--cream:#fffdf6;--coral:#f06a93;--coral2:#ff8fab;--butter:#ffd166;--mint:#8fd6b4;--lilac:#b8a9f0;--muted:#8a6b7c}
+html{scroll-behavior:smooth}
+body{font-family:-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;background:var(--paper);color:var(--ink);line-height:1.75;overflow-x:hidden}
+a{text-decoration:none}
+.serif{font-family:"Noto Serif SC","Songti SC",serif}
+.kuaile{font-family:"ZCOOL KuaiLe","PingFang SC",sans-serif}
+/* top bar */
+.topbar{position:sticky;top:0;z-index:20;background:rgba(43,22,38,.94);backdrop-filter:blur(8px);color:#fff8ec}
+.topbar-in{max-width:1120px;margin:auto;display:flex;align-items:center;gap:14px;padding:10px 20px}
+.topbar img{width:38px;height:38px;border-radius:11px;transform:rotate(-4deg);border:2px solid #fff8ec}
+.topbar .brand{font-size:24px;letter-spacing:1px}
+.topbar nav{margin-left:auto;display:flex;gap:4px;flex-wrap:wrap}
+.topbar nav a{color:#f3d9e4;font-size:14px;font-weight:700;padding:6px 11px;border-radius:999px}
+.topbar nav a:hover{background:rgba(255,255,255,.14);color:#fff}
+.topbar .dl{background:var(--coral);color:#fff!important;padding:8px 18px!important;box-shadow:0 6px 16px rgba(240,106,147,.45)}
+@media(max-width:760px){.topbar nav a:not(.dl){display:none}}
+/* hero : dark, left aligned */
+.hero{background:radial-gradient(900px 520px at 88% -10%,#6d2c52 0%,transparent 60%),radial-gradient(700px 500px at -10% 110%,#53233f 0%,transparent 55%),var(--ink);color:#fff8ec;position:relative;overflow:hidden}
+.hero::before{content:"";position:absolute;inset:0;background-image:radial-gradient(rgba(255,248,236,.20) 1.6px,transparent 1.7px);background-size:34px 34px;opacity:.5}
+.hero-in{max-width:1120px;margin:auto;padding:64px 20px 0;display:grid;grid-template-columns:1.08fr .92fr;gap:30px;position:relative}
+.eyebrow{display:inline-block;border:1.5px dashed var(--butter);color:var(--butter);border-radius:999px;padding:3px 16px;font-size:13px;font-weight:800;letter-spacing:3px;transform:rotate(-1.5deg)}
+.hero h1{font-family:"Noto Serif SC",serif;font-weight:900;font-size:clamp(44px,7.2vw,82px);line-height:1.18;margin:22px 0 6px}
+.hero h1 .hl{color:var(--coral2);position:relative;white-space:nowrap}
+.hero h1 .hl::after{content:"";position:absolute;left:0;right:0;bottom:4px;height:10px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='10'%3E%3Cpath d='M0 7 Q7 0 14 7 T28 7' fill='none' stroke='%23ffd166' stroke-width='3.5' stroke-linecap='round'/%3E%3C/svg%3E") repeat-x}
+.wordmark{font-size:clamp(40px,6vw,64px);line-height:1.1;margin-top:14px}
+.wordmark span{display:inline-block;text-shadow:3px 3px 0 rgba(0,0,0,.35)}
+.w1{color:#ff8fab;transform:rotate(-4deg)}.w2{color:#ffd166;transform:rotate(3deg) translateY(-5px)}
+.w3{color:#b8a9f0;transform:rotate(-2deg)}.w4{color:#8fd6b4;transform:rotate(2deg) translateY(-3px)}
+.w5{color:#9ec9f5;transform:rotate(-3deg)}.w6{color:#ff8fab;transform:rotate(4deg) translateY(-5px)}
+.pron{color:#f3d9e4;font-size:15px;margin-top:6px}
+.pron b{background:var(--coral);color:#fff;border-radius:999px;padding:1px 14px;letter-spacing:3px}
+.hero p.lead{color:#ecd7e1;font-size:17px;max-width:520px;margin-top:18px}
+.hero p.lead b{color:#fff}
+.cta{display:flex;gap:14px;flex-wrap:wrap;margin:30px 0 14px}
+.btn{display:inline-block;font-weight:900;font-size:17px;padding:15px 32px;border-radius:16px;transition:transform .15s}
+.btn:hover{transform:translateY(-2px) rotate(-.5deg)}
+.btn-main{background:linear-gradient(92deg,#ff8fab,#f06a93);color:#fff;box-shadow:0 14px 30px rgba(240,106,147,.45);border:2px solid #ffd3e0}
+.btn-ghost{color:#fff8ec;border:2px solid rgba(255,248,236,.55)}
+.ver{color:#c9a7b8;font-size:13px;padding-bottom:44px}
+.hero-phones{position:relative;min-height:560px}
+.polaroid{position:absolute;background:#fffdf6;padding:12px 12px 44px;border-radius:6px;box-shadow:0 30px 60px rgba(0,0,0,.5);width:min(300px,62%)}
+.polaroid img{width:100%;display:block;border-radius:3px;aspect-ratio:920/1050;object-fit:cover;object-position:top}
+.polaroid figcaption{position:absolute;left:0;right:0;bottom:8px;text-align:center;color:var(--ink);font-size:19px}
+.p1{left:2%;top:26px;transform:rotate(-6deg);z-index:2}
+.p2{right:0;top:96px;transform:rotate(6deg)}
+.tape{position:absolute;width:110px;height:30px;background:rgba(255,209,102,.75);top:-14px;left:50%;transform:translateX(-50%) rotate(-3deg);border-left:2px dashed rgba(0,0,0,.12);border-right:2px dashed rgba(0,0,0,.12);z-index:3}
+.sticker{position:absolute;z-index:4;font-weight:900;border:3px solid #fffdf6;box-shadow:0 10px 22px rgba(0,0,0,.35);border-radius:999px;padding:7px 18px;font-size:15px}
+.st1{background:var(--butter);color:var(--ink);left:-6px;bottom:120px;transform:rotate(-7deg)}
+.st2{background:var(--mint);color:var(--ink);right:6px;bottom:52px;transform:rotate(5deg)}
+.st3{background:var(--coral);color:#fff;right:34%;top:6px;transform:rotate(-4deg)}
+.hero-wave{display:block;width:100%;height:54px;margin-bottom:-1px;position:relative}
+@media(max-width:860px){.hero-in{grid-template-columns:1fr;padding-top:44px}.hero-phones{min-height:500px;max-width:480px;margin:auto;width:100%}.ver{padding-bottom:8px}}
+/* sections */
+.wrap{max-width:1120px;margin:auto;padding:26px 20px 70px}
+.sec-head{display:flex;align-items:baseline;gap:16px;margin:64px 0 8px;flex-wrap:wrap}
+.sec-head .no{font-family:"ZCOOL KuaiLe",sans-serif;font-size:20px;color:#fff;background:var(--ink);border-radius:10px;padding:2px 14px;transform:rotate(-3deg)}
+.sec-head h2{font-family:"Noto Serif SC",serif;font-size:clamp(30px,4.6vw,44px);font-weight:900}
+.sec-head .en{color:var(--muted);letter-spacing:4px;font-size:13px;font-weight:800}
+.sec-sub{color:var(--muted);max-width:680px;margin-bottom:26px}
+/* name dictionary */
+.dict{background:var(--cream);border:2.5px solid var(--ink);border-radius:8px;box-shadow:10px 10px 0 var(--butter);padding:40px clamp(22px,5vw,56px);position:relative;overflow:hidden}
+.dict::before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(180deg,transparent 0 43px,rgba(240,106,147,.13) 43px 44px);pointer-events:none}
+.dict .pos{color:var(--coral);font-weight:900;letter-spacing:3px;font-size:13px;position:relative}
+.dict .entry{display:flex;align-items:baseline;gap:18px;flex-wrap:wrap;position:relative}
+.dict .entry .big{font-size:clamp(58px,10vw,104px);line-height:1.15}
+.dict .entry .ipa{font-family:"Noto Serif SC",serif;font-size:20px;color:var(--muted)}
+.dict .entry .ipa b{background:var(--coral);color:#fff;border-radius:999px;padding:2px 16px;letter-spacing:3px}
+.formula{display:flex;gap:16px;align-items:stretch;flex-wrap:wrap;margin:24px 0;position:relative}
+.formula .part{flex:1;min-width:220px;border:2px dashed #d9a7bc;border-radius:16px;padding:20px 24px;background:rgba(255,248,236,.75)}
+.formula .word{font-family:"Noto Serif SC",serif;font-style:italic;font-weight:900;font-size:46px;line-height:1.1}
+.formula .mean{font-weight:900;font-size:18px}
+.formula .desc{color:var(--muted);font-size:14px}
+.formula .op{align-self:center;font-size:38px;font-weight:900;color:var(--coral)}
+.dict .story{font-family:"Noto Serif SC",serif;font-size:19px;max-width:760px;position:relative}
+.dict .story b{color:var(--coral)}
+/* why: numbered editorial rows */
+.why{border-top:2.5px solid var(--ink)}
+.why .row{display:grid;grid-template-columns:96px 1fr 1.15fr;gap:20px;align-items:center;padding:26px 6px;border-bottom:1.5px solid #ecd9c8}
+.why .num{font-family:"Noto Serif SC",serif;font-size:56px;font-weight:900;color:transparent;-webkit-text-stroke:2px var(--coral);line-height:1}
+.why h3{font-size:23px;font-weight:900}
+.why h3 .free{background:var(--butter);border-radius:8px;padding:0 10px;transform:rotate(-2deg);display:inline-block}
+.why p{color:#6d4c5e}
+@media(max-width:720px){.why .row{grid-template-columns:64px 1fr}.why p{grid-column:2}.why .num{font-size:40px}}
+/* bento features */
+.bento{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+.tile{border:2.5px solid var(--ink);border-radius:22px;padding:24px;box-shadow:6px 6px 0 rgba(43,22,38,.9);background:var(--cream)}
+.tile h3{font-size:20px;font-weight:900;margin:12px 0 4px}
+.tile p{color:#6d4c5e;font-size:14.5px}
+.tile .ic{width:52px;height:52px;border-radius:16px;display:grid;place-items:center;border:2px solid var(--ink)}
+.tile .ic svg{width:28px;height:28px;stroke:var(--ink);fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.t-pink{background:#ffe3ec}.t-yellow{background:#fff0c9}.t-lilac{background:#e9e4ff}.t-mint{background:#dcf3e6}.t-blue{background:#ddeeff}
+.tile.wide{grid-column:span 2}
+.tile.dark{background:var(--ink);color:#fff8ec}
+.tile.dark p{color:#e3c8d5}.tile.dark .ic{border-color:#fff8ec;background:var(--coral)}
+.tile.dark .ic svg{stroke:#fff}
+.tile .bignum{font-family:"Noto Serif SC",serif;font-size:64px;font-weight:900;line-height:1;color:var(--coral)}
+@media(max-width:900px){.bento{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:540px){.bento{grid-template-columns:1fr}.tile.wide{grid-column:span 1}}
+.note{color:var(--muted);font-size:13.5px;margin-top:16px}
+/* shots dark band */
+.band{background:var(--ink);color:#fff8ec;margin:76px calc(50% - 50vw) 0;padding:58px 20px 66px;position:relative;overflow:hidden}
+.band::before{content:"";position:absolute;inset:0;background-image:radial-gradient(rgba(255,248,236,.16) 1.6px,transparent 1.7px);background-size:34px 34px}
+.band-in{max-width:1120px;margin:auto;position:relative}
+.band h2{font-family:"Noto Serif SC",serif;font-size:clamp(30px,4.6vw,44px);font-weight:900}
+.band .sub{color:#e3c8d5;margin:8px 0 34px}
+.shots{display:flex;gap:26px;justify-content:center;flex-wrap:wrap}
+.shots .polaroid{position:relative;width:min(272px,80vw);flex:none}
+.shots .polaroid:nth-child(1){transform:rotate(-4deg)}
+.shots .polaroid:nth-child(2){transform:rotate(2deg) translateY(16px)}
+.shots .polaroid:nth-child(3){transform:rotate(-2deg)}
+/* steps timeline */
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.step{border:2.5px solid var(--ink);border-radius:22px;padding:26px;background:var(--cream);position:relative;box-shadow:6px 6px 0 var(--lilac)}
+.step .n{position:absolute;top:-22px;left:22px;width:46px;height:46px;border-radius:50%;background:var(--coral);color:#fff;border:3px solid var(--cream);display:grid;place-items:center;font-weight:900;font-size:20px;transform:rotate(-6deg)}
+.step h3{font-size:20px;font-weight:900;margin:14px 0 4px}
+.step p{color:#6d4c5e;font-size:14.5px}
+@media(max-width:800px){.steps{grid-template-columns:1fr;gap:30px}}
+/* pricing tickets */
+.tickets{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;align-items:stretch}
+.ticket{background:var(--cream);border:2.5px solid var(--ink);border-radius:20px;overflow:hidden;box-shadow:6px 6px 0 rgba(43,22,38,.9);display:flex;flex-direction:column}
+.ticket .head{padding:22px 24px 14px}
+.ticket .plan{font-size:15px;font-weight:800;color:var(--muted);letter-spacing:2px}
+.ticket .name{font-size:27px;font-weight:900}
+.ticket .price{font-family:"Noto Serif SC",serif;font-size:56px;font-weight:900;line-height:1.15}
+.ticket .price small{font-size:18px;color:var(--muted)}
+.ticket .per{color:var(--muted);font-size:14px}
+.ticket .stub{margin-top:auto;border-top:2.5px dashed #d9a7bc;padding:16px 24px 22px;position:relative;font-size:14.5px;color:#6d4c5e}
+.ticket .stub::before,.ticket .stub::after{content:"";position:absolute;top:-15px;width:26px;height:26px;border-radius:50%;background:var(--paper);border:2.5px solid var(--ink)}
+.ticket .stub::before{left:-16px}.ticket .stub::after{right:-16px}
+.ticket.hot{background:var(--ink);color:#fff8ec;transform:rotate(-1.2deg) scale(1.03);box-shadow:8px 8px 0 var(--coral)}
+.ticket.hot .plan{color:var(--butter)}.ticket.hot .per{color:#e3c8d5}
+.ticket.hot .stub{border-top-color:#7a4a66;color:#ecd7e1}
+.ticket .badge{display:inline-block;background:var(--butter);color:var(--ink);font-weight:900;font-size:13px;border-radius:999px;padding:2px 14px;transform:rotate(-3deg);margin-bottom:8px}
+@media(max-width:860px){.tickets{grid-template-columns:1fr;max-width:440px;margin:auto}.ticket.hot{transform:rotate(-1deg)}}
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:18px}
+@media(max-width:720px){.duo{grid-template-columns:1fr}}
+/* ledger table */
+.ledger{background:var(--cream);border:2.5px solid var(--ink);border-radius:8px;box-shadow:10px 10px 0 var(--mint);overflow:hidden}
+.ledger table{width:100%;border-collapse:collapse}
+.ledger th{background:var(--ink);color:#fff8ec;text-align:left;padding:14px 22px;font-size:15px;letter-spacing:2px}
+.ledger td{padding:14px 22px;border-top:1.5px dashed #e6cdb9;font-size:15.5px}
+.ledger td:last-child{font-weight:900;color:var(--coral);white-space:nowrap;text-align:right}
+/* faq + log */
+details{background:var(--cream);border:2px solid var(--ink);border-radius:16px;padding:18px 22px;margin-bottom:12px;box-shadow:4px 4px 0 rgba(43,22,38,.85)}
+summary{font-weight:900;cursor:pointer;font-size:16.5px}
+details p{color:#6d4c5e;font-size:14.5px;margin-top:8px}
+.log{background:var(--cream);border:2.5px solid var(--ink);border-radius:22px;padding:28px;box-shadow:6px 6px 0 var(--butter)}
+.log b{font-size:19px}
+.log ul{margin:8px 0 18px 20px;color:#6d4c5e}
+.log ul:last-child{margin-bottom:0}
+/* final cta + footer */
+.final{background:radial-gradient(800px 420px at 50% -20%,#6d2c52 0%,transparent 65%),var(--ink);color:#fff8ec;text-align:center;padding:70px 20px 30px;margin:80px calc(50% - 50vw) -70px;position:relative;overflow:hidden}
+.final h2{font-family:"Noto Serif SC",serif;font-size:clamp(32px,5.4vw,54px);font-weight:900;line-height:1.3}
+.final p{color:#e3c8d5;margin:14px auto 28px;max-width:560px}
+.final .cta{justify-content:center}
+footer{border-top:1px solid rgba(255,248,236,.22);margin-top:54px;padding-top:24px;color:#c9a7b8;font-size:13.5px;line-height:2.1}
+footer a{color:var(--butter);font-weight:800}
 </style>
 </head>
 <body>
-<div class="wrap">
-<nav><a href="#name">名字</a><a href="#feat">功能</a><a href="#shots">截图</a><a href="#member">会员</a><a href="#points">积分</a><a href="#log">更新</a><a href="#faq">常见问题</a></nav>
-  <section class="hero">
-    <div class="cloud c1"></div>
-    <div class="cloud c2"></div>
-    <img class="icon" src="icon.png" alt="Aimely 图标">
-    <h1><span class="a">A</span><span class="b">i</span><span class="c">m</span><span class="d">e</span><span class="a">l</span><span class="b">y</span></h1>
-    <p class="tagline">我们的双人小空间</p>
-    <p class="sub">打卡、相册、100件小事、一起看片、纪念日，两个人一起慢慢过。<br>
-    支持男女、男男、女女自由组合，身份与称呼自己定。</p>
-    <div class="btns">
-      <a class="btn btn-main" href="https://github.com/sunweidong772-blip/couple-space-clay/releases/download/v1.5.6/Aimely-v1.5.6.apk" download>下载安卓版（直下APK）</a>
-      <a class="btn btn-sub" href="#member">会员与兑换码</a>
+<header class="topbar"><div class="topbar-in">
+  <img src="icon.png" alt="Aimely 图标"><span class="brand kuaile">Aimely</span>
+  <nav><a href="#name">名字</a><a href="#why">为什么选它</a><a href="#feat">功能</a><a href="#member">会员</a><a href="#faq">常见问题</a>
+  <a class="dl" href="https://github.com/sunweidong772-blip/couple-space-clay/releases/download/v1.5.6/Aimely-v1.5.6.apk" download>下载安卓版</a></nav>
+</div></header>
+
+<section class="hero"><div class="hero-in">
+  <div>
+    <span class="eyebrow">情侣空间 · 双人小世界</span>
+    <h1>把日子，<br>过成<span class="hl">两个人的</span></h1>
+    <div class="wordmark kuaile" aria-label="Aimely"><span class="w1">A</span><span class="w2">i</span><span class="w3">m</span><span class="w4">e</span><span class="w5">l</span><span class="w6">y</span></div>
+    <p class="pron">源自法语 aimer（爱）+ ly，读作 <b>艾米莉</b></p>
+    <p class="lead">打卡、相册、100 件小事、一起看片、定位轨迹——<b>市面上很多要收费的基础功能，在 Aimely 免费</b>，积分还能兑换会员。男女、男男、女女都支持，身份与称呼自己定。</p>
+    <div class="cta">
+      <a class="btn btn-main" href="https://github.com/sunweidong772-blip/couple-space-clay/releases/download/v1.5.6/Aimely-v1.5.6.apk" download>下载安卓版（直下 APK）</a>
+      <a class="btn btn-ghost" href="#feat">先看看功能</a>
     </div>
-    <p class="ver">当前版本 v1.5.6 · 安卓 8.0 以上 · 打开 App 会自动检查更新</p>
-  </section>
-
-  <div class="marquee"><span>双人打卡 <i class="heart">♥</i> 情侣相册 <i class="heart">♥</i> 100件小事 <i class="heart">♥</i> 一起看片 <i class="heart">♥</i> 纪念日 <i class="heart">♥</i> 今天吃什么 <i class="heart">♥</i> 双人打卡 <i class="heart">♥</i> 情侣相册 <i class="heart">♥</i> 100件小事 <i class="heart">♥</i> 一起看片 <i class="heart">♥</i> 纪念日 <i class="heart">♥</i> 今天吃什么 <i class="heart">♥</i>&nbsp;</span></div>
-
-  <section class="name-sec" id="name">
-    <p class="kicker">名字里的小巧思</p>
-    <div class="bubble" aria-label="Aimely"><span class="l1">A</span><span class="l2">i</span><span class="l3">m</span><span class="l4">e</span><span class="l5">l</span><span class="l6">y</span></div>
-    <div class="wave"></div>
-    <div class="formula">
-      <div class="part"><div class="word" style="color:#F06A93">aimer</div>
-        <div class="mean">法语 · 爱</div>
-        <div class="desc">法语里「爱」这个动词，读作「艾梅」</div></div>
-      <div class="op">+</div>
-      <div class="part"><div class="word" style="color:#7C6BD9">ly</div>
-        <div class="mean">轻轻地 · 温柔地</div>
-        <div class="desc">把爱变成一种日常的状态</div></div>
-    </div>
-    <p class="pron">合起来读作 <span class="hl">艾 米 莉</span></p>
-    <p class="story">Aimely，就是「温柔地爱着」。i 上面那颗小爱心，是我们偷偷藏进去的心意——两个人一起用的小空间，名字也要甜一点。</p>
-  </section>
-
-
-<h2>为什么选 Aimely</h2>
-<div class="grid">
-  <div class="card"><b>基础功能免费</b><p>定位、轨迹、情侣相册、365 双人打卡都不收费，普通用户完整可用，不用先开会员。</p></div>
-  <div class="card"><b>积分能兑会员</b><p>每天双人打卡攒积分，520 积分直接兑换 Aimely Plus 30 天，不花钱也能用会员权益。</p></div>
-  <div class="card"><b>每一种爱都支持</b><p>男男、女女、男女都支持，身份与称呼自己选，界面统一称 Ta，不预设你们的样子。</p></div>
-  <div class="card"><b>365 天打卡挑战</b><p>两个人每天都签到才计连续天数，坚持 365 天得 520 积分，里程碑一路有奖励。</p></div>
-  <div class="card"><b>一起看片同步</b><p>绑定后自动同一房间，播放、暂停、拖进度实时同步，异地也能一起看、一起发弹幕。</p></div>
-  <div class="card"><b>一人开通双人生效</b><p>Aimely Plus 一人开通两个人一起生效：补签免费、积分双倍、近 7 天轨迹回放、专属贴纸相框与主题。</p></div>
+    <p class="ver">当前版本 v1.5.6 · 安卓 8.0 以上 · 打开 App 自动检查更新、App 内直下安装</p>
+  </div>
+  <div class="hero-phones">
+    <span class="sticker st3">基础功能免费</span>
+    <figure class="polaroid p1"><span class="tape"></span><img src="shots/home-crop.jpg" alt="Aimely 首页真机截图"><figcaption class="kuaile">我们的空间</figcaption></figure>
+    <figure class="polaroid p2"><img src="shots/checkin-crop.jpg" alt="Aimely 双人打卡真机截图"><figcaption class="kuaile">365 天双人打卡</figcaption></figure>
+    <span class="sticker st1">365 天 → 520 积分</span>
+    <span class="sticker st2">积分能兑会员</span>
+  </div>
 </div>
+<svg class="hero-wave" viewBox="0 0 1440 54" preserveAspectRatio="none"><path d="M0 54 L0 34 Q180 4 360 26 T720 26 T1080 26 T1440 22 L1440 54 Z" fill="#fff8ec"/></svg>
+</section>
 
-<h2 id="feat">两个人一起用的功能</h2>
-  <div class="grid">
-    <div class="card pink"><div class="dot d-pink"></div>
-      <h3>双人绑定</h3>
-      <p>随机 6 位配对码邀请对方，对方输入并打开 App 确认后才算绑定成功，不会假绑定。邀请文案一键复制发给 Ta。</p></div>
-    <div class="card yellow"><div class="dot d-yellow"></div>
-      <h3>365天双人打卡</h3>
-      <p>双方每天签到攒积分，里程碑 7/30/100/365 天有奖励，满 365 天再得 520 积分。</p></div>
-    <div class="card purple"><div class="dot d-purple"></div>
-      <h3>情侣相册</h3>
-      <p>上传合照双人可见，原图存自己手机，缩略图同步给对方，可写一句话，可删除同步。</p></div>
-    <div class="card green"><div class="dot d-green"></div>
-      <h3>一起做的事情</h3>
-      <p>预置 100 件小事，可自己增删、打卡完成、看进度条，两个人实时同步。</p></div>
-    <div class="card"><div class="dot d-blue"></div>
-      <h3>更换头像</h3>
-      <p>选图裁剪自己的头像，同步显示在对方手机里。</p></div>
-    <div class="card"><div class="dot d-red"></div>
-      <h3>一起看片</h3>
-      <p>绑定后自动同房间，播放、暂停、拖进度、换片、弹幕实时同步。</p></div>
-    <div class="card pink"><div class="dot d-pink"></div>
-      <h3>聊天与报备</h3>
-      <p>双人聊天、打开 App 与 WiFi 变化自动报备，对方电量与位置同步。</p></div>
-    <div class="card yellow"><div class="dot d-yellow"></div>
-      <h3>点菜与纪念日</h3>
-      <p>今天吃什么随机抽、菜单投票；在一起天数与重要日子倒数。</p></div>
-    <div class="card purple"><div class="dot d-purple"></div>
-      <h3>定位与轨迹</h3>
-      <p>双方同意后实时位置与距离同步，轨迹点真记录，点开能在地图上看 Ta 今天走过哪。</p></div>
-    <div class="card green"><div class="dot d-green"></div>
-      <h3>步数与天气</h3>
-      <p>真读手机计步传感器，按各自位置查真实天气，首页一眼看到 Ta 今天走了多少步、那边冷不冷。</p></div>
-    <div class="card"><div class="dot d-blue"></div>
-      <h3>积分抽奖</h3>
-      <p>打卡攒的积分抽九宫格：补签卡、抽奖次数、Aimely Plus 都有机会抽到。</p></div>
-    <div class="card"><div class="dot d-red"></div>
-      <h3>心动日常</h3>
-      <p>想 Ta 了就发个小心动，日常小事随手记，两个人一起回看。</p></div>
+<div class="wrap">
+  <!-- name -->
+  <div class="sec-head" id="name"><span class="no">01</span><h2>名字里的小巧思</h2><span class="en">THE NAME</span></div>
+  <p class="sec-sub">像查词典一样，拆开看看这个名字。</p>
+  <div class="dict">
+    <p class="pos">词条 · 名词 · 两个人一起用的小空间</p>
+    <div class="entry"><span class="big kuaile"><span class="w1">A</span><span class="w2">i</span><span class="w3">m</span><span class="w4">e</span><span class="w5">l</span><span class="w6">y</span></span>
+    <span class="ipa">读作 <b>艾 米 莉</b></span></div>
+    <div class="formula">
+      <div class="part"><div class="word" style="color:#f06a93">aimer</div><div class="mean">法语 · 爱</div><div class="desc">法语里「爱」这个动词，读作「艾梅」</div></div>
+      <div class="op">+</div>
+      <div class="part"><div class="word" style="color:#7c6bd9">ly</div><div class="mean">轻轻地 · 温柔地</div><div class="desc">把爱变成一种日常的状态</div></div>
+    </div>
+    <p class="story">Aimely，就是「<b>温柔地爱着</b>」。i 上面那颗小爱心，是我们偷偷藏进去的心意——两个人一起用的小空间，名字也要甜一点。</p>
   </div>
-  <p class="note">定位、报备、步数等共享都需双方主动授权，任一方随时可关。</p>
 
-  
-  <h2 id="shots">App 长这样</h2>
-  <div class="shots">
-    <figure class="phone"><img src="shots/home.jpg" alt="首页截图"><figcaption>我们的空间</figcaption></figure>
-    <figure class="phone"><img src="shots/checkin.jpg" alt="打卡截图"><figcaption>365天双人打卡</figcaption></figure>
-    <figure class="phone"><img src="shots/movie.jpg" alt="一起看片截图"><figcaption>一起看片</figcaption></figure>
+  <!-- why -->
+  <div class="sec-head" id="why"><span class="no">02</span><h2>为什么选 Aimely</h2><span class="en">WHY AIMELY</span></div>
+  <p class="sec-sub">市面上同类软件不少，我们把不一样的地方写在明面上。</p>
+  <div class="why">
+    <div class="row"><div class="num">1</div><h3>基础功能<span class="free">免费</span></h3><p>定位、轨迹、情侣相册、365 双人打卡都不收费，普通用户完整可用，不用先开会员才让用。</p></div>
+    <div class="row"><div class="num">2</div><h3>积分能兑会员</h3><p>每天双人打卡攒积分，520 积分直接兑换 Aimely Plus 30 天——坚持打卡，不花钱也能用会员权益。</p></div>
+    <div class="row"><div class="num">3</div><h3>每一种爱都支持</h3><p>男男、女女、男女都支持，身份可选男生 / 女生 / 不透露，称呼自己填，界面统一称 Ta，不预设你们的样子。</p></div>
+    <div class="row"><div class="num">4</div><h3>365 天打卡挑战</h3><p>两个人每天都签到才计连续天数，7 / 30 / 100 天有里程碑奖励，坚持满 365 天再得 520 积分。</p></div>
+    <div class="row"><div class="num">5</div><h3>一起看片，异地同步</h3><p>绑定后自动同一房间，播放、暂停、拖进度实时同步，还能发弹幕——不在一个城市，也能一起看完一部片。</p></div>
+    <div class="row"><div class="num">6</div><h3>一人开通，双人生效</h3><p>Aimely Plus 一人开通两个人一起生效：积分双倍、补签免费、近 7 天轨迹回放、专属贴纸相框与主题。</p></div>
   </div>
-  <p class="note">真机截图（已裁掉系统通知栏），界面以最新版为准。</p>
-<h2>三步开始</h2>
+
+  <!-- features -->
+  <div class="sec-head" id="feat"><span class="no">03</span><h2>两个人一起用的功能</h2><span class="en">FEATURES</span></div>
+  <p class="sec-sub">从绑定那天起，日常小事都在这一个小空间里。</p>
+  <div class="bento">
+    <div class="tile wide t-pink"><div class="bignum">365</div><h3>天双人打卡</h3><p>双方每天签到攒积分，里程碑 7 / 30 / 100 / 365 天有奖励，满 365 天再得 520 积分。配对码 24 小时有效、服务端校验，乱填不存在的码会报错，不会假绑定。</p></div>
+    <div class="tile t-yellow"><div class="ic"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="15" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M3 17l5-4 4 3 4-4 5 5"/></svg></div><h3>情侣相册</h3><p>合照双人可见，原图存自己手机、缩略图同步给对方，可写一句话，会员还有专属贴纸相框。</p></div>
+    <div class="tile t-lilac"><div class="ic"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5z"/><path d="M9 9l2 2 4-4M9 16h6"/></svg></div><h3>100 件小事</h3><p>预置正好 100 件，可自己增删、打卡完成、看进度条，两个人实时同步。</p></div>
+    <div class="tile dark"><div class="ic"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9l5 3-5 3z"/></svg></div><h3>一起看片</h3><p>自动同房间，播放、暂停、拖进度、换片、弹幕实时同步，可搜公开影库或粘贴直链。</p></div>
+    <div class="tile t-mint"><div class="ic"><svg viewBox="0 0 24 24"><path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11z"/><circle cx="12" cy="10" r="2.6"/></svg></div><h3>定位与轨迹</h3><p>双方同意后实时位置、距离与轨迹同步，异地也能看 Ta 今天走过哪；会员可回放近 7 天。</p></div>
+    <div class="tile t-blue"><div class="ic"><svg viewBox="0 0 24 24"><path d="M4 19V9M10 19V5M16 19v-8M22 19H2"/></svg></div><h3>步数与天气</h3><p>真读手机计步传感器，按各自位置查真实天气，首页一眼看到 Ta 走了多少步、那边冷不冷。</p></div>
+    <div class="tile t-yellow"><div class="ic"><svg viewBox="0 0 24 24"><path d="M12 20s-7-4.6-9-9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c-2 4.4-9 9-9 9z"/></svg></div><h3>心动日常与日记</h3><p>想 Ta 了发个小心动，情侣日记、愿望清单、纪念日提醒，日常小事随手记。</p></div>
+    <div class="tile t-pink"><div class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg></div><h3>活动中心</h3><p>每日打卡、365 挑战、周末看片、周五抽奖日、邀请好友，任务积分天天领，积分抽九宫格。</p></div>
+    <div class="tile wide t-lilac"><div class="ic"><svg viewBox="0 0 24 24"><path d="M4 10h16v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></div><h3>存钱罐 · 电子宠物 · 双人小游戏</h3><p>定个旅行或礼物目标，每天存一点打卡看进度（只记账、不碰真钱）；一起养电子宠物喂食陪玩；默契问答、真心话、双人五子棋，还有吵架后的「和好按钮」。</p></div>
+    <div class="tile t-mint"><div class="ic"><svg viewBox="0 0 24 24"><path d="M5 12a7 7 0 0 1 12-4l2 2M19 12a7 7 0 0 1-12 4l-2-2"/><path d="M19 4v6h-6M5 20v-6h6"/></svg></div><h3>聊天与报备</h3><p>双人聊天、WiFi 与电量状态同步；今天吃什么随机抽、双人投票定菜单。</p></div>
+  </div>
+  <p class="note">定位、轨迹、报备、步数等共享都需双方主动授权，任一方随时可关。</p>
+
+  <!-- shots -->
+  <section class="band"><div class="band-in">
+    <h2>App 长这样</h2>
+    <p class="sub">真机截图（已裁掉系统通知栏），界面以最新版为准。</p>
+    <div class="shots">
+      <figure class="polaroid"><span class="tape"></span><img src="shots/home-crop.jpg" alt="首页截图"><figcaption class="kuaile">我们的空间</figcaption></figure>
+      <figure class="polaroid"><img src="shots/checkin-crop.jpg" alt="打卡截图"><figcaption class="kuaile">365 天双人打卡</figcaption></figure>
+      <figure class="polaroid"><span class="tape"></span><img src="shots/movie-crop.jpg" alt="一起看片截图"><figcaption class="kuaile">一起看片</figcaption></figure>
+    </div>
+  </div></section>
+
+  <!-- steps -->
+  <div class="sec-head"><span class="no">04</span><h2>三步开始</h2><span class="en">GET STARTED</span></div>
+  <p class="sec-sub">不用复杂设置，两个人各装一份就能绑定。</p>
   <div class="steps">
-    <div class="card"><span class="step-num">1</span>
-      <h3>下载安装</h3><p>点上方按钮下载安卓版安装，首次打开填名字、选身份与称呼。</p></div>
-    <div class="card"><span class="step-num">2</span>
-      <h3>邮箱注册登录</h3><p>填邮箱收 6 位验证码，输码即登录，新邮箱自动注册，不用记密码。</p></div>
-    <div class="card"><span class="step-num">3</span>
-      <h3>邀请另一半绑定</h3><p>在「双人绑定」一键复制邀请文案，对方装好输入配对码，确认后小空间开通。</p></div>
+    <div class="step"><span class="n">1</span><h3>下载安装</h3><p>点下载按钮装安卓版，首次打开填名字、选身份与称呼。</p></div>
+    <div class="step"><span class="n">2</span><h3>邮箱注册登录</h3><p>填邮箱收 6 位验证码，验证后设置密码；下次邮箱 + 密码直接登录，忘记密码可用邮箱验证码重置。</p></div>
+    <div class="step"><span class="n">3</span><h3>邀请另一半绑定</h3><p>在「双人绑定」复制邀请文案，对方输入 6 位配对码并确认，小空间开通。配对码 24 小时内有效。</p></div>
   </div>
 
-  <h2 id="member">Aimely Plus</h2>
-  
-  <div class="price" style="margin-bottom:16px">
-    <div class="card"><h3>Aimely Plus</h3><p>月卡</p><div class="big">¥12</div><p>30 天 · 两个人一起生效</p></div>
-    <div class="card hot"><span class="tag">推荐</span><h3>Aimely 心动季</h3><p>季卡</p><div class="big">¥30</div><p>90 天 · 约 ¥10/月</p></div>
-    <div class="card"><h3>Aimely 四季</h3><p>年卡</p><div class="big">¥98</div><p>365 天 · 约 ¥8.2/月</p></div>
+  <!-- member -->
+  <div class="sec-head" id="member"><span class="no">05</span><h2>Aimely Plus</h2><span class="en">MEMBERSHIP</span></div>
+  <p class="sec-sub">基础功能免费；想要积分双倍、补签免费、7 天轨迹回放、专属相框与主题，再开通也不迟。一人开通，两个人一起生效。</p>
+  <div class="tickets">
+    <div class="ticket"><div class="head"><p class="plan">月卡 · 30 天</p><p class="name">Aimely 初心月</p><p class="price">¥12</p><p class="per">两个人一起生效</p></div>
+      <div class="stub">积分双倍 · 补签免费<br>近 7 天轨迹回放 · 专属相框与主题</div></div>
+    <div class="ticket hot"><div class="head"><span class="badge">推荐</span><p class="plan">季卡 · 90 天</p><p class="name">Aimely 心动季</p><p class="price">¥30 <small>约 ¥10/月</small></p><p class="per">两个人一起生效</p></div>
+      <div class="stub">积分双倍 · 补签免费<br>近 7 天轨迹回放 · 专属相框与主题</div></div>
+    <div class="ticket"><div class="head"><p class="plan">年卡 · 365 天</p><p class="name">Aimely 四季</p><p class="price">¥98 <small>约 ¥8.2/月</small></p><p class="per">两个人一起生效</p></div>
+      <div class="stub">积分双倍 · 补签免费<br>近 7 天轨迹回放 · 专属相框与主题</div></div>
   </div>
-<table>
-    <tr><th>套餐</th><th>价格</th><th>权益</th></tr>
-    <tr><td>Aimely Plus（月卡）</td><td>¥12 / 30天</td><td rowspan="3">打卡积分双倍、补签免费、近7天轨迹回放；两个人一起生效</td></tr>
-    <tr><td>Aimely 心动季（季卡）</td><td>¥30 / 90天</td></tr>
-    <tr><td>Aimely 四季（年卡）</td><td>¥98 / 365天</td></tr>
-  </table>
-  <div class="grid" style="margin-top:16px">
-    <div class="card purple">
-      <h3>兑换码开通</h3>
-      <p>有兑换码？登录并绑定后，在 App「我的 → 会员中心 → 兑换码开通」输入兑换码即可开通，两个人一起生效。兑换码一次性使用，过期或已用过的不能再兑。</p></div>
-    <div class="card green">
-      <h3>积分兑换</h3>
-      <p>50 积分换补签卡 1 张（立即到账）；200 积分换抽奖次数 1 次；520 积分换 Aimely Plus 30 天，兑换后立即开通。积分仅限 Aimely 内使用。</p></div>
+  <div class="duo">
+    <div class="tile t-lilac"><h3>兑换码开通</h3><p>有兑换码？登录并绑定后，在 App「我的 → 会员中心 → 兑换码开通」输入即可，两个人一起生效。兑换码一次性使用。</p></div>
+    <div class="tile t-mint"><h3>积分兑换</h3><p>50 积分换补签卡 1 张；200 积分换抽奖次数 1 次；520 积分换 Aimely Plus 30 天，兑换后立即开通。</p></div>
   </div>
 
-  
-  <h2 id="points">积分怎么攒、怎么花</h2>
-  <table>
-    <tr><th>攒积分</th><th>得多少</th></tr>
+  <!-- points -->
+  <div class="sec-head" id="points"><span class="no">06</span><h2>积分怎么攒、怎么花</h2><span class="en">POINTS</span></div>
+  <p class="sec-sub">一本小账本，写清楚。</p>
+  <div class="ledger"><table>
+    <tr><th>攒积分</th><th style="text-align:right">得多少</th></tr>
     <tr><td>双方每天签到</td><td>每日积分，会员双倍</td></tr>
     <tr><td>双人打卡里程碑 7 / 30 / 100 天</td><td>+70 / +150 / +300</td></tr>
     <tr><td>双人打卡满 365 天</td><td>+520</td></tr>
-    <tr><th>花积分</th><th>换什么</th></tr>
-    <tr><td>50 积分</td><td>补签卡 1 张，立即到账</td></tr>
+    <tr><td>活动中心限时任务</td><td>每日 / 每周任务积分</td></tr>
+    <tr><th>花积分</th><th style="text-align:right">换什么</th></tr>
+    <tr><td>50 积分</td><td>补签卡 1 张</td></tr>
     <tr><td>200 积分</td><td>抽奖次数 1 次</td></tr>
-    <tr><td>520 积分</td><td>Aimely Plus 30 天，两个人一起生效</td></tr>
-  </table>
-  <p class="note">积分不是现金，不能提现；解除绑定后积分清空。</p>
+    <tr><td>520 积分</td><td>Aimely Plus 30 天</td></tr>
+  </table></div>
+  <p class="note">积分与会员服务端记账，打卡、抽奖、兑换防刷；积分不是现金，不能提现，解除绑定后积分清空。</p>
 
-  <h2 id="log">更新日志</h2>
+  <!-- log -->
+  <div class="sec-head" id="log"><span class="no">07</span><h2>更新日志</h2><span class="en">CHANGELOG</span></div>
   <div class="log"><b>v1.5.6</b><ul>
-    <li>会员套餐显示 Aimely 初心月 / Aimely 心动季 / Aimely 四季</li>
-    <li>积分兑换 Aimely Plus 立即开通，两个人一起生效</li>
-    <li>界面文案全面整理，更清爽好懂</li>
-  </ul><br><b>v1.5.4</b><ul>
-    <li>修复未绑定显示天数/对方名字，绑定需对方输入码确认</li>
-    <li>首次选身份后直接邮箱注册登录</li>
-    <li>欢迎邮件主题乱码修复且只发一次，一键加群</li>
-    <li>新增更换头像、情侣相册、100件小事打卡</li>
-    <li>积分兑换与抽奖、权限双方同意、投票每人一票</li>
-    <li>更新 App 内直下安装，不跳外部页面</li>
+    <li>发现页改活动中心：打卡、365 挑战、限时任务、抽奖、兑换</li>
+    <li>新增情侣日记、愿望清单、存钱罐、电子宠物、双人小游戏、和好按钮</li>
+    <li>注册改为邮箱验证码 + 设置密码，支持忘记密码重置</li>
+    <li>配对码服务端校验、24 小时时效；积分与会员服务端记账防刷</li>
+    <li>账号页可直接改昵称、头像、身份与称呼；会员套餐初心月 / 心动季 / 四季</li>
+  </ul><b>v1.5.4</b><ul>
+    <li>修复未绑定显示天数 / 对方名字，绑定需对方输入码确认</li>
+    <li>欢迎邮件只发一次、一键加群；新增更换头像、情侣相册、100 件小事</li>
+    <li>积分兑换与抽奖、权限双方同意、更新 App 内直下安装</li>
   </ul></div>
 
-  <h2 id="faq">常见问题</h2>
-  <details><summary>支持哪些组合？</summary><p>男女、男男、女女都可以。身份可选男生/女生/不透露，称呼自己填，界面统一用 Ta。</p></details>
-  <details><summary>怎么绑定另一半？</summary><p>在双人绑定里复制邀请文案，对方下载后输入 6 位配对码并打开 App 确认，才算绑定成功。</p></details>
+  <!-- faq -->
+  <div class="sec-head" id="faq"><span class="no">08</span><h2>常见问题</h2><span class="en">FAQ</span></div>
+  <details><summary>支持哪些组合？</summary><p>男女、男男、女女都可以。身份可选男生 / 女生 / 不透露，称呼自己填，界面统一用 Ta。</p></details>
+  <details><summary>怎么绑定另一半？</summary><p>在双人绑定里复制邀请文案，对方下载后输入 6 位配对码并打开 App 确认，才算绑定成功。配对码 24 小时内有效，过期重新生成；已绑定的码不能再被别人使用。</p></details>
+  <details><summary>基础功能真的免费吗？</summary><p>定位、轨迹、情侣相册、365 双人打卡等基础功能免费；会员是积分双倍、补签免费、近 7 天轨迹回放、专属相框与主题等进阶权益。</p></details>
   <details><summary>兑换码在哪里用？</summary><p>登录并绑定后，在「我的 → 会员中心 → 兑换码开通」输入，一次性使用，两个人一起生效。</p></details>
-  <details><summary>一起看片怎么同步？</summary><p>绑定后两人进一起看片自动同房间，播放、暂停、拖进度、换片、弹幕实时同步；可搜公开影库或粘贴 mp4/m3u8 直链。</p></details>
+  <details><summary>一起看片怎么同步？</summary><p>绑定后两人进一起看片自动同房间，播放、暂停、拖进度、换片、弹幕实时同步；可搜公开影库或粘贴 mp4 / m3u8 直链。</p></details>
+  <details><summary>忘记密码怎么办？</summary><p>登录页点「忘记密码」，用注册邮箱收验证码即可重置，不用联系客服。</p></details>
   <details><summary>解除绑定会怎样？</summary><p>解除前会弹窗提醒在一起的天数和攒下的积分；确认解除后积分清空，相册和清单不再同步。</p></details>
-  <details><summary>定位和轨迹安全吗？</summary><p>定位、报备、步数等共享都要双方同意才生效，任一方随时可关；轨迹点只同步给绑定的另一半。</p></details>
-<div class="btns" style="margin-top:40px">
-    <a class="btn btn-main" href="https://github.com/sunweidong772-blip/couple-space-clay/releases/download/v1.5.6/Aimely-v1.5.6.apk" download>下载 Aimely v1.5.6（直下APK）</a>
-  </div>
+  <details><summary>定位和轨迹安全吗？</summary><p>定位、报备、步数等共享都要双方同意才生效，任一方随时可关；轨迹只同步给绑定的另一半。</p></details>
 
-  <div class="btns" style="margin-top:36px">
-    <a class="btn btn-sub" href="https://qun.qq.com/universal-share/share?ac=1&amp;groupCode=1109731425">一键加官方 QQ 群 1109731425</a>
-  </div>
-
-  <footer>
-    Aimely · 小方块信息技术工作室<br>
-    用技术连接世界 · 让创意成就可能<br>
-    官方 QQ 群 1109731425 · 来群里反馈问题、提想法，还有新版本抢先体验
-  </footer>
+  <section class="final">
+    <h2>愿你们的每一天，<br>都有人惦记。</h2>
+    <p>下载 Aimely，把配对码发给另一半，你们的双人小空间就开通了。</p>
+    <div class="cta">
+      <a class="btn btn-main" href="https://github.com/sunweidong772-blip/couple-space-clay/releases/download/v1.5.6/Aimely-v1.5.6.apk" download>下载 Aimely v1.5.6（直下 APK）</a>
+      <a class="btn btn-ghost" href="https://qun.qq.com/universal-share/share?ac=1&amp;groupCode=1109731425">一键加官方 QQ 群 1109731425</a>
+    </div>
+    <footer>
+      Aimely · 小方块信息技术工作室<br>
+      用技术连接世界 · 让创意成就可能<br>
+      官方 QQ 群 <a href="https://qun.qq.com/universal-share/share?ac=1&amp;groupCode=1109731425">1109731425</a> · 来群里反馈问题、提想法，第一时间收到新版本消息
+    </footer>
+  </section>
 </div>
 </body>
 </html>
