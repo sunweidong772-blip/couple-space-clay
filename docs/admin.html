@@ -42,11 +42,16 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px;borde
 <label><input type="checkbox" id="annPin" style="width:auto"> 置顶</label>
 <button onclick="saveAnn()">发布公告</button><div id="anns"></div></div>
 <div class="card"><h3>官方限时任务</h3>
-<input id="taskId" placeholder="任务ID（英文，如 official-20261220）">
-<input id="taskTitle" placeholder="标题"><input id="taskDescr" placeholder="说明">
-<input id="taskPoints" type="number" value="20" placeholder="积分">
-<input id="taskEnds" type="datetime-local">
-<button onclick="saveTask()">保存任务</button><div id="tasks"></div></div>
+<p class="dim" style="margin:4px 0">任务 ID 不用填：保存时按中文标题自动生成。填标题、说明、积分就行，保存后 App 活动中心直接同步。</p>
+<input id="taskId" type="hidden">
+<input id="taskTitle" placeholder="任务标题（中文即可，如：周末一起看片）"><input id="taskDescr" placeholder="任务说明">
+<label>奖励积分 <select id="taskPoints" style="width:auto;display:inline-block">
+<option value="0">0（不发积分）</option><option value="5">5</option><option value="10">10</option>
+<option value="20" selected>20</option><option value="30">30</option><option value="50">50</option></select></label>
+<label>截止日期（不填 = 长期有效）<input id="taskEnds" type="datetime-local"></label>
+<button id="taskSaveBtn" onclick="saveTask()">保存并同步到 App</button>
+<button id="taskCancelBtn" onclick="resetTaskForm()" style="background:#b08d9c;display:none">取消编辑</button>
+<span id="taskMsg"></span><div id="tasks"></div></div>
 </div>
 <script src="https://gcore.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
@@ -72,15 +77,44 @@ async function loadAll(){try{
  $('anns').innerHTML=c.announcements.map(a=>`<p>${a.active?'✅':'⏸'} ${a.pinned?'📌':''}<b>${a.title}</b> ${a.body}
    <button onclick="toggleAnn('${a.id}',${!a.active})">${a.active?'下线':'上线'}</button></p>`).join('');
  window._anns=c.announcements;
- $('tasks').innerHTML=c.tasks.map(t=>`<p>${t.active?'✅':'⏸'}<b>${t.title}</b> ${t.descr} +${t.points}分 ${t.ends_at?'截止'+t.ends_at.slice(0,16):''}</p>`).join('');
+ window._tasks=c.tasks;
+ $('tasks').innerHTML=c.tasks.length?c.tasks.map((t,i)=>`<p>${t.active?'✅ 已上线':'⏸ 已下线'} <b>${esc(t.title)}</b> ${esc(t.descr)} +${t.points}分 ${t.ends_at?'截止 '+t.ends_at.slice(0,16).replace('T',' '):'长期有效'}<br>
+   <span class="dim">任务ID（自动生成）：${esc(t.id)}</span><br>
+   <button onclick="editTask(${i})">编辑</button>
+   <button onclick="toggleTask(${i})" style="background:#b08d9c">${t.active?'下线':'上线'}</button>
+   <button onclick="deleteTask(${i})" style="background:#d81b60">删除</button></p>`).join(''):'暂无官方任务';
 await loadCodes(); await loadMembers();
 }catch(e){alert('加载失败：'+e.message+'（确认已执行 admin_dashboard.sql 且邮箱在 admins 表）');}}
 async function review(id,st){await rpc('admin_review_photo',{p_id:id,p_status:st});loadAll();}
 async function saveAnn(){await rpc('admin_save_announcement',{p_id:null,p_title:$('annTitle').value,p_body:$('annBody').value,p_pinned:$('annPin').checked,p_active:true});loadAll();}
 async function toggleAnn(id,active){const a=window._anns.find(x=>x.id===id);
  await rpc('admin_save_announcement',{p_id:id,p_title:a.title,p_body:a.body,p_pinned:a.pinned,p_active:active});loadAll();}
-async function saveTask(){await rpc('admin_save_task',{p_id:$('taskId').value,p_title:$('taskTitle').value,p_descr:$('taskDescr').value,
- p_points:+$('taskPoints').value,p_active:true,p_ends:$('taskEnds').value?new Date($('taskEnds').value).toISOString():null});loadAll();}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function resetTaskForm(){$('taskId').value='';$('taskTitle').value='';$('taskDescr').value='';
+ $('taskPoints').value='20';$('taskEnds').value='';$('taskSaveBtn').textContent='保存并同步到 App';
+ $('taskCancelBtn').style.display='none';}
+async function saveTask(){const title=$('taskTitle').value.trim();
+ if(!title){alert('先填任务标题，中文就行');return;}
+ try{const id=await rpc('admin_save_task',{p_id:$('taskId').value||null,p_title:title,
+  p_descr:$('taskDescr').value.trim(),p_points:+$('taskPoints').value,p_active:true,
+  p_ends:$('taskEnds').value?new Date($('taskEnds').value).toISOString():null});
+  resetTaskForm();await loadAll();
+  $('taskMsg').textContent='已保存并同步到 App，任务ID：'+id;
+ }catch(e){alert('保存失败：'+e.message+'（确认已执行 admin_tasks.sql）');}}
+function editTask(i){const t=window._tasks[i];$('taskId').value=t.id;$('taskTitle').value=t.title;
+ $('taskDescr').value=t.descr||'';$('taskPoints').value=String(t.points??20);
+ $('taskEnds').value=t.ends_at?t.ends_at.slice(0,16):'';
+ $('taskSaveBtn').textContent='保存修改';$('taskCancelBtn').style.display='inline-block';
+ $('taskMsg').textContent='正在编辑：'+t.title+'（ID 不变）';window.scrollTo({top:document.body.scrollHeight,behavior:'smooth'});}
+async function toggleTask(i){const t=window._tasks[i];
+ try{await rpc('admin_save_task',{p_id:t.id,p_title:t.title,p_descr:t.descr,p_points:t.points,
+  p_active:!t.active,p_ends:t.ends_at});loadAll();}
+ catch(e){alert('操作失败：'+e.message);}}
+async function deleteTask(i){const t=window._tasks[i];
+ if(!confirm('确定删除任务「'+t.title+'」吗？\n删除后 App 活动中心马上不再显示，已领过的积分不收回。'))return;
+ try{await rpc('admin_delete_task',{p_id:t.id});resetTaskForm();await loadAll();
+  $('taskMsg').textContent='已删除任务：'+t.title;}
+ catch(e){alert('删除失败：'+e.message+'（确认已执行 admin_tasks.sql）');}}
 
 const planName={month:'初心月',quarter:'心动季',year:'四季'};
 function genPlanDays(){const v=$('genPlan').value;

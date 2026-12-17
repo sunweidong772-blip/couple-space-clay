@@ -140,13 +140,37 @@ begin
 end $$;
 create or replace function public.admin_save_task(p_id text, p_title text, p_descr text, p_points int, p_active boolean, p_ends timestamptz)
 returns text language plpgsql security definer set search_path = public as $$
+declare tid text := nullif(trim(coalesce(p_id, '')), '');
+        slug text;
 begin
   if not public._is_admin() then raise exception 'NOT_ADMIN'; end if;
+  if coalesce(trim(p_title), '') = '' then raise exception 'TITLE_REQUIRED'; end if;
+  if tid is null then
+    slug := regexp_replace(trim(p_title), '[[:space:]/\\]+', '-', 'g');
+    slug := trim(both '-' from left(slug, 24));
+    if slug = '' then slug := '官方任务'; end if;
+    loop
+      tid := '任务-' || slug || '-'
+             || to_char(now() at time zone 'Asia/Shanghai', 'YYYYMMDDHH24MISS')
+             || '-' || substr(md5(random()::text || clock_timestamp()::text), 1, 6);
+      exit when not exists (select 1 from public.official_tasks where id = tid);
+    end loop;
+  end if;
   insert into public.official_tasks(id,title,descr,points,active,ends_at)
-  values (p_id,p_title,p_descr,p_points,p_active,p_ends)
+  values (tid,trim(p_title),coalesce(p_descr,''),coalesce(p_points,0),coalesce(p_active,true),p_ends)
   on conflict (id) do update set title=excluded.title,descr=excluded.descr,
     points=excluded.points,active=excluded.active,ends_at=excluded.ends_at;
-  return p_id;
+  return tid;
+end $$;
+
+create or replace function public.admin_delete_task(p_id text)
+returns boolean language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  if not public._is_admin() then raise exception 'NOT_ADMIN'; end if;
+  delete from public.official_tasks where id = p_id;
+  get diagnostics n = row_count;
+  return n > 0;
 end $$;
 create or replace function public.admin_photo_queue() returns jsonb
 language plpgsql security definer set search_path = public as $$
@@ -188,6 +212,7 @@ grant execute on function public.admin_stats() to authenticated;
 grant execute on function public.admin_users(int) to authenticated;
 grant execute on function public.admin_save_announcement(uuid,text,text,boolean,boolean) to authenticated;
 grant execute on function public.admin_save_task(text,text,text,int,boolean,timestamptz) to authenticated;
+grant execute on function public.admin_delete_task(text) to authenticated;
 grant execute on function public.admin_photo_queue() to authenticated;
 grant execute on function public.admin_review_photo(text,text) to authenticated;
 grant execute on function public.admin_list_content() to authenticated;

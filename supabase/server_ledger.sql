@@ -172,7 +172,8 @@ declare uid uuid := auth.uid(); bal int;
 begin
   if uid is null then raise exception 'NOT_LOGGED_IN'; end if;
   if p_reward not in (5,10,20,30,50) then raise exception 'REWARD_INVALID'; end if;
-  if p_task !~ '^[a-z0-9-]{3,80}$' then raise exception 'TASK_INVALID'; end if;
+  if p_task is null or char_length(p_task) < 3 or char_length(p_task) > 100
+     or p_task ~ '[[:space:][:cntrl:]]' then raise exception 'TASK_INVALID'; end if;
   bal := public._ledger(uid, p_reward, 'task', 'task-' || p_task);
   return jsonb_build_object('ok', true, 'points', bal);
 end $$;
