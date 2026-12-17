@@ -1,5 +1,5 @@
 -- Aimely 在线更新国内免 VPN: 版本信息存 Supabase(App 本就连它), RPC 供 App 检查更新
--- 执行时机: v1.5.10 Release 建好、直链实测可下之后再执行(种子即 1.5.10)
+-- 执行时机: v1.5.11 Release 建好、直链实测可下之后再执行(种子即 1.5.11)
 -- 以后每版发版: 更新本表一行(build/version/download_url/changelog), 并同步 version.json
 create table if not exists public.app_version (
   id int primary key default 1 check (id = 1),
@@ -11,9 +11,12 @@ create table if not exists public.app_version (
 alter table public.app_version enable row level security;
 
 insert into public.app_version (id, build, version, download_url, changelog)
-values (1, 20, '1.5.10',
-  'https://github.com/sunweidong772-blip/couple-space-clay/releases/download/v1.5.10/Aimely-v1.5.10.apk',
-  '· 双人同步换国内上海节点：聊天、绑定、打卡、定位、一起看片同步不开 VPN 也稳\n· 安装说明：还没上架应用商店，提示未验证/有风险/报毒是正常现象，点继续安装即可\n· 会员快到期提醒续费：还剩 7 天内或已过期时首页和会员页都会提醒\n· 双方都要更新到这一版才能继续同步（同步节点换了）')
+values (1, 21, '1.5.11',
+  'https://github.com/sunweidong772-blip/couple-space-clay/releases/download/v1.5.11/Aimely-v1.5.11.apk',
+  '· 心情打卡图标随心情变：开心/甜甜的/平静/有点累/想Ta/小委屈各一张脸，卡片颜色跟着变
+· 全App图标去重：每个功能各有专属贴纸图标，不再到处是爱心星星
+· 官方通知去重，活动中心不再重复显示
+· 发抖音任务详情页：播放量500送月卡、1000送2个月、2000送季卡、5000送年卡、8000送两年、10000送三年、30000送永久，凭兑换码发放，附联系方式与防刷审核说明')
 on conflict (id) do update
   set build = excluded.build, version = excluded.version,
       download_url = excluded.download_url, changelog = excluded.changelog;
