@@ -8609,9 +8609,15 @@ class _WishPageState extends State<WishPage> {
                   StickerIcon(w['done'] == true ? 'check' : 'star', size: 40),
                   const SizedBox(width: 10),
                   Expanded(child: Text('${w['text']}',
-                      style: TextStyle(color: ink, fontWeight: FontWeight.w800,
+                      style: TextStyle(
+                          color: w['done'] == true ? subInk : ink,
+                          fontWeight: FontWeight.w800,
+                          // 实现横线柔和版: 粉色波浪细线, 不用生硬黑直线
                           decoration: w['done'] == true
-                              ? TextDecoration.lineThrough : null))),
+                              ? TextDecoration.lineThrough : null,
+                          decorationColor: pink.withValues(alpha: 0.55),
+                          decorationStyle: TextDecorationStyle.wavy,
+                          decorationThickness: 1.4))),
                   CuteButton(secondary: true,
                       onPressed: () => s.toggleWish('${w['id']}'),
                       child: Text(w['done'] == true ? '取消' : '实现啦')),
