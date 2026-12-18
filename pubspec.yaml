@@ -1,7 +1,7 @@
 name: couple_space
 description: "情侣空间 — 公开使用的双人空间：定位轨迹、自动报备、点菜、心动日常、纪念日、一起看片同步。全局手绘贴纸风 UI。"
 publish_to: "none"
-version: 1.5.27+37
+version: 1.5.28+38
 
 environment:
   sdk: ^3.13.0

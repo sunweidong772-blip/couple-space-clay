@@ -293,7 +293,12 @@ class SyncService {
         ? 'mid:$mid'
         : '${m['from']}|${m['type']}|${m['ts']}';
     // member 是服务端保留消息(无 ts), 不去重, 每次开通都要处理
-    final dup = m['type'] != 'member' && !_seenKeys.add(key);
+    // chat/report 也不许被内存去重挡住: 第一通道(MQTT/Realtime)处理时
+    // 若未落盘/抛错, 数据库通道重投必须能补显示, 时间线本身会去重。
+    // 2026-12-18 实测: 测试123 入库且回执已发, 但接收端没显示。
+    final seenBefore = !_seenKeys.add(key);
+    final dup = seenBefore &&
+        !const {'member', 'chat', 'report'}.contains(m['type']);
     if (_seenKeys.length > 500) _seenKeys.remove(_seenKeys.first);
     if (!dup) onPartner?.call(m);
     // 处理完再回执: 旧版先回执后处理, 处理被吞发送方也停重试

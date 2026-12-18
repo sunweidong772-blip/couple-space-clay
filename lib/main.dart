@@ -960,7 +960,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     unreadChat = p.getInt('unreadChat') ?? 0;
     _syncCursor = p.getInt('syncCursor') ?? 0;
     _syncCursorInit = p.getBool('syncCursorInit') ?? false;
-    _syncRewindDone = p.getBool('syncRewindV1527') ?? false;
+    _syncRewindDone = p.getBool('syncRewindV1528') ?? false;
     myWifi = p.getString('myWifi') ?? '';
     _lastOpenReportAt = p.getInt('lastOpenReportAt') ?? 0;
     if (!_syncRewindDone && _syncCursor > 0) {
@@ -1070,7 +1070,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     await p.setInt('unreadChat', unreadChat);
     await p.setInt('syncCursor', _syncCursor);
     await p.setBool('syncCursorInit', _syncCursorInit);
-    await p.setBool('syncRewindV1527', true);
+    await p.setBool('syncRewindV1528', true);
     await p.setString('myWifi', myWifi);
     await p.setInt('lastOpenReportAt', _lastOpenReportAt);
     await p.setStringList('seenMids', seenMids.toList());
@@ -2067,19 +2067,23 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         final t = m['text'] as String? ?? '';
         // 报备持久去重: 旧版无去重, 回退重拉/多通道把同一条
         // 打开/WiFi 报备在时间线刷四五遍
-        if (t.isNotEmpty && !_seenMid(m['mid'] as String? ?? '')) {
+        if (t.isNotEmpty) {
+          final rmid = m['mid'] as String? ?? '';
           final rts = (m['ts'] as num?)?.toInt() ?? 0;
           final rtime = _hhmm(rts > 0
               ? DateTime.fromMillisecondsSinceEpoch(rts)
               : DateTime.now());
+          // 以时间线本身去重, seenMids 记过但没显示的报备也要补
           final dup = timeline.any((e) =>
-              e.isReport && !e.mine && e.text == t && e.time == rtime);
+              e.isReport && !e.mine &&
+              ((rmid.isNotEmpty && e.mid == rmid) ||
+               (e.mid.isEmpty && e.text == t && e.time == rtime)));
           if (!dup) {
-            _notifyIfBackground(t);
+            _seenMid(rmid);
             timeline.add(ChatItem(t,
-                mine: false, time: rtime, isReport: true,
-                mid: m['mid'] as String? ?? ''));
+                mine: false, time: rtime, isReport: true, mid: rmid));
             save();
+            try { _notifyIfBackground(t); } catch (_) {}
           }
         }
         break;
@@ -2098,9 +2102,9 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
              (e.mid.isEmpty && e.text == t && e.time == ctime)));
         if (t.isNotEmpty && !shown) {
           _seenMid(cmid);
-          _notifyChat(t);
           timeline.add(ChatItem(t, mine: false, time: ctime, mid: cmid));
           save();
+          try { _notifyChat(t); } catch (_) {}
         }
         break;
       case 'checkin':
