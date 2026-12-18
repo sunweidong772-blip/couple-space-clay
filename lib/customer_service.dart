@@ -51,7 +51,7 @@ class _State extends State<CustomerServicePage> {
   final _input = TextEditingController();
   final _scroll = ScrollController();
   bool _sending = false;
-  List<String> _options = ['会员怎么开通', '怎么绑定呀', '消息没互通', '权限怎么获取'];
+  List<String> _options = ['会员怎么开通', '怎么绑定呀', '消息没互通', '权限怎么获取', '转人工'];
 
   void _toBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -62,9 +62,21 @@ class _State extends State<CustomerServicePage> {
     });
   }
 
+  bool _isHuman(String q) =>
+      q == '人工' || q.contains('转人工') || q.contains('人工客服') || q.contains('真人客服');
+
   Future<void> _send(String raw) async {
     final q = raw.trim();
     if (q.isEmpty || _sending) return;
+    if (_isHuman(q)) {
+      _input.clear();
+      setState(() => _msgs.add(_Msg(q, true)));
+      _toBottom();
+      // 开放API会话(channel 2)不进客服面板,人工接待走H5渠道(channel 7)
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      if (mounted) _human();
+      return;
+    }
     _input.clear();
     setState(() {
       _msgs.add(_Msg(q, true));
@@ -83,6 +95,13 @@ class _State extends State<CustomerServicePage> {
               body: jsonEncode({'query': q, 'userid': uid}))
           .timeout(const Duration(seconds: 20));
       final d = jsonDecode(r.body) as Map<String, dynamic>;
+      if (d['ok'] == true && d['needHuman'] == true) {
+        setState(() => _msgs.add(_Msg('好呀，正在带你去找真人小伙伴…', false)));
+        _toBottom();
+        await Future<void>.delayed(const Duration(milliseconds: 350));
+        if (mounted) _human();
+        return;
+      }
       if (d['ok'] == true) {
         final opts = (d['options'] as List?)?.cast<String>() ?? [];
         setState(() {
@@ -377,7 +396,7 @@ class _HumanState extends State<_HumanPage> {
     final c = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..loadRequest(Uri.https('sunweidong772-blip.github.io',
-          '/couple-space-clay/cs.html', {'openid': uid}));
+          '/couple-space-clay/cs.html', {'openid': uid, 'human': '1'}));
     if (mounted) setState(() => _c = c);
   }
 
@@ -390,10 +409,21 @@ class _HumanState extends State<_HumanPage> {
           foregroundColor: cuteInk,
           elevation: 0,
         ),
-        body: _c == null
+        body: Column(children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+            color: const Color(0xFFFFE3EC),
+            child: const Text('在下方发送「转人工」，真人小伙伴就能在客服面板看到你啦',
+                style: TextStyle(
+                    fontFamily: 'ZCOOLKuaiLe', fontSize: 16, color: cuteInk)),
+          ),
+          Expanded(
+              child: _c == null
             ? const Center(
                 child: Text('叮咚，正在转接 Aimely 客服小me…',
                     style: TextStyle(fontFamily: 'ZCOOLKuaiLe')))
-            : WebViewWidget(controller: _c!),
+            : WebViewWidget(controller: _c!)),
+        ]),
       );
 }

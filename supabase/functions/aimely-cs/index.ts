@@ -105,7 +105,10 @@ Deno.serve(async (req) => {
       answer = answer.replace(/<[^>]+>/g, "");
     }
     const options = (data.data?.options ?? []).map((o: any) => o.title).filter(Boolean).slice(0, 4);
-    return json({ ok: true, answer, status: data.data?.status ?? "", options });
+    // 开放API(channel 2)会话不进客服面板:命中转人工话术时标记 needHuman,
+    // App 据此切到 H5 承载页(channel 7)由用户发送「转人工」进面板待接入。
+    const needHuman = /转接人工|转发给客服|转人工/.test(answer);
+    return json({ ok: true, answer, status: data.data?.status ?? "", options, needHuman });
   } catch {
     return json({ ok: false, msg: "小客服暂时没回上，请稍后再试" }, 502);
   }
