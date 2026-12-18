@@ -8,33 +8,42 @@ import 'package:flutter/material.dart';
 // 辅助色(黄/紫/绿/蓝)按主题色相整体旋转: 换主题时卡片/贴纸/气泡
 // 一起换色系, 不再只有按钮变色、满屏还是粉黄紫绿旧配色。
 class AimelyPalette {
-  static Color accent = const Color(0xFFF06A93);
+  // 官方奶油粉原始色值(dd4939c 全局调色板改造前的定版):
+  // 底 FFF3F6->FFF9F1(奶油白)->FFF6FB, 白卡, 粉点缀, 黄紫绿蓝辅助色齐全。
+  // 改造后 accentSoft 铺满背景底部、白卡向粉色 lerp 45%、辅助色 variant
+  // 全压到主题色相附近, 官方主题整页变粉雾 —— 这里恢复原始值。
+  static bool official = true;
+  static Color accent = const Color(0xFFFF7D9C);
   static Color accentLight = const Color(0xFFFF8FAB);
   static Color accentSoft = const Color(0xFFFFE3EC);
   static Color bg = const Color(0xFFFFF6F8);
   static Color ink = const Color(0xFF5B4350);
   static Color sub = const Color(0xFFB08D9C);
   static double _hueDelta = 0; // 相对默认奶油粉(色相约343°)的旋转角
-  static void apply({required Color accent, required Color bg}) {
-    AimelyPalette.accent = accent;
+  static void apply({required Color accent, required Color bg, bool official = false}) {
+    AimelyPalette.official = official;
     AimelyPalette.bg = bg;
+    if (official) {
+      AimelyPalette.accent = const Color(0xFFFF7D9C);
+      accentLight = const Color(0xFFFF8FAB);
+      accentSoft = const Color(0xFFFFE3EC);
+      ink = const Color(0xFF5B4350);
+      sub = const Color(0xFFB08D9C);
+      _hueDelta = 0;
+      return;
+    }
+    AimelyPalette.accent = accent;
     accentLight = Color.lerp(accent, Colors.white, 0.28)!;
-    accentSoft = Color.lerp(accent, Colors.white, 0.78)!;
+    accentSoft = Color.lerp(accent, Colors.white, 0.84)!;
     ink = Color.lerp(const Color(0xFF3E2A33), accent, 0.28)!;
     sub = Color.lerp(const Color(0xFF8A6B78), accent, 0.38)!;
     _hueDelta = HSLColor.fromColor(accent).hue - 343;
   }
-  /// 把默认配色里的一个颜色旋转到当前主题色系
+  /// 把默认配色里的一个颜色旋转到当前主题色系(官方主题原样返回)
   static Color rotate(Color base) {
     if (_hueDelta == 0) return base;
     final h = HSLColor.fromColor(base);
     return h.withHue((h.hue + _hueDelta) % 360).toColor();
-  }
-  /// 辅助色只在主题色相附近小幅偏移, 避免绿主题里冒出粉/紫等混色
-  static Color variant(double hueOffset, double saturation, double lightness) {
-    final h = HSLColor.fromColor(accent);
-    return HSLColor.fromAHSL(1, (h.hue + hueOffset) % 360,
-        saturation.clamp(0.0, 1.0), lightness.clamp(0.0, 1.0)).toColor();
   }
   static Color get deep => Color.lerp(accent, const Color(0xFF2A1A22), 0.38)!;
 }
@@ -43,18 +52,18 @@ Color get cuteSub => AimelyPalette.sub;
 Color get cutePink => AimelyPalette.accent;
 Color get cutePink2 => AimelyPalette.accentLight;
 Color get cutePinkSoft => AimelyPalette.accentSoft;
-Color get cuteYellow => AimelyPalette.variant(32, 0.82, 0.72);
-Color get cuteYellowSoft => AimelyPalette.variant(32, 0.72, 0.92);
-Color get cuteYellowDeep => AimelyPalette.variant(32, 0.82, 0.55);
-Color get cutePurple => AimelyPalette.variant(-32, 0.62, 0.80);
-Color get cutePurpleSoft => AimelyPalette.variant(-32, 0.62, 0.94);
-Color get cutePurpleDeep => AimelyPalette.variant(-32, 0.52, 0.62);
-Color get cuteGreen => AimelyPalette.variant(52, 0.55, 0.68);
-Color get cuteGreenSoft => AimelyPalette.variant(52, 0.55, 0.93);
-Color get cuteGreenDeep => AimelyPalette.variant(52, 0.48, 0.45);
-Color get cuteBlue => AimelyPalette.variant(-52, 0.78, 0.74);
-Color get cuteBlueSoft => AimelyPalette.variant(-52, 0.72, 0.93);
-Color get cuteBlueDeep => AimelyPalette.variant(-52, 0.62, 0.56);
+Color get cuteYellow => AimelyPalette.rotate(const Color(0xFFFFCF6B));
+Color get cuteYellowSoft => AimelyPalette.rotate(const Color(0xFFFFF3D6));
+Color get cuteYellowDeep => AimelyPalette.rotate(const Color(0xFFF0A13C));
+Color get cutePurple => AimelyPalette.rotate(const Color(0xFFB8A7F5));
+Color get cutePurpleSoft => AimelyPalette.rotate(const Color(0xFFECE6FF));
+Color get cutePurpleDeep => AimelyPalette.rotate(const Color(0xFF8B7BD8));
+Color get cuteGreen => AimelyPalette.rotate(const Color(0xFF6FD68F));
+Color get cuteGreenSoft => AimelyPalette.rotate(const Color(0xFFE2F7E8));
+Color get cuteGreenDeep => AimelyPalette.rotate(const Color(0xFF3FA97C));
+Color get cuteBlue => AimelyPalette.rotate(const Color(0xFF7CC7FF));
+Color get cuteBlueSoft => AimelyPalette.rotate(const Color(0xFFE1EFFF));
+Color get cuteBlueDeep => AimelyPalette.rotate(const Color(0xFF4A90D9));
 
 /// 全局背景: 奶油粉渐变 + 柔光色块 + 云朵 + 小爱心
 class CuteBackground extends StatelessWidget {
@@ -66,11 +75,17 @@ class CuteBackground extends StatelessWidget {
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [
-              AimelyPalette.bg,
-              Color.lerp(AimelyPalette.bg, Colors.white, 0.55)!,
-              AimelyPalette.accentSoft,
-            ],
+            colors: AimelyPalette.official
+                ? const [
+                    Color(0xFFFFF3F6),
+                    Color(0xFFFFF9F1),
+                    Color(0xFFFFF6FB),
+                  ]
+                : [
+                    AimelyPalette.bg,
+                    Color.lerp(AimelyPalette.bg, Colors.white, 0.45)!,
+                    Color.lerp(AimelyPalette.accentSoft, Colors.white, 0.35)!,
+                  ],
             stops: const [0, 0.55, 1],
           ),
         ),
@@ -89,9 +104,9 @@ class _DecoPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     void blob(Offset c, double r, Color col) =>
         canvas.drawCircle(c, r, Paint()..color = col.withValues(alpha: 0.5));
-    blob(Offset(size.width - 10, -30), 110, AimelyPalette.accentSoft);
-    blob(Offset(-50, size.height * 0.38), 85, cuteYellowSoft);
-    blob(Offset(size.width + 20, size.height * 0.85), 75, cutePurpleSoft);
+    blob(Offset(size.width - 10, -30), 110, AimelyPalette.rotate(const Color(0xFFFFD9E6)));
+    blob(Offset(-50, size.height * 0.38), 85, AimelyPalette.rotate(const Color(0xFFFFECC9)));
+    blob(Offset(size.width + 20, size.height * 0.85), 75, AimelyPalette.rotate(const Color(0xFFE4DCFF)));
     void cloud(Offset c, double s, double a) {
       final p = Paint()..color = Colors.white.withValues(alpha: a);
       canvas.drawRRect(
@@ -134,10 +149,11 @@ class CuteCard extends StatelessWidget {
   final EdgeInsetsGeometry? padding;
   @override
   Widget build(BuildContext context) {
-    // 卡片底色向主题色靠拢: 白卡带主题 tint, 彩卡也换色系, 全局跟主题走
-    final base = color == null
-        ? Color.lerp(Colors.white, AimelyPalette.accentSoft, 0.45)!
-        : Color.lerp(color, AimelyPalette.accentSoft, 0.38)!;
+    // 官方主题: 白卡就是白卡、彩卡原色(原始定版); 其他主题只轻染一层
+    final base = AimelyPalette.official
+        ? (color ?? Colors.white)
+        : Color.lerp(color ?? Colors.white, AimelyPalette.accentSoft,
+            color == null ? 0.18 : 0.16)!;
     final w = Container(
       padding: padding ?? const EdgeInsets.all(18),
       decoration: BoxDecoration(

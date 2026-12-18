@@ -83,7 +83,8 @@ class CoupleApp extends StatelessWidget {
     return ListenableBuilder(
       listenable: Store.I,
       builder: (context, _) {
-        AimelyPalette.apply(accent: Store.I.themeAccent, bg: Store.I.appBg);
+        AimelyPalette.apply(accent: Store.I.themeAccent, bg: Store.I.appBg,
+            official: Store.I.themeName == '奶油粉');
         return MaterialApp(
       title: 'Aimely',
       debugShowCheckedModeBanner: false,
@@ -2976,7 +2977,8 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   /// 官方奶油粉免费, 任何时候都能切回。
   void setTheme(String name) {
     themeName = name;
-    AimelyPalette.apply(accent: themeAccent, bg: appBg);
+    AimelyPalette.apply(accent: themeAccent, bg: appBg,
+        official: name == '奶油粉');
     notifyListeners();
     save();
   }

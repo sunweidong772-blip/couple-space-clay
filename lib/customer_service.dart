@@ -58,6 +58,8 @@ class _State extends State<CustomerServicePage> {
   ];
   final _input = TextEditingController();
   final _scroll = ScrollController();
+  final _chipScroll = ScrollController();
+  bool _chipsAtEnd = false;
   final _comment = TextEditingController();
   bool _sending = false;
   bool _humanMode = false; // 真人接待中
@@ -78,6 +80,14 @@ class _State extends State<CustomerServicePage> {
   @override
   void initState() {
     super.initState();
+    _chipScroll.addListener(() {
+      if (!_chipScroll.hasClients) return;
+      final atEnd = _chipScroll.position.pixels >=
+          _chipScroll.position.maxScrollExtent - 4;
+      if (atEnd != _chipsAtEnd && mounted) {
+        setState(() => _chipsAtEnd = atEnd);
+      }
+    });
     _restoreHuman();
   }
 
@@ -616,6 +626,7 @@ class _State extends State<CustomerServicePage> {
     _input.dispose();
     _comment.dispose();
     _scroll.dispose();
+    _chipScroll.dispose();
     super.dispose();
   }
 
@@ -1000,30 +1011,62 @@ class _State extends State<CustomerServicePage> {
                 ]),
               )
             else ...[
-              Padding(
-                padding: const EdgeInsets.fromLTRB(18, 0, 18, 6),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Wrap(spacing: 10, runSpacing: 10, children: [
-                    for (final o in _options)
-                      GestureDetector(
+              // 快捷问题横铺一行, 左右滑动; 右端露出下一颗+箭头提示可滑
+              SizedBox(
+                height: 44,
+                child: Stack(children: [
+                  ListView.separated(
+                    controller: _chipScroll,
+                    scrollDirection: Axis.horizontal,
+                    physics: const BouncingScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(18, 2, 34, 6),
+                    itemCount: _options.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 8),
+                    itemBuilder: (_, i) {
+                      final o = _options[i];
+                      return GestureDetector(
                         onTap: () => _send(o),
                         child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 16, vertical: 8),
+                          alignment: Alignment.center,
+                          padding: const EdgeInsets.symmetric(horizontal: 15),
                           decoration: BoxDecoration(
                               color: cutePinkSoft,
-                              borderRadius: BorderRadius.circular(24),
+                              borderRadius: BorderRadius.circular(999),
                               border: Border.all(color: cuteInk, width: 2)),
                           child: Text(o,
+                              maxLines: 1,
+                              softWrap: false,
                               style: TextStyle(
                                   fontFamily: 'ZCOOLKuaiLe',
-                                  fontSize: 16,
+                                  fontSize: 15.5,
+                                  height: 1.1,
                                   color: cutePink)),
                         ),
+                      );
+                    },
+                  ),
+                  if (!_chipsAtEnd)
+                    Positioned(
+                      right: 0,
+                      top: 0,
+                      bottom: 6,
+                      child: IgnorePointer(
+                        child: Container(
+                          width: 34,
+                          alignment: Alignment.centerRight,
+                          padding: const EdgeInsets.only(right: 4),
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(colors: [
+                              Colors.white.withValues(alpha: 0),
+                              Colors.white.withValues(alpha: 0.72),
+                            ]),
+                          ),
+                          child: Icon(Icons.chevron_right,
+                              size: 20, color: cutePink),
+                        ),
                       ),
-                  ]),
-                ),
+                    ),
+                ]),
               ),
               Container(
                 margin: const EdgeInsets.fromLTRB(16, 4, 16, 14),
