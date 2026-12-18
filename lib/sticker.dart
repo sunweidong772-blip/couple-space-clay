@@ -5,6 +5,8 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 // 全局主题调色板: Store 切换主题时写入, 全 App 组件读这里 (不再写死粉色)
+// 辅助色(黄/紫/绿/蓝)按主题色相整体旋转: 换主题时卡片/贴纸/气泡
+// 一起换色系, 不再只有按钮变色、满屏还是粉黄紫绿旧配色。
 class AimelyPalette {
   static Color accent = const Color(0xFFF06A93);
   static Color accentLight = const Color(0xFFFF8FAB);
@@ -12,28 +14,41 @@ class AimelyPalette {
   static Color bg = const Color(0xFFFFF6F8);
   static Color ink = const Color(0xFF5B4350);
   static Color sub = const Color(0xFFB08D9C);
+  static double _hueDelta = 0; // 相对默认奶油粉(色相约343°)的旋转角
   static void apply({required Color accent, required Color bg}) {
     AimelyPalette.accent = accent;
     AimelyPalette.bg = bg;
     accentLight = Color.lerp(accent, Colors.white, 0.28)!;
-    accentSoft = Color.lerp(accent, Colors.white, 0.82)!;
-    ink = Color.lerp(const Color(0xFF3E2A33), accent, 0.22)!;
-    sub = Color.lerp(const Color(0xFF8A6B78), accent, 0.30)!;
+    accentSoft = Color.lerp(accent, Colors.white, 0.78)!;
+    ink = Color.lerp(const Color(0xFF3E2A33), accent, 0.28)!;
+    sub = Color.lerp(const Color(0xFF8A6B78), accent, 0.38)!;
+    _hueDelta = HSLColor.fromColor(accent).hue - 343;
   }
+  /// 把默认配色里的一个颜色旋转到当前主题色系
+  static Color rotate(Color base) {
+    if (_hueDelta == 0) return base;
+    final h = HSLColor.fromColor(base);
+    return h.withHue((h.hue + _hueDelta) % 360).toColor();
+  }
+  static Color get deep => Color.lerp(accent, const Color(0xFF2A1A22), 0.38)!;
 }
 Color get cuteInk => AimelyPalette.ink;
 Color get cuteSub => AimelyPalette.sub;
 Color get cutePink => AimelyPalette.accent;
 Color get cutePink2 => AimelyPalette.accentLight;
 Color get cutePinkSoft => AimelyPalette.accentSoft;
-const cuteYellow = Color(0xFFFFCF6B);
-const cuteYellowSoft = Color(0xFFFFF3D6);
-const cutePurple = Color(0xFFB8A7F5);
-const cutePurpleSoft = Color(0xFFECE6FF);
-const cuteGreen = Color(0xFF6FD68F);
-const cuteGreenSoft = Color(0xFFE2F7E8);
-const cuteBlue = Color(0xFF7CC7FF);
-const cuteBlueSoft = Color(0xFFE1EFFF);
+Color get cuteYellow => AimelyPalette.rotate(const Color(0xFFFFCF6B));
+Color get cuteYellowSoft => AimelyPalette.rotate(const Color(0xFFFFF3D6));
+Color get cuteYellowDeep => AimelyPalette.rotate(const Color(0xFFF0A13C));
+Color get cutePurple => AimelyPalette.rotate(const Color(0xFFB8A7F5));
+Color get cutePurpleSoft => AimelyPalette.rotate(const Color(0xFFECE6FF));
+Color get cutePurpleDeep => AimelyPalette.rotate(const Color(0xFF8B7BD8));
+Color get cuteGreen => AimelyPalette.rotate(const Color(0xFF6FD68F));
+Color get cuteGreenSoft => AimelyPalette.rotate(const Color(0xFFE2F7E8));
+Color get cuteGreenDeep => AimelyPalette.rotate(const Color(0xFF3FA97C));
+Color get cuteBlue => AimelyPalette.rotate(const Color(0xFF7CC7FF));
+Color get cuteBlueSoft => AimelyPalette.rotate(const Color(0xFFE1EFFF));
+Color get cuteBlueDeep => AimelyPalette.rotate(const Color(0xFF4A90D9));
 
 /// 全局背景: 奶油粉渐变 + 柔光色块 + 云朵 + 小爱心
 class CuteBackground extends StatelessWidget {
@@ -69,8 +84,8 @@ class _DecoPainter extends CustomPainter {
     void blob(Offset c, double r, Color col) =>
         canvas.drawCircle(c, r, Paint()..color = col.withValues(alpha: 0.5));
     blob(Offset(size.width - 10, -30), 110, AimelyPalette.accentSoft);
-    blob(Offset(-50, size.height * 0.38), 85, const Color(0xFFFFECC9));
-    blob(Offset(size.width + 20, size.height * 0.85), 75, const Color(0xFFE4DCFF));
+    blob(Offset(-50, size.height * 0.38), 85, cuteYellowSoft);
+    blob(Offset(size.width + 20, size.height * 0.85), 75, cutePurpleSoft);
     void cloud(Offset c, double s, double a) {
       final p = Paint()..color = Colors.white.withValues(alpha: a);
       canvas.drawRRect(
@@ -113,7 +128,10 @@ class CuteCard extends StatelessWidget {
   final EdgeInsetsGeometry? padding;
   @override
   Widget build(BuildContext context) {
-    final base = color ?? Colors.white;
+    // 卡片底色向主题色靠拢: 白卡带主题 tint, 彩卡也换色系, 全局跟主题走
+    final base = color == null
+        ? Color.lerp(Colors.white, AimelyPalette.accentSoft, 0.45)!
+        : Color.lerp(color, AimelyPalette.accentSoft, 0.38)!;
     final w = Container(
       padding: padding ?? const EdgeInsets.all(18),
       decoration: BoxDecoration(
@@ -310,11 +328,11 @@ class CuteProgressBar extends StatelessWidget {
 }
 
 class CuteRing extends StatelessWidget {
-  const CuteRing({super.key, required this.value, required this.child, this.size = 104, this.color = cuteGreen});
+  const CuteRing({super.key, required this.value, required this.child, this.size = 104, this.color});
   final double value;
   final Widget child;
   final double size;
-  final Color color;
+  final Color? color;
   @override
   Widget build(BuildContext context) => SizedBox(
         width: size,
@@ -324,7 +342,7 @@ class CuteRing extends StatelessWidget {
           children: [
             CustomPaint(
                 size: Size(size, size),
-                painter: _RingPainter(value.clamp(0, 1), color)),
+                painter: _RingPainter(value.clamp(0, 1), color ?? cuteGreen)),
             Container(
               width: size - 26,
               height: size - 26,
@@ -359,7 +377,7 @@ class _RingPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _RingPainter old) => old.v != v;
+  bool shouldRepaint(covariant _RingPainter old) => old.v != v || old.color != color;
 }
 
 /// 粉色渐变头像 + 在线绿点
@@ -381,7 +399,7 @@ class CuteAvatar extends StatelessWidget {
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
                 colors: blue
-                    ? const [Color(0xFF9EC9F5), Color(0xFF5B9BD5)]
+                    ? [cuteBlue, cuteBlueDeep]
                     : [cutePinkSoft, cutePink2],
               ),
               shape: BoxShape.circle,
@@ -717,7 +735,7 @@ class _StickerPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _StickerPainter old) => old.kind != kind;
+  bool shouldRepaint(covariant _StickerPainter old) => true; // 主题切换时贴纸配色也要重绘
 
   // ----- 基础零件 -----
   Path heartPath(double cx, double cy, double w) {

@@ -52,14 +52,15 @@ Color get ink => cuteInk;
 Color get subInk => cuteSub;
 Color get pink => cutePink;
 Color get pinkSoft => cutePinkSoft;
-const yellowSoft = Color(0xFFFFF0C9);
-const yellow = Color(0xFFF0A13C);
-const purpleSoft = Color(0xFFE9E4FF);
-const purple = Color(0xFF8B7BD8);
-const greenSoft = Color(0xFFDFF5E9);
-const green = Color(0xFF3FA97C);
-const blueSoft = Color(0xFFDEEEFF);
-const blue = Color(0xFF4A90D9);
+// 辅助色全部走主题调色板(色相随主题旋转), 不再写死黄紫绿蓝
+Color get yellowSoft => cuteYellowSoft;
+Color get yellow => cuteYellowDeep;
+Color get purpleSoft => cutePurpleSoft;
+Color get purple => cutePurpleDeep;
+Color get greenSoft => cuteGreenSoft;
+Color get green => cuteGreenDeep;
+Color get blueSoft => cuteBlueSoft;
+Color get blue => cuteBlueDeep;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -102,6 +103,10 @@ class CoupleApp extends StatelessWidget {
         sliderTheme: SliderThemeData(
           activeTrackColor: Store.I.themeAccent, thumbColor: Colors.white,
           inactiveTrackColor: cutePinkSoft, trackHeight: 9),
+        dialogTheme: DialogThemeData(backgroundColor: Store.I.appBg),
+        bottomSheetTheme: BottomSheetThemeData(backgroundColor: Store.I.appBg),
+        progressIndicatorTheme: ProgressIndicatorThemeData(color: Store.I.themeAccent),
+        chipTheme: ChipThemeData(selectedColor: cutePinkSoft, checkmarkColor: Store.I.themeAccent),
         snackBarTheme: SnackBarThemeData(
           backgroundColor: ink, behavior: SnackBarBehavior.floating,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999))),
@@ -2553,7 +2558,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     showDialog<bool>(
       context: ctx,
       builder: (dctx) => AlertDialog(
-        backgroundColor: const Color(0xFFFFF9FB),
+        backgroundColor: Store.I.appBg,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(32)),
         title: Row(children: [
           const StickerIcon('shield', size: 44),
@@ -3986,7 +3991,7 @@ class _ReportPageState extends State<ReportPage> {
               : null,
           color: b.mine
               ? null
-              : (b.isReport ? const Color(0xFFFFF7E3) : Colors.white),
+              : (b.isReport ? yellowSoft : Colors.white),
           borderRadius: BorderRadius.only(
             topLeft: const Radius.circular(26),
             topRight: const Radius.circular(26),
@@ -4784,7 +4789,7 @@ class AnniversaryPage extends StatelessWidget {
 class _MapPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
-    final bg = Paint()..color = const Color(0xFFEAF3E4);
+    final bg = Paint()..color = greenSoft;
     canvas.drawRect(Offset.zero & size, bg);
     final road = Paint()
       ..color = Colors.white
@@ -4794,7 +4799,7 @@ class _MapPainter extends CustomPainter {
     canvas.drawLine(Offset(size.width * 0.25, 0), Offset(size.width * 0.55, size.height), road);
     canvas.drawLine(Offset(0, size.height * 0.25), Offset(size.width * 0.8, size.height * 0.9), road);
     final river = Paint()
-      ..color = const Color(0xFFBFE0F5)
+      ..color = blueSoft
       ..strokeWidth = 22
       ..strokeCap = StrokeCap.round
       ..style = PaintingStyle.stroke;
@@ -4802,7 +4807,7 @@ class _MapPainter extends CustomPainter {
       ..moveTo(-10, size.height * 0.15)
       ..quadraticBezierTo(size.width * 0.4, size.height * 0.45, size.width + 10, size.height * 0.2);
     canvas.drawPath(path, river);
-    final park = Paint()..color = const Color(0xFFCDE8C0);
+    final park = Paint()..color = cuteGreenSoft;
     canvas.drawCircle(Offset(size.width * 0.78, size.height * 0.72), 52, park);
     canvas.drawCircle(Offset(size.width * 0.15, size.height * 0.85), 40, park);
     // 两人连线
@@ -4821,7 +4826,7 @@ class _MapPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => true; // 跟主题重绘
 }
 
 class LocationPage extends StatelessWidget {
@@ -5258,7 +5263,7 @@ class _BindPageState extends State<BindPage> {
     final go = await showDialog<bool>(
       context: context,
       builder: (dctx) => AlertDialog(
-        backgroundColor: const Color(0xFFFFF9FB),
+        backgroundColor: Store.I.appBg,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(32)),
         title: Row(
           children: [
@@ -5309,7 +5314,7 @@ class _BindPageState extends State<BindPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dctx) => AlertDialog(
-        backgroundColor: const Color(0xFFFFF9FB),
+        backgroundColor: Store.I.appBg,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(32)),
         title: Text('最后确认一下',
             style: TextStyle(fontWeight: FontWeight.w900, color: ink)),
@@ -6723,7 +6728,11 @@ Future<void> pickAndSetAvatar(BuildContext context) async {
     final bytes = await picked.readAsBytes();
     if (!context.mounted) return;
     final cropped = await Navigator.of(context).push<Uint8List>(
-      MaterialPageRoute(builder: (_) => AvatarCropPage(bytes: bytes)),
+      MaterialPageRoute(builder: (_) => ListenableBuilder(
+            listenable: Store.I,
+            builder: (_, _) => KeyedSubtree(
+                key: ValueKey(Store.I.themeName),
+                child: AvatarCropPage(bytes: bytes)))),
     );
     if (cropped == null || !context.mounted) return;
     Store.I.setMyAvatar(cropped);
@@ -6870,7 +6879,7 @@ class _AlbumPageState extends State<AlbumPage> {
         context: context,
         builder: (dctx) {
           return AlertDialog(
-            backgroundColor: const Color(0xFFFFF9FB),
+            backgroundColor: Store.I.appBg,
             shape:
                 RoundedRectangleBorder(borderRadius: BorderRadius.circular(32)),
             title: Text('给照片写句话',
@@ -7728,7 +7737,7 @@ class _MemberHomeCard extends StatelessWidget {
                             : '开通享补签免费 · 积分双倍',
                 style: TextStyle(
                     color: (s.memberExpiringSoon || s.memberExpired)
-                        ? const Color(0xFFD81B60)
+                        ? pink
                         : subInk,
                     fontSize: 12,
                     fontWeight: (s.memberExpiringSoon || s.memberExpired)
@@ -8162,7 +8171,7 @@ class _MemberPageState extends State<MemberPage> {
     showDialog<void>(
       context: context,
       builder: (dctx) => AlertDialog(
-        backgroundColor: const Color(0xFFFFF9FB),
+        backgroundColor: Store.I.appBg,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(32)),
         title: Text(title,
             style: TextStyle(fontWeight: FontWeight.w900, color: ink)),
@@ -8208,7 +8217,7 @@ class _MemberPageState extends State<MemberPage> {
             if (s.memberExpiringSoon || s.memberExpired) ...[
               const SizedBox(height: 14),
               clayCard(
-                color: const Color(0xFFFFE3EC),
+                color: pinkSoft,
                 child: Row(children: [
                   const StickerIcon('bell', size: 48),
                   const SizedBox(width: 12),
@@ -8218,7 +8227,7 @@ class _MemberPageState extends State<MemberPage> {
                           ? 'Aimely Plus 已到期，补签免费、积分双倍等权益已暂停。选下方套餐续费，两个人一起生效。'
                           : 'Aimely Plus 还剩 ${s.memberDaysLeft} 天到期（至 ${s.memberUntil!.month}月${s.memberUntil!.day}日），提前续费天数顺延叠加，不浪费。',
                       style: const TextStyle(
-                          color: Color(0xFFD81B60), fontWeight: FontWeight.w800),
+                          color: pink, fontWeight: FontWeight.w800),
                     ),
                   ),
                 ]),
@@ -8635,7 +8644,7 @@ class _JarPageState extends State<JarPage> {
             final ok = await showDialog<bool>(
               context: context,
               builder: (dctx) => AlertDialog(
-                backgroundColor: const Color(0xFFFFF9FB),
+                backgroundColor: Store.I.appBg,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(32)),
                 title: Text('设置存钱目标',
                     style: TextStyle(fontWeight: FontWeight.w900, color: ink)),
@@ -8781,7 +8790,7 @@ class _MoodPageState extends State<MoodPage> {
       final moodToday = s.myMoodDay == s.todayKey ? s.myMood : '';
       final moodColor = switch (moodToday) {
         '开心' => yellowSoft, '甜甜的' => pinkSoft, '平静' => greenSoft,
-        '有点累' => purpleSoft, '想 Ta' => const Color(0xFFFFE8D6),
+        '有点累' => purpleSoft, '想 Ta' => yellowSoft,
         '小委屈' => blueSoft, _ => greenSoft,
       };
       return ListView(padding: const EdgeInsets.all(16), children: [

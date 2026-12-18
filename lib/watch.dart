@@ -16,13 +16,13 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'sticker.dart';
 
-const _cream = Color(0xFFFFF6F8);
+Color get _cream => AimelyPalette.bg;
 Color get _ink => cuteInk;
 Color get _subInk => cuteSub;
 Color get _pink => cutePink;
 Color get _pinkSoft => cutePinkSoft;
 const _green = Color(0xFF2F9E63);
-const _yellowSoft = Color(0xFFFFF7E3);
+Color get _yellowSoft => cuteYellowSoft;
 
 // ---------- 极简 MQTT 3.1.1 客户端 (QoS 0, over WebSocket) ----------
 
@@ -611,7 +611,7 @@ class _WatchPageState extends State<WatchPage> {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
                 decoration: BoxDecoration(
-                  color: _connected ? const Color(0xFFE9F9EF) : const Color(0xFFFFE9F0),
+                  color: _connected ? cuteGreenSoft : _pinkSoft,
                   borderRadius: BorderRadius.circular(999),
                   border: Border.all(color: Colors.white, width: 2),
                 ),
@@ -655,7 +655,7 @@ class _WatchPageState extends State<WatchPage> {
                         decoration: const BoxDecoration(
                           gradient: LinearGradient(
                             begin: Alignment.topLeft, end: Alignment.bottomRight,
-                            colors: [Color(0xFF3A2B4D), Color(0xFF7A4A6E), Color(0xFFC96F8E)]),
+                            colors: [AimelyPalette.deep, cutePink, cutePink2]),
                         ),
                       ),
                       if (ready) VideoPlayer(vc),
@@ -694,7 +694,7 @@ class _WatchPageState extends State<WatchPage> {
                               ),
                               child: Text(dm.text,
                                   style: const TextStyle(
-                                      color: Color(0xFF8A5570), fontSize: 13, fontWeight: FontWeight.w800)),
+                                      color: _subInk, fontSize: 13, fontWeight: FontWeight.w800)),
                             ),
                           ),
                         ),
@@ -731,7 +731,7 @@ class _WatchPageState extends State<WatchPage> {
                   ),
                   Slider(
                     value: sliderVal.clamp(0, 1),
-                    activeColor: _pink, inactiveColor: const Color(0xFFFFE1EA), thumbColor: Colors.white,
+                    activeColor: _pink, inactiveColor: _pinkSoft, thumbColor: Colors.white,
                     onChanged: ready
                         ? (v) => setState(() {
                               _dragging = true;
@@ -794,7 +794,7 @@ class _WatchPageState extends State<WatchPage> {
                         shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(999)),
                         labelStyle: TextStyle(
-                            color: _curUrl == p.url ? const Color(0xFFF06A93) : _ink,
+                            color: _curUrl == p.url ? _pink : _ink,
                             fontWeight: FontWeight.w800),
                         onSelected: (_) =>
                             _loadVideo(p.url, p.title, share: true),
@@ -926,7 +926,7 @@ class _WatchPageState extends State<WatchPage> {
                                         const BoxConstraints(maxWidth: 280),
                                     decoration: BoxDecoration(
                                       gradient: c.mine
-                                          ? LinearGradient(colors: [Color(0xFFFF9EB8), _pink])
+                                          ? LinearGradient(colors: [cutePink2, _pink])
                                           : null,
                                       color: c.mine ? null : _yellowSoft,
                                       borderRadius: BorderRadius.only(

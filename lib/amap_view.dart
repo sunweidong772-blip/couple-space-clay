@@ -274,9 +274,8 @@ class _AmapMapViewState extends State<AmapMapView> {
                 () {
                   final g = wgs84ToGcj02(m.lat, m.lng);
                   final s = toScreen(g.$1, g.$2);
-                  final color = m.hue < 250
-                      ? const Color(0xFF4A90D9)
-                      : const Color(0xFFFF6B9D);
+                  // 双人标记: 我=主题色, 对方=主题旋转的对比色
+                  final color = m.hue < 250 ? cuteBlueDeep : cutePink;
                   return Positioned(
                     left: s.dx - 60,
                     top: s.dy - 58,
@@ -374,7 +373,7 @@ class _PolylinePainter extends CustomPainter {
     canvas.drawPath(
         path,
         Paint()
-          ..color = const Color(0xFFFF8FAB)
+          ..color = cutePink2
           ..strokeWidth = 5
           ..style = PaintingStyle.stroke
           ..strokeCap = StrokeCap.round
@@ -382,5 +381,5 @@ class _PolylinePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _PolylinePainter old) => old.points != points;
+  bool shouldRepaint(covariant _PolylinePainter old) => true; // 轨迹线跟主题色
 }

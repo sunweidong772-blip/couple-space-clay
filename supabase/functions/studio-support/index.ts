@@ -69,12 +69,52 @@ return d?.data?.message_id?? null;
 async function pushToFeishu(sess: any, content: string, msgId: number) {
 if (!feishuConfigured) return;
 try {
-const text = `<at user_id="all">所有人</at> 【Aimely客服】${sess.nickname}` +
+const agent = await sessionAgent(sess);
+const text = `${atAgent(agent)} 【Aimely客服${sess.agent_no ? "·工号"+sess.agent_no : ""}】${sess.nickname}` +
 (sess.contact? `（联系方式：${sess.contact}）`: "") +
 `\n${content}\n—— 回复方法：引用回复这条消息，或发「#${sess.code} 你的回复」；结束对话请引用回复「结束对话」` ;
 const fid = await feishuSend(text);
 if (fid) await (await getDb()).from("support_messages").update({ feishu_message_id: fid}).eq("id", msgId);
 } catch (_) { /* 推送失败不影响入库 */}
+}
+// ---------- 多客服: 工号绑定飞书成员, 按在接量分配 ----------
+async function listAgents() {
+const { data } = await (await getDb()).from("support_agents").select("*")
+.eq("status", "active").order("agent_no");
+return data ?? [];
+}
+async function agentByOpenId(openId: string) {
+if (!openId) return null;
+const { data } = await (await getDb()).from("support_agents").select("*")
+.eq("feishu_open_id", openId).maybeSingle();
+return data;
+}
+// 分配: 已绑定+接单中+未满上限里在接最少者; 无人绑定时退回首位启用客服(兼容迁移期)
+async function pickAgent() {
+const agents = await listAgents();
+const bound = agents.filter((a: any) => a.feishu_open_id && a.accepting);
+if (!bound.length) return agents[0] ?? null;
+const db = await getDb();
+let best: any = null, bestLoad = Infinity;
+for (const a of bound) {
+const { count } = await db.from("support_sessions")
+.select("id", { count: "exact", head: true})
+.eq("assigned_agent_id", a.id).eq("human_status", "human");
+const load = count ?? 0;
+if (load < (a.max_concurrent ?? 5) && load < bestLoad) { best = a; bestLoad = load; }
+}
+return best; // 全满返回 null -> 排队, 谁先回复谁接
+}
+function atAgent(agent: any) {
+return agent?.feishu_open_id
+? `<at user_id="${agent.feishu_open_id}">${agent.display_name || "客服"}</at>`
+: `<at user_id="all">所有人</at>`;
+}
+async function sessionAgent(sess: any) {
+if (!sess?.assigned_agent_id) return null;
+const { data } = await (await getDb()).from("support_agents").select("*")
+.eq("id", sess.assigned_agent_id).maybeSingle();
+return data;
 }
 // 飞书事件加密解密 (AES-256-CBC, key=sha256(encrypt_key), iv=密文前16字节)
 async function feishuDecrypt(encrypt: string): Promise<any> {
@@ -122,6 +162,45 @@ let text = "";
 try { text = JSON.parse(ev.message.content || "{}").text || "";} catch (_) { /* ignore */}
 text = text.replace(/@_user_\d+/g, "").trim();
 if (!text) return json({ ok: true});
+// 发送者身份: 客服按飞书 open_id 认人(工号绑定), 未绑定者记候选供后台绑定
+const senderOpenId = ev.sender?.sender_id?.open_id || "";
+const senderUnionId = ev.sender?.sender_id?.union_id || "";
+let senderAgent = await agentByOpenId(senderOpenId);
+if (senderOpenId && !senderAgent) {
+try { await (await getDb()).from("support_agent_candidates").upsert({
+feishu_open_id: senderOpenId, feishu_union_id: senderUnionId || null,
+last_seen_at: new Date().toISOString(), last_text: text.slice(0, 200)}); } catch (_) {}
+}
+const bindM = text.match(/^绑定客服\s*([A-Za-z0-9]{6,12})$/);
+if (bindM) {
+const hash = await sha256(bindM[1].toUpperCase());
+const db = await getDb();
+const { data: target } = await db.from("support_agents").select("*")
+.eq("bind_code_hash", hash).eq("status", "active").maybeSingle();
+if (!target || !senderOpenId) {
+if (feishuConfigured) await feishuSend("绑定失败：绑定码不对或已用过，请在后台重新生成绑定码后再发「绑定客服 绑定码」。").catch(() => {});
+return json({ ok: true, matched: false, bind: false});
+}
+if (senderAgent && senderAgent.id !== target.id) {
+if (feishuConfigured) await feishuSend(`你已绑定工号 ${senderAgent.agent_no}，一个飞书账号只能绑一个工号。换绑请先在后台解绑。`).catch(() => {});
+return json({ ok: true, matched: false, bind: false});
+}
+const { error: bindErr } = await db.from("support_agents").update({
+feishu_open_id: senderOpenId, feishu_union_id: senderUnionId || null,
+bind_code_hash: null, bound_at: new Date().toISOString(),
+last_seen_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+}).eq("id", target.id);
+if (bindErr) {
+if (feishuConfigured) await feishuSend("绑定失败：这个飞书账号可能已绑其他工号，请在后台检查。").catch(() => {});
+return json({ ok: true, matched: false, bind: false});
+}
+if (feishuConfigured) await feishuSend(`绑定成功：${target.display_name}，工号 ${target.agent_no}。以后转人工会按在接量分配并 @ 你，引用回复用户消息即可接待。`).catch(() => {});
+return json({ ok: true, matched: true, bind: true, agentNo: target.agent_no});
+}
+if (senderAgent) {
+try { await (await getDb()).from("support_agents")
+.update({ last_seen_at: new Date().toISOString()}).eq("id", senderAgent.id); } catch (_) {}
+}
 
 // 定位会话: 1) #S-XXXXXX 前缀 2) 引用回复机器人消息 (parent_id)
 let sess: any = null, reply = text;
@@ -133,6 +212,14 @@ sess = (await (await getDb()).from("support_sessions").select("*").eq("code", m[
 const { data: orig} = await (await getDb()).from("support_messages")
 .select("session_id").eq("feishu_message_id", ev.message.parent_id).maybeSingle();
 if (orig) sess = (await (await getDb()).from("support_sessions").select("*").eq("id", orig.session_id).maybeSingle()).data;
+}
+// 已有客服完成绑定后, 未绑定/已停用成员不能冒充客服回复或结束会话
+if (sess && (!senderAgent || senderAgent.status !== "active")) {
+const agents = await listAgents();
+if (agents.some((a: any) => a.feishu_open_id)) {
+if (feishuConfigured) await feishuSend("你还没绑定客服工号，回复不会送达用户。请让管理员在后台为你建工号并生成绑定码，在群里发「绑定客服 绑定码」完成绑定。").catch(() => {});
+return json({ ok: true, matched: false, unbound: true});
+}
 }
 if (sess && /^(结束对话|结束人工|结束接待)$/.test(reply)) {
 await closeHuman(sess, "agent");
@@ -154,9 +241,22 @@ const { data: dup } = await (await getDb()).from("support_messages")
 .select("id").eq("feishu_message_id", ev.message.message_id).eq("sender", "agent").maybeSingle();
 if (dup) return json({ ok: true, matched: true, deduped: true});
 }
+// 排队会话谁先回复谁接: 认领并固定工号
+if (senderAgent && !sess.assigned_agent_id) {
+await (await getDb()).from("support_sessions").update({
+assigned_agent_id: senderAgent.id, agent_no: senderAgent.agent_no,
+assigned_at: new Date().toISOString(),
+}).eq("id", sess.id);
+sess = { ...sess, assigned_agent_id: senderAgent.id, agent_no: senderAgent.agent_no };
+await (await getDb()).from("support_messages").insert({
+session_id: sess.id, sender: "system",
+content: `已为您转接人工客服 · 工号 ${senderAgent.agent_no}`,
+});
+}
 const { error: insErr } = await (await getDb()).from("support_messages").insert({
 session_id: sess.id, sender: "agent", content: reply.slice(0, 1000),
 feishu_message_id: ev.message.message_id || null,
+agent_id: senderAgent?.id || sess.assigned_agent_id || null,
 });
 if (insErr) return json({ ok: true, matched: true, deduped: true}); // 唯一索引拦并发重试
 await (await getDb()).from("support_sessions").update({ last_agent_at: new Date().toISOString()}).eq("id", sess.id);
@@ -217,8 +317,10 @@ const after = Math.max(0, parseInt(u.searchParams.get("after") || "0") || 0);
 const { data} = await (await getDb()).from("support_messages")
 .select("id,sender,content,created_at")
 .eq("session_id", sess.id).gt("id", after).order("id").limit(100);
+const curAgent = await sessionAgent(sess);
 return json({ ok: true, messages: data?? [], feishuConfigured,
 humanStatus: sess.human_status || "bot", agentNo: sess.agent_no || null,
+agentName: curAgent?.display_name || null,
 rating: sess.rating ?? null});
 }
 
@@ -226,22 +328,37 @@ if (path === "/human/start" && req.method === "POST") {
 const b = await req.json().catch(() => ({}));
 const sess = await getSession(clean(b.sessionCode, 20), clean(b.visitorSecret, 100));
 if (!sess) return json({ error: "会话无效，请刷新重试"}, 401);
-if (sess.human_status === "human" && sess.agent_no)
-return json({ ok: true, agentNo: sess.agent_no, humanStatus: "human", feishuConfigured});
-const agentNo = String(1000 + Math.floor(Math.random() * 9000));
+if (sess.human_status === "human" && sess.agent_no) {
+const cur = await sessionAgent(sess);
+return json({ ok: true, agentNo: sess.agent_no, agentName: cur?.display_name || null, humanStatus: "human", feishuConfigured});
+}
+const agent = await pickAgent();
 const db = await getDb();
 await db.from("support_sessions").update({
-human_status: "human", agent_no: agentNo, closed_by: null, closed_at: null,
+human_status: "human", agent_no: agent?.agent_no || null,
+assigned_agent_id: agent?.id || null,
+assigned_at: agent ? new Date().toISOString() : null,
+closed_by: null, closed_at: null,
 rating: null, rating_comment: "", rated_at: null,
 }).eq("id", sess.id);
+if (agent) {
+await db.from("support_agents").update({ last_assigned_at: new Date().toISOString()}).eq("id", agent.id);
+await db.from("support_messages").insert([
+{ session_id: sess.id, sender: "system",
+  content: `已为您转接人工客服 · 工号 ${agent.agent_no}` },
+{ session_id: sess.id, sender: "agent", agent_id: agent.id,
+  content: `您好，我是 Aimely 官方客服，工号 ${agent.agent_no}。很高兴为您服务，请把您遇到的问题告诉我，我会认真帮您处理。` },
+]);
+} else {
 await db.from("support_messages").insert({
-session_id: sess.id, sender: "agent",
-content: `您好，我是 Aimely 官方客服，工号 ${agentNo}。很高兴为您服务，请把您遇到的问题告诉我，我会认真帮您处理。`,
+session_id: sess.id, sender: "system",
+content: "已为您转接人工客服，客服接入后会显示工号，请稍等片刻，把问题先发给我也可以。",
 });
-if (feishuConfigured) {
-await feishuSend(`<at user_id="all">所有人</at> 【Aimely客服】有用户转人工啦（会话 ${sess.code}，工号 ${agentNo}），请引用回复用户消息接待，结束时引用回复「结束对话」。`).catch(() => {});
 }
-return json({ ok: true, agentNo, humanStatus: "human", feishuConfigured});
+if (feishuConfigured) {
+await feishuSend(`${atAgent(agent)} 【Aimely客服】有用户转人工啦（会话 ${sess.code}${agent ? "，已分配工号 "+agent.agent_no : "，待认领"}），请引用回复用户消息接待，结束时引用回复「结束对话」。`).catch(() => {});
+}
+return json({ ok: true, agentNo: agent?.agent_no || null, agentName: agent?.display_name || null, humanStatus: "human", feishuConfigured});
 }
 
 if (path === "/human/end" && req.method === "POST") {

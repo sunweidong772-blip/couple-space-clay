@@ -62,6 +62,7 @@ class _State extends State<CustomerServicePage> {
   bool _ratingMode = false; // 已结束, 待评分
   bool _feishuReady = false;
   String? _agentNo;
+  String? _agentName;
   int _stars = 5;
   String? _sessionCode;
   String? _sessionSecret;
@@ -159,8 +160,16 @@ class _State extends State<CustomerServicePage> {
       final d = jsonDecode(r.body) as Map<String, dynamic>;
       if (d['ok'] != true) return;
       _feishuReady = d['feishuConfigured'] == true;
-      if (d['agentNo'] != null) _agentNo = '${d['agentNo']}';
       var changed = false;
+      // 转接/认领后工号姓名变了: 头部头像+工号立刻刷新
+      if (d['agentNo'] != null && '${d['agentNo']}' != _agentNo) {
+        _agentNo = '${d['agentNo']}';
+        changed = true;
+      }
+      if (d['agentName'] != null && '${d['agentName']}' != _agentName) {
+        _agentName = '${d['agentName']}';
+        changed = true;
+      }
       for (final m in (d['messages'] as List?) ?? []) {
         final id = (m['id'] as num?)?.toInt() ?? 0;
         if (id > _lastMsgId) _lastMsgId = id;
@@ -214,7 +223,8 @@ class _State extends State<CustomerServicePage> {
         _msgs.add(_Msg('真人通道暂时没接上，留言会先保存；急事进官方 QQ 群 $aimelyOfficialGroup 哦',
             _Kind.system));
       } else {
-        _agentNo = '${d['agentNo']}';
+        _agentNo = d['agentNo']?.toString();
+        _agentName = d['agentName']?.toString();
         _feishuReady = d['feishuConfigured'] == true;
         if (!_feishuReady) {
           _msgs.add(_Msg('真人通道开通中，你的留言会保存下来，看到后就在这里回复你哦', _Kind.system));
@@ -287,6 +297,7 @@ class _State extends State<CustomerServicePage> {
     _lastMsgId = 0;
     _seenIds.clear();
     _agentNo = null;
+    _agentName = null;
     _comment.clear();
     if (!mounted) return;
     setState(() {
@@ -495,7 +506,27 @@ class _State extends State<CustomerServicePage> {
                   borderRadius: BorderRadius.circular(24),
                   border: Border.all(color: cuteInk, width: 2.2)),
               child: Row(children: [
-                _avatar(human ? _Kind.human : _Kind.bot, 58),
+                Stack(clipBehavior: Clip.none, children: [
+                  _avatar(human ? _Kind.human : _Kind.bot, 58),
+                  if (human && _agentNo != null)
+                    Positioned(
+                      right: -8,
+                      bottom: -6,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 7, vertical: 2),
+                        decoration: BoxDecoration(
+                            color: cutePink,
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: Colors.white, width: 2)),
+                        child: Text('工号 $_agentNo',
+                            style: const TextStyle(
+                                fontFamily: 'ZCOOLKuaiLe',
+                                fontSize: 11,
+                                color: Colors.white)),
+                      ),
+                    ),
+                ]),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(
@@ -503,7 +534,7 @@ class _State extends State<CustomerServicePage> {
                       children: [
                         Text(
                             human
-                                ? 'Aimely 官方客服${_agentNo == null ? '' : ' · 工号 $_agentNo'}'
+                                ? '${_agentName ?? 'Aimely 官方客服'}${_agentNo == null ? ' · 正在接入' : ' · 工号 $_agentNo'}'
                                 : 'Aimely 客服小me',
                             style: TextStyle(
                                 fontFamily: 'ZCOOLKuaiLe',
