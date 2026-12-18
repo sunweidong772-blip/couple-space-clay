@@ -283,7 +283,7 @@ begin
   if not exists (select 1 from public.support_agents where agent_no='1314')
      and exists (select 1 from public.support_agents where agent_no in ('0001','1001')) then
     update public.support_agents
-       set agent_no='1314', role='gm', display_name='Aimely总经理',
+       set agent_no='1314', role='founder', display_name='Aimely创始人',
            accepting=false, max_concurrent=50,
            note='总经理, 后台生成绑定码后在飞书群发「绑定客服 绑定码」完成绑定',
            updated_at=now()
@@ -295,7 +295,7 @@ begin
     update public.support_agents set role='agent', updated_at=now()
      where role='gm' and agent_no<>'1314';
     update public.support_agents
-       set role='gm', display_name='Aimely总经理', accepting=false,
+       set role='founder', display_name='Aimely创始人', accepting=false,
            max_concurrent=50, updated_at=now()
      where agent_no='1314';
   end if;

@@ -99,6 +99,8 @@ const canAccessSession = (a: any, sess: any) =>
   !!a && (isManager(a) || !sess.assigned_agent_id || sess.assigned_agent_id === a.id);
 const canAccessTicket = (a: any, t: any) =>
   !!a && (isManager(a) || !t.assigned_agent_id || t.assigned_agent_id === a.id);
+const transferCopy = (agent: any) =>
+`您的问题已由${ROLE_LABEL[roleOf(agent)]}[工号${agent.agent_no}]接起，接下来由 ta 继续为您服务，请您放心。`;
 function welcomeOf(agent: any) {
 const r = roleOf(agent);
 if (r === "founder") return `您好，我是 Aimely 创始人，工号 ${agent.agent_no}。您的问题我来亲自处理，请把情况详细告诉我，一定给您一个满意的答复。`;
@@ -410,9 +412,7 @@ closed_by: null, closed_at: null,
 }).eq("id", sess.id);
 await db2.from("support_messages").insert([
 { session_id: sess.id, sender: "system",
-  content: roleOf(senderAgent) === "founder"
-    ? `创始人已接入本次对话 · 工号 ${senderAgent.agent_no}，接下来由创始人亲自为您处理，原客服已退出本次接待。`
-    : `已为您转接人工客服 · 工号 ${senderAgent.agent_no}` },
+  content: transferCopy(senderAgent) },
 { session_id: sess.id, sender: "agent", agent_id: senderAgent.id,
   content: welcomeOf(senderAgent) },
 ]);
@@ -444,9 +444,7 @@ assigned_at: new Date().toISOString(), closed_by: null, closed_at: null,
 }).eq("id", sess.id);
 await db3.from("support_messages").insert([
 { session_id: sess.id, sender: "system",
-  content: roleOf(target) === "founder"
-    ? `已为您转接创始人 · 工号 ${target.agent_no}`
-    : `已为您转接人工客服 · 工号 ${target.agent_no}` },
+  content: transferCopy(target) },
 { session_id: sess.id, sender: "agent", agent_id: target.id, content: welcomeOf(target) },
 ]);
 if (feishuConfigured) await feishuSend(`${atAgent(target)} 会话 ${sess.code} 已转接给你（${ROLE_LABEL[roleOf(target)]}工号 ${target.agent_no}），请引用回复用户消息接待。`).catch(() => {});
@@ -488,7 +486,7 @@ assigned_at: new Date().toISOString(),
 sess = { ...sess, assigned_agent_id: senderAgent.id, agent_no: senderAgent.agent_no };
 await (await getDb()).from("support_messages").insert({
 session_id: sess.id, sender: "system",
-content: `已为您转接人工客服 · 工号 ${senderAgent.agent_no}`,
+content: transferCopy(senderAgent),
 });
 }
 const { error: insErr } = await (await getDb()).from("support_messages").insert({
@@ -741,7 +739,7 @@ if (agent) {
 await db.from("support_agents").update({ last_assigned_at: new Date().toISOString()}).eq("id", agent.id);
 await db.from("support_messages").insert([
 { session_id: sess.id, sender: "system",
-  content: `已为您转接人工客服 · 工号 ${agent.agent_no}` },
+  content: transferCopy(agent) },
 { session_id: sess.id, sender: "agent", agent_id: agent.id,
   content: welcomeOf(agent) },
 ]);
