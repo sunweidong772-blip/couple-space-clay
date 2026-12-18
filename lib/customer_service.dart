@@ -835,10 +835,23 @@ class _State extends State<CustomerServicePage> {
                       for (var n = 1; n <= 5; n++)
                         GestureDetector(
                           onTap: () => setState(() => _stars = n),
-                          child: Icon(
-                            n <= _stars ? Icons.star : Icons.star_border,
-                            size: 40,
-                            color: const Color(0xFFFFB020),
+                          child: TweenAnimationBuilder<double>(
+                            key: ValueKey('star-$n-$_stars'),
+                            tween: Tween(begin: 0, end: 1),
+                            duration: Duration(milliseconds: 420 + n * 70),
+                            curve: Curves.elasticOut,
+                            builder: (_, t, child) => Transform.rotate(
+                              angle: (1 - t) * (n.isOdd ? -0.35 : 0.35),
+                              child: Transform.scale(
+                                  scale: 0.55 + 0.45 * t, child: child),
+                            ),
+                            child: SizedBox(
+                              width: 52,
+                              height: 52,
+                              child: CustomPaint(
+                                  painter: _StickerStarPainter(
+                                      lit: n <= _stars)),
+                            ),
                           ),
                         ),
                     ],
@@ -975,4 +988,75 @@ class _State extends State<CustomerServicePage> {
       ),
     );
   }
+}
+
+// 贴纸风评分星星: 粗描边+白边+小脸腮红, 点亮金黄/未点亮奶油灰
+class _StickerStarPainter extends CustomPainter {
+  _StickerStarPainter({required this.lit});
+  final bool lit;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = Offset(size.width / 2, size.height / 2);
+    final r = size.width / 2 - 4;
+    Path star(double scale) {
+      final path = Path();
+      for (var i = 0; i < 10; i++) {
+        final rad = i.isEven ? r * scale : r * 0.52 * scale;
+        final a = -pi / 2 + i * pi / 5;
+        final pt = Offset(c.dx + rad * cos(a), c.dy + rad * sin(a));
+        i == 0 ? path.moveTo(pt.dx, pt.dy) : path.lineTo(pt.dx, pt.dy);
+      }
+      return path..close();
+    }
+    // 白边贴纸底
+    canvas.drawPath(star(1.08),
+        Paint()..color = Colors.white..style = PaintingStyle.fill);
+    canvas.drawPath(
+        star(1.08),
+        Paint()
+          ..color = cuteInk
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.4
+          ..strokeJoin = StrokeJoin.round);
+    // 星体
+    canvas.drawPath(
+        star(0.92),
+        Paint()
+          ..color = lit ? const Color(0xFFFFC93C) : const Color(0xFFEDE6DA)
+          ..style = PaintingStyle.fill);
+    canvas.drawPath(
+        star(0.92),
+        Paint()
+          ..color = cuteInk
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.2
+          ..strokeJoin = StrokeJoin.round);
+    // 小脸
+    final eye = Paint()..color = cuteInk;
+    canvas.drawCircle(Offset(c.dx - 5, c.dy - 1), 1.9, eye);
+    canvas.drawCircle(Offset(c.dx + 5, c.dy - 1), 1.9, eye);
+    final mouth = Path()
+      ..moveTo(c.dx - 3.5, c.dy + 3.5)
+      ..quadraticBezierTo(c.dx, c.dy + (lit ? 7 : 5), c.dx + 3.5, c.dy + 3.5);
+    canvas.drawPath(
+        mouth,
+        Paint()
+          ..color = cuteInk
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.8
+          ..strokeCap = StrokeCap.round);
+    if (lit) {
+      final blush = Paint()..color = const Color(0xFFFF9EBB);
+      canvas.drawOval(
+          Rect.fromCenter(
+              center: Offset(c.dx - 10, c.dy + 3), width: 7, height: 4.5),
+          blush);
+      canvas.drawOval(
+          Rect.fromCenter(
+              center: Offset(c.dx + 10, c.dy + 3), width: 7, height: 4.5),
+          blush);
+    }
+  }
+  @override
+  bool shouldRepaint(_StickerStarPainter old) => old.lit != lit;
 }
