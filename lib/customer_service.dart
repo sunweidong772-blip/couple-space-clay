@@ -391,15 +391,14 @@ class _State extends State<CustomerServicePage> {
   }
 
   Future<void> _submitRating({bool skip = false}) async {
-    if (!skip) {
-      setState(() => _sending = true);
-      await _supportPost('/rating', {
-        'sessionCode': _sessionCode,
-        'visitorSecret': _sessionSecret,
-        'score': _stars,
-        'comment': _comment.text.trim(),
-      });
-    }
+    setState(() => _sending = true);
+    await _supportPost('/rating', {
+      'sessionCode': _sessionCode,
+      'visitorSecret': _sessionSecret,
+      if (skip) 'skip': true,
+      if (!skip) 'score': _stars,
+      if (!skip) 'comment': _comment.text.trim(),
+    });
     // 交回小me: 清人工会话, 下次转人工是新会话新工号
     _poll?.cancel();
     final prefs = await SharedPreferences.getInstance();

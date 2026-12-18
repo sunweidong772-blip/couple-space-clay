@@ -848,10 +848,21 @@ if (path === "/rating" && req.method === "POST") {
 const b = await req.json().catch(() => ({}));
 const sess = await getSession(clean(b.sessionCode, 20), clean(b.visitorSecret, 100));
 if (!sess) return json({ error: "会话无效"}, 401);
-const score = Math.round(Number(b.score) || 0);
-if (score < 1 || score > 5) return json({ error: "评分需为 1-5 星"}, 400);
 if (sess.human_status !== "closed") return json({ error: "对话结束后才能评分"}, 409);
 if (sess.rating) return json({ ok: true, alreadyRated: true, rating: sess.rating});
+if (b.skip === true) { // 跳过评价: 机器人推飞书未评价, 只推一次
+if (sess.rating_comment === "__skipped__") return json({ ok: true, skipped: true, already: true});
+await (await getDb()).from("support_sessions").update({
+rating_comment: "__skipped__", rated_at: new Date().toISOString(),
+}).eq("id", sess.id);
+if (feishuConfigured) {
+const agent = await sessionAgent(sess);
+await feishuSend(`${atAgent(agent)} 【Aimely客服评分】会话 ${sess.code}（工号 ${sess.agent_no || "-"}）用户跳过评价，未评价。`).catch(() => {});
+}
+return json({ ok: true, skipped: true});
+}
+const score = Math.round(Number(b.score) || 0);
+if (score < 1 || score > 5) return json({ error: "评分需为 1-5 星"}, 400);
 const comment = clean(b.comment, 300);
 await (await getDb()).from("support_sessions").update({
 rating: score, rating_comment: comment, rated_at: new Date().toISOString(),
