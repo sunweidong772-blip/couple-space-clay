@@ -11,6 +11,7 @@ import 'dart:ui' as ui;
 
 import 'package:android_intent_plus/android_intent.dart';
 import 'package:battery_plus/battery_plus.dart';
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -224,10 +225,12 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   String _welcomeEmailSentFor = ''; // 本地标记(按邮箱): 欢迎邮件只触发一次
   // 对方同步过来的真实状态 (绑定+对方开着 App 时更新)
   String partnerWifi = '';
+  String partnerNetwork = ''; // wifi/mobile/ethernet/none, ''=还没同步到
   int? partnerBattery;
   bool partnerCharging = false;
   double? partnerLat, partnerLng, myLat, myLng;
   String myWifi = '';
+  String myNetwork = ''; // wifi/mobile/ethernet/none, 不持久化冒充实时
   // 步数(本机传感器真读) / 天气(Open-Meteo 按位置真查) / 轨迹(定位点真记录)
   int? mySteps;
   int? partnerSteps;
@@ -282,8 +285,41 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   }
   final List<ChatItem> timeline = [];
 
-  String get partnerWifiLabel =>
-      bound && partnerWifi.isNotEmpty ? partnerWifi : (bound ? '等待对方同步' : '绑定后显示');
+  /// 对方网络一句话: WiFi 显示名字, 不是 WiFi 只说移动网络在线, 不分几G
+  String get partnerNetworkLabel {
+    if (!bound) return '绑定后显示';
+    switch (partnerNetwork) {
+      case 'wifi':
+        return partnerWifi.isNotEmpty ? 'WiFi「$partnerWifi」' : 'WiFi在线';
+      case 'mobile':
+        return '移动网络在线';
+      case 'ethernet':
+        return '有线网络在线';
+      case 'none':
+        return '无网络';
+      default:
+        // 旧版对方只发 wifi 名: 有名字才显示, 没有不拿旧值冒充
+        return partnerWifi.isNotEmpty ? 'WiFi「$partnerWifi」' : '等待对方同步';
+    }
+  }
+  /// 首页网络格主行/副行, 排版: 主行状态, 副行 WiFi 名或对方网络
+  String get partnerNetworkValue {
+    if (!bound) return '--';
+    switch (partnerNetwork) {
+      case 'wifi': return 'WiFi在线';
+      case 'mobile': return '移动网络在线';
+      case 'ethernet': return '有线在线';
+      case 'none': return '无网络';
+      default: return partnerWifi.isNotEmpty ? 'WiFi在线' : '--';
+    }
+  }
+  String get partnerNetworkSub {
+    if (!bound) return '绑定后显示';
+    if (partnerNetwork == 'wifi' || (partnerNetwork.isEmpty && partnerWifi.isNotEmpty)) {
+      return partnerWifi.isNotEmpty ? partnerWifi : '对方网络';
+    }
+    return partnerNetwork.isEmpty ? '等待对方同步' : '对方网络';
+  }
   double? get distanceKm {
     if (myLat == null || partnerLat == null) return null;
     return Geolocator.distanceBetween(myLat!, myLng!, partnerLat!, partnerLng!) / 1000;
@@ -978,7 +1014,8 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     _syncCursor = p.getInt('syncCursor') ?? 0;
     _syncCursorInit = p.getBool('syncCursorInit') ?? false;
     _syncRewindDone = p.getBool('syncRewindV1528') ?? false;
-    myWifi = p.getString('myWifi') ?? '';
+    myWifi = ''; // 网络状态不持久化, 旧 WiFi 名不许冒充实时
+    p.remove('myWifi');
     _lastOpenReportAt = p.getInt('lastOpenReportAt') ?? 0;
     if (!_syncRewindDone && _syncCursor > 0) {
       // v1.5.25 首次拉取把事件类(聊天)跳过却推进游标, 对方离线/
@@ -1088,7 +1125,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     await p.setInt('syncCursor', _syncCursor);
     await p.setBool('syncCursorInit', _syncCursorInit);
     await p.setBool('syncRewindV1528', true);
-    await p.setString('myWifi', myWifi);
+    await p.remove('myWifi');
     await p.setInt('lastOpenReportAt', _lastOpenReportAt);
     await p.setStringList('seenMids', seenMids.toList());
     await p.setStringList('declinedConsent', declinedConsent.toList());
@@ -1122,7 +1159,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     truthMyQ = ''; truthTaQ = ''; truthTaA = ''; truthMyA = '';
     startDay = null; coupleCode = ''; partnerConfirmed = false; partnerPhone = '';
     myCode = _randomCode(); myCodeAt = DateTime.now().millisecondsSinceEpoch;
-    partnerWifi = ''; partnerBattery = null; partnerCharging = false;
+    partnerWifi = ''; partnerNetwork = ''; partnerBattery = null; partnerCharging = false;
     partnerLat = null; partnerLng = null; partnerSteps = null; partnerWeather = '';
     partnerOnline = false; syncConnected = false;
     _syncCursor = 0; _syncCursorInit = false; dbSyncOk = false;
@@ -1799,6 +1836,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       ta = '';
       partnerOnline = false;
       partnerWifi = '';
+      partnerNetwork = '';
       partnerBattery = null;
       partnerCharging = false;
       partnerLat = null;
@@ -1976,6 +2014,10 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   void _startSync() {
     if (coupleCode.isEmpty) return;
     _startBatteryWatch();
+    // 网络切换立刻重新采集上报: WiFi 切移动网络对方马上看到, 不等每分钟定时
+    _connSub ??= Connectivity().onConnectivityChanged.listen((_) {
+      refreshMyStatus();
+    });
     SyncService.I.onPublish = _broadcastSync;
     SyncService.I.statusProvider = () => {
           'gender': myGender,
@@ -1983,6 +2025,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
           'taCall': taCall,
           // 双方同意才同步: 自动报备管 WiFi/电量, 定位共享管位置
           'wifi': consentEffective('自动报备') ? myWifi : '',
+          'network': consentEffective('自动报备') ? myNetwork : '',
           'battery': consentEffective('自动报备') ? _myBattery : null,
           'charging': consentEffective('自动报备') && _myCharging,
           'lat': consentEffective('定位共享') ? myLat : null,
@@ -2022,6 +2065,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   int? _myBattery;
   bool _myCharging = false;
   StreamSubscription<BatteryState>? _batterySub;
+  StreamSubscription<List<ConnectivityResult>>? _connSub;
   Timer? _batteryTimer;
   int _lastPartnerStatusTs = 0; // 状态时间戳守卫: 旧状态不许覆盖新电量
 
@@ -2117,8 +2161,13 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
           startDay = DateTime.tryParse(sdRaw);
           if (startDay != null) save();
         }
-        if (m['wifi'] is String && (m['wifi'] as String).isNotEmpty) {
-          partnerWifi = m['wifi'] as String;
+        // wifi 为空也要清: 对方切到移动网络后旧 WiFi 名不许残留假实时
+        if (m.containsKey('wifi')) {
+          partnerWifi = (m['wifi'] as String? ?? '').trim();
+        }
+        if (m['network'] is String) {
+          partnerNetwork = m['network'] as String;
+          if (partnerNetwork != 'wifi') partnerWifi = '';
         }
         if (m['battery'] is num) partnerBattery = (m['battery'] as num).toInt();
         partnerCharging = m['charging'] == true;
@@ -2513,13 +2562,32 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   /// 采集本机真实状态: WiFi 名 / 电量 / 位置(已授权时), 同步给对方
   Future<void> refreshMyStatus({bool report = false}) async {
     try {
-      final wifi = await NetworkInfo().getWifiName();
-      final clean = (wifi ?? '').replaceAll('"', '').trim();
-      if (clean.isNotEmpty && clean != '<unknown ssid>') {
-        if (report && clean != myWifi && consentEffective('自动报备')) {
-          SyncService.I.publishReport('$displayMe 连接了 WiFi「$clean」');
+      // 先判真实连接方式 (只需普通网络状态权限, 不分几G、不加电话权限)
+      final results = await Connectivity().checkConnectivity();
+      if (results.contains(ConnectivityResult.wifi)) {
+        myNetwork = 'wifi';
+      } else if (results.contains(ConnectivityResult.mobile)) {
+        myNetwork = 'mobile';
+      } else if (results.contains(ConnectivityResult.ethernet)) {
+        myNetwork = 'ethernet';
+      } else if (results.contains(ConnectivityResult.none)) {
+        myNetwork = 'none';
+      } else if (results.isNotEmpty) {
+        myNetwork = 'mobile'; // vpn/其它: 底层多为移动数据, 只说移动网络在线
+      }
+      if (myNetwork == 'wifi') {
+        final wifi = await NetworkInfo().getWifiName();
+        final clean = (wifi ?? '').replaceAll('"', '').trim();
+        if (clean.isNotEmpty && clean != '<unknown ssid>') {
+          if (report && clean != myWifi && consentEffective('自动报备')) {
+            SyncService.I.publishReport('$displayMe 连接了 WiFi「$clean」');
+          }
+          myWifi = clean;
+        } else {
+          myWifi = ''; // 在 WiFi 上但读不到名字, 不拿旧名字冒充
         }
-        myWifi = clean;
+      } else {
+        myWifi = ''; // 不是 WiFi 立即清旧名, 对方只看到移动网络在线
       }
     } catch (_) {}
     try {
@@ -3644,23 +3712,24 @@ class HomePage extends StatelessWidget {
                         ),
                         const SizedBox(height: 16),
                         Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceAround,
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            _Stat(Icons.directions_walk,
+                            Expanded(child: _Stat(Icons.directions_walk,
                                 s.bound && s.partnerSteps != null ? '${s.partnerSteps}' : '--',
-                                '对方步数'),
-                            _Stat(Icons.battery_charging_full,
+                                '对方步数')),
+                            Expanded(child: _Stat(Icons.battery_charging_full,
                                 s.bound && s.partnerBattery != null ? '${s.partnerBattery}%' : '--',
-                                s.bound && s.partnerCharging ? '充电中' : '对方电量'),
-                            // 通用 WiFi: 标题 WiFi, 下面是对方正在连接的 WiFi 名
-                            _Stat(Icons.wifi, 'WiFi', s.partnerWifiLabel),
-                            _Stat(Icons.wb_sunny_outlined,
+                                s.bound && s.partnerCharging ? '充电中' : '对方电量')),
+                            // 网络: WiFi在线+名字 / 移动网络在线, 不分几G
+                            Expanded(child: _Stat(Icons.wifi,
+                                s.partnerNetworkValue, s.partnerNetworkSub)),
+                            Expanded(child: _Stat(Icons.wb_sunny_outlined,
                                 s.bound && s.partnerWeather.isNotEmpty
                                     ? s.partnerWeather.split(' ').last
                                     : '--',
                                 s.bound && s.partnerWeather.isNotEmpty
                                     ? s.partnerWeather.split(' ').first
-                                    : '对方天气'),
+                                    : '对方天气')),
                           ],
                         ),
                         const SizedBox(height: 8),
@@ -4793,7 +4862,7 @@ class LocationPage extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  '电量 ${Store.I.partnerBattery ?? '--'}%${Store.I.partnerCharging ? ' 充电中' : ''} · WiFi：${Store.I.partnerWifiLabel}\n${Store.I.partnerStatusFreshLabel}',
+                  '电量 ${Store.I.partnerBattery ?? '--'}%${Store.I.partnerCharging ? ' 充电中' : ''} · 网络：${Store.I.partnerNetworkLabel}\n${Store.I.partnerStatusFreshLabel}',
                   style: const TextStyle(color: subInk),
                 ),
                 const SizedBox(height: 14),
@@ -5436,7 +5505,7 @@ class _BindPageState extends State<BindPage> {
                           style: const TextStyle(
                               color: subInk, fontSize: 12)),
                       const SizedBox(height: 4),
-                      Text('对方 WiFi：${s.partnerWifiLabel}',
+                      Text('对方网络：${s.partnerNetworkLabel}',
                           style: const TextStyle(color: subInk)),
                       Text(
                           '我是${s.myGenderLabel} · Ta 是${s.partnerGenderLabel}${s.partnerCallMe.isNotEmpty ? ' · Ta 称呼你为「${s.partnerCallMe}」' : ''}',
@@ -5718,7 +5787,7 @@ class _AuthPageState extends State<AuthPage> {
           }),
           _row(
               'WiFi 名称',
-              '安卓规定读 WiFi 名要定位权限。当前本机 WiFi：${s.myWifi.isEmpty ? '未读到（开定位后刷新）' : s.myWifi}；对方 WiFi：${s.partnerWifiLabel}',
+              '安卓规定读 WiFi 名要定位权限。当前本机 WiFi：${s.myWifi.isEmpty ? '未读到（开定位后刷新）' : s.myWifi}；对方网络：${s.partnerNetworkLabel}',
               s.myWifi.isEmpty ? '待读取' : '已读取', () async {
             await Permission.locationWhenInUse.request();
             await s.refreshMyStatus();
