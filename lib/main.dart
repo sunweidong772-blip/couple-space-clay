@@ -2786,12 +2786,21 @@ class AlbumPhoto {
   final bool mine;
   final String caption;
   final String thumbB64;
+  // 缩略图字节缓存: 旧版每次 build 都 base64Decode 出新 Uint8List,
+  // Image.memory 缓存未命中重新解码, 同步通知一来整页照片一闪一闪
+  static final _thumbCache = <String, Uint8List?>{};
   Uint8List? get thumbBytes {
+    final key = '$id:${thumbB64.length}:${thumbB64.hashCode}';
+    if (_thumbCache.containsKey(key)) return _thumbCache[key];
+    Uint8List? bytes;
     try {
-      return base64Decode(thumbB64);
+      bytes = base64Decode(thumbB64);
     } catch (_) {
-      return null;
+      bytes = null;
     }
+    if (_thumbCache.length > 200) _thumbCache.clear();
+    _thumbCache[key] = bytes;
+    return bytes;
   }
 
   AlbumPhoto copyWith({bool? mine}) => AlbumPhoto(
@@ -6745,10 +6754,12 @@ class _AlbumPageState extends State<AlbumPage> {
       if (picked == null || !mounted) return;
       final bytes = await picked.readAsBytes();
       if (!mounted) return;
+      // 控制器必须在 builder 外创建: 写在 builder 里每次重绘(键盘弹起/
+      // 同步通知)都会新建空控制器, 用户打的字被清掉 (东东实测 0/40)
+      final ctrl = TextEditingController();
       final caption = await showDialog<String>(
         context: context,
         builder: (dctx) {
-          final ctrl = TextEditingController();
           return AlertDialog(
             backgroundColor: const Color(0xFFFFF9FB),
             shape:
@@ -6757,6 +6768,7 @@ class _AlbumPageState extends State<AlbumPage> {
                 style: TextStyle(fontWeight: FontWeight.w900, color: ink)),
             content: TextField(
               controller: ctrl,
+              autofocus: true,
               maxLength: 40,
               decoration: cuteInput('比如：第一次一起看海（可不填）'),
             ),
@@ -6774,6 +6786,7 @@ class _AlbumPageState extends State<AlbumPage> {
           );
         },
       );
+      ctrl.dispose();
       if (caption == null || !mounted) return;
       setState(() => _busy = true);
       final msg = await Store.I.addAlbumPhoto(bytes, caption);
@@ -6863,6 +6876,7 @@ class _AlbumPageState extends State<AlbumPage> {
                     final photo = s.album[i];
                     final thumb = photo.thumbBytes;
                     return GestureDetector(
+                      key: ValueKey(photo.id),
                       onTap: () =>
                           push(context, AlbumViewerPage(photo: photo)),
                       child: ClipRRect(
@@ -6871,7 +6885,9 @@ class _AlbumPageState extends State<AlbumPage> {
                           fit: StackFit.expand,
                           children: [
                             if (thumb != null)
-                              Image.memory(thumb, fit: BoxFit.cover)
+                              Image.memory(thumb,
+                                  fit: BoxFit.cover,
+                                  gaplessPlayback: true)
                             else
                               Container(color: pinkSoft),
                             if (s.albumFrame != '无相框')
@@ -6955,7 +6971,8 @@ class _AlbumViewerPageState extends State<AlbumViewerPage> {
           ClipRRect(
             borderRadius: BorderRadius.circular(28),
             child: bytes != null
-                ? Image.memory(bytes, fit: BoxFit.contain)
+                ? Image.memory(bytes,
+                    fit: BoxFit.contain, gaplessPlayback: true)
                 : Container(height: 300, color: pinkSoft),
           ),
           const SizedBox(height: 14),
