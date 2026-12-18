@@ -56,3 +56,4 @@ returns text[] language sql security definer set search_path = public as $$
 $$;
 revoke all on function public.member_recipients(text) from public, anon, authenticated;
 grant execute on function public.member_recipients(text) to service_role;
+notify pgrst, 'reload schema';
