@@ -99,6 +99,7 @@ const canAccessSession = (a: any, sess: any) =>
   !!a && (isManager(a) || !sess.assigned_agent_id || sess.assigned_agent_id === a.id);
 const canAccessTicket = (a: any, t: any) =>
   !!a && (isManager(a) || !t.assigned_agent_id || t.assigned_agent_id === a.id);
+const REVIEW_INVITE = "本次会话即将结束，能给您把问题解决好真的非常开心，方便的话给本次服务点五个小星星，您的鼓励就是我的最大动力。期待下次再见啦，拜拜～";
 const TAKEOVER_APOLOGY = "很抱歉我的同事未能解决您的问题，接下来由我继续为您服务，一定帮您处理好。请您稍等一分钟，我先看下您的问题；如方便，也请您再简单描述一下。";
 const transferCopy = (agent: any) =>
 `您的会话已由${ROLE_LABEL[roleOf(agent)]}[工号${agent.agent_no}]接起，接下来由 ta 继续为您服务，请您放心。`;
@@ -277,13 +278,13 @@ const db = await getDb();
 await db.from("support_sessions").update({
 human_status: "closed", closed_by: by, closed_at: new Date().toISOString(),
 }).eq("id", sess.id);
-await db.from("support_messages").insert({
-session_id: sess.id, sender: "system",
-content: (by === "agent"
-? "人工客服已结束本次对话，感谢您的耐心等待。方便的话，请为本次服务打个分哦。"
-: "您已结束本次人工对话，感谢您的使用。方便的话，请为本次服务打个分哦。")
-+ (durationText(sess) ? `本次接待时长 ${durationText(sess)}。` : ""),
-});
+const inviteMsgs: any[] = [
+{ session_id: sess.id, sender: "agent", agent_id: sess.assigned_agent_id || null,
+  content: REVIEW_INVITE },
+];
+if (durationText(sess)) inviteMsgs.push({ session_id: sess.id, sender: "system",
+  content: `本次接待时长 ${durationText(sess)}。` });
+await db.from("support_messages").insert(inviteMsgs);
 const freed = await sessionAgent(sess).catch(() => null);
 if (freed) await assignNextQueued(freed).catch(() => {});
 return { ...sess, human_status: "closed", closed_by: by };

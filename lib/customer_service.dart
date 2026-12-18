@@ -18,6 +18,8 @@ const aimelyOfficialGroup = '1109731425';
 const _csApi =
     'https://jduouhfpbcocthcgrvhd.supabase.co/functions/v1/aimely-cs/query';
 const _anonKey = 'sb_publishable_8Bfuno5NA5yiZwVbQBU6Hw_3uJ10yg6';
+const _reviewInvite =
+    '本次会话即将结束，能给您把问题解决好真的非常开心，方便的话给本次服务点五个小星星，您的鼓励就是我的最大动力。期待下次再见啦，拜拜～';
 const _supportApi =
     'https://jduouhfpbcocthcgrvhd.supabase.co/functions/v1/studio-support';
 
@@ -371,13 +373,17 @@ class _State extends State<CustomerServicePage> {
     if (yes != true || !mounted) return;
     setState(() => _sending = true);
     // 服务端失败/超时也必须能结束: 本地先交回评分, 不卡在人工模式
-    await _supportPost('/human/end', {
+    final d = await _supportPost('/human/end', {
       'sessionCode': _sessionCode,
       'visitorSecret': _sessionSecret,
     }).timeout(const Duration(seconds: 8), onTimeout: () => null);
     if (!mounted) return;
     setState(() {
       _sending = false;
+      // 服务端成功时邀好评由服务端发(轮询拉回); 失败本地补发, 不重复
+      if (d == null || d['ok'] != true) {
+        _msgs.add(_Msg(_reviewInvite, _Kind.human));
+      }
       _enterRating();
     });
     _pollHuman();
