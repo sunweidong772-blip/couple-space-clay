@@ -1,0 +1,29 @@
+name: Feishu list chats (temp)
+on: workflow_dispatch
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    env:
+      FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+      FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+    steps:
+      - name: List bot chats
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, urllib.request
+          def post(url, data, token=None):
+              h={'Content-Type':'application/json'}
+              if token: h['Authorization']=f'Bearer {token}'
+              req=urllib.request.Request(url,data=json.dumps(data).encode(),headers=h,method='POST')
+              with urllib.request.urlopen(req,timeout=30) as r: return json.loads(r.read())
+          def get(url, token):
+              req=urllib.request.Request(url,headers={'Authorization':f'Bearer {token}'})
+              with urllib.request.urlopen(req,timeout=30) as r: return json.loads(r.read())
+          t=post('https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal',{'app_id':os.environ['FEISHU_APP_ID'],'app_secret':os.environ['FEISHU_APP_SECRET']})
+          print('token code', t.get('code'), t.get('msg'))
+          token=t['tenant_access_token']
+          d=get('https://open.feishu.cn/open-apis/im/v1/chats?page_size=100',token)
+          print('chats code', d.get('code'), d.get('msg'))
+          for c in (d.get('data') or {}).get('items') or []:
+              print('CHAT', c.get('chat_id'), c.get('name'), c.get('chat_type'))
+          PYEOF
