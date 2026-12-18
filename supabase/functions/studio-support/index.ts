@@ -101,6 +101,7 @@ return json({ error: "bad token"}, 401);
 }
 const ev = body.event;
 if (body.header?.event_type!== "im.message.receive_v1" ||!ev?.message) return json({ ok: true});
+if (!FEISHU.token) return json({ error: "feishu token not configured" }, 401); // 没配Token前防伪造客服回复
 if (ev.sender?.sender_type === "app") return json({ ok: true}); // 机器人自己发的, 忽略
 let text = "";
 try { text = JSON.parse(ev.message.content || "{}").text || "";} catch (_) { /* ignore */}
