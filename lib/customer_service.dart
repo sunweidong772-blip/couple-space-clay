@@ -166,15 +166,15 @@ class _State extends State<CustomerServicePage> {
       _feishuReady = d['feishuConfigured'] == true;
       var changed = false;
       // 转接/认领后工号姓名变了: 头部头像+工号立刻刷新
-      if (d['agentNo'] != null && '${d['agentNo']}' != _agentNo) {
+      if (d['agentNo'] != null && '${d['agentNo']}' != 'null' && '${d['agentNo']}' != _agentNo) {
         _agentNo = '${d['agentNo']}';
         changed = true;
       }
-      if (d['agentName'] != null && '${d['agentName']}' != _agentName) {
+      if (d['agentName'] != null && '${d['agentName']}' != 'null' && '${d['agentName']}' != _agentName) {
         _agentName = '${d['agentName']}';
         changed = true;
       }
-      if (d['agentRole'] != null && '${d['agentRole']}' != _agentRole) {
+      if (d['agentRole'] != null && '${d['agentRole']}' != 'null' && '${d['agentRole']}' != _agentRole) {
         _agentRole = '${d['agentRole']}';
         changed = true;
       }
@@ -695,11 +695,15 @@ class _State extends State<CustomerServicePage> {
                       children: [
                         Text(
                             human
-                                ? '${_agentName ?? 'Aimely 官方客服'}${_agentNo == null ? ' · 正在接入' : ' · 工号 $_agentNo'}'
+                                ? (_agentNo == null || _agentNo == 'null'
+                                    ? '官方人工客服正在为您服务'
+                                    : '$_roleLabel · 工号$_agentNo 正在为您服务')
                                 : 'Aimely 客服小me',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                                 fontFamily: 'ZCOOLKuaiLe',
-                                fontSize: 21,
+                                fontSize: human ? 18 : 21,
                                 color: cuteInk)),
                         Row(children: [
                           _statusDot(true),
