@@ -241,6 +241,8 @@ class _State extends State<CustomerServicePage> {
   /// 提交工单: 投诉/退款/故障/账号/支付/其他, 后台与飞书同步处理
   Future<void> _submitTicket() async {
     var type = 'complaint';
+    var contactType = 'wechat';
+    final contactCtl = TextEditingController();
     final titleCtl = TextEditingController();
     final descCtl = TextEditingController();
     final ok = await showDialog<bool>(
@@ -267,6 +269,29 @@ class _State extends State<CustomerServicePage> {
               const SizedBox(height: 10),
               TextField(controller: descCtl, maxLines: 4,
                   decoration: const InputDecoration(hintText: '详细说说发生了什么')),
+              const SizedBox(height: 12),
+              const Align(alignment: Alignment.centerLeft,
+                  child: Text('联系方式（选一种，客服处理后联系你）')),
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final (v, label) in const [
+                  ('qq', 'QQ'), ('phone', '电话'),
+                  ('email', '邮箱'), ('wechat', '微信'),
+                ])
+                  ChoiceChip(
+                    label: Text(label),
+                    selected: contactType == v,
+                    onSelected: (_) => setLocal(() => contactType = v),
+                  ),
+              ]),
+              const SizedBox(height: 10),
+              TextField(controller: contactCtl,
+                  decoration: InputDecoration(hintText: switch (contactType) {
+                    'qq' => '填你的 QQ 号',
+                    'phone' => '填你的手机号',
+                    'email' => '填你的邮箱',
+                    _ => '填你的微信号',
+                  })),
             ]),
           ),
           actions: [
@@ -283,6 +308,10 @@ class _State extends State<CustomerServicePage> {
       setState(() => _msgs.add(_Msg('工单标题不能为空哦', _Kind.system)));
       return;
     }
+    if (contactCtl.text.trim().isEmpty) {
+      setState(() => _msgs.add(_Msg('请填一种联系方式，客服处理后好联系你哦', _Kind.system)));
+      return;
+    }
     setState(() => _sending = true);
     await _ensureSession();
     final d = await _supportPost('/ticket', {
@@ -291,6 +320,8 @@ class _State extends State<CustomerServicePage> {
       'type': type,
       'title': titleCtl.text.trim(),
       'description': descCtl.text.trim(),
+      'contactType': contactType,
+      'contactValue': contactCtl.text.trim(),
     });
     if (!mounted) return;
     setState(() {

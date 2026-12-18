@@ -1,0 +1,10 @@
+name: Ticket SLA escalate check
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - run: curl -sS -m 30 -X POST https://jduouhfpbcocthcgrvhd.supabase.co/functions/v1/studio-support/tickets/escalate-check; echo

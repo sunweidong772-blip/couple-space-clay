@@ -113,9 +113,10 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px;borde
 </div>
 <script src="https://gcore.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
-const sb = supabase.createClient('https://jduouhfpbcocthcgrvhd.supabase.co','sb_publishable_8Bfuno5NA5yiZwVbQBU6Hw_3uJ10yg6');
+const sb = supabase.createClient('https://jduouhfpbcocthcgrvhd.supabase.co','sb_publishable_8Bfuno5NA5yiZwVbQBU6Hw_3uJ10yg6',{auth:{persistSession:true,autoRefreshToken:true}});
 const $=id=>document.getElementById(id);
 async function login(){const {error}=await sb.auth.signInWithPassword({email:$('email').value,password:$('pass').value});
+ if(!error)localStorage.setItem('aimely_admin_email',$('email').value);
  if(error){$('msg').textContent='登录失败：'+error.message;return;}
  $('loginCard').style.display='none';$('panel').style.display='block';loadAll();}
 async function rpc(n,p){const {data,error}=await sb.rpc(n,p||{});if(error)throw error;return data;}
@@ -252,8 +253,11 @@ async function loadTickets(){try{
   list.map((t,i)=>`<tr><td>${esc(t.ticket_no)}</td><td>${ticketTypeName[t.type]||esc(t.type)}</td>
    <td><b>${esc(t.title)}</b>${t.description?'<br><span class="dim">'+esc(t.description)+'</span>':''}
    ${t.resolution?'<br>处理说明：'+esc(t.resolution):''}</td>
-   <td class="${t.status==='open'?'warn':''}">${ticketStatusName[t.status]||esc(t.status)}</td>
-   <td>${ticketSourceName[t.source]||esc(t.source)}</td><td>${esc(t.nickname)} ${esc(t.contact)}</td>
+   <td class="${t.overdue||t.status==='open'?'warn':''}">${ticketStatusName[t.status]||esc(t.status)}${t.overdue?'<br>已超时':''}<br><span class="dim">${t.priority==='urgent'?'紧急':'一般'}${t.sla_due_at?' · 限 '+(t.sla_due_at||'').slice(5,16).replace('T',' '):''}</span></td>
+   <td>${ticketSourceName[t.source]||esc(t.source)}</td>
+   <td>${esc(t.nickname)}<br>${({qq:'QQ',phone:'电话',email:'邮箱',wechat:'微信'}[t.contact_type]||'')} ${esc(t.contact_value||t.contact||'')}
+   ${(t.contact_value||t.contact)?`<button onclick="copyContact(${i})">复制${t.contact_type==='wechat'?'微信':''}</button>`:''}
+   <button onclick="emailTicket(${i})" style="background:#4a90d9">编辑邮件直发</button></td>
    <td>${esc(t.assigned_agent_no||'—')}</td><td>${(t.created_at||'').slice(0,16).replace('T',' ')}</td>
    <td style="white-space:nowrap">
    <button onclick="updateTicket(${i},'processing')">处理中</button>
@@ -268,6 +272,24 @@ async function updateTicket(i,status){const t=window._tickets[i];
   p_assigned_agent_no:agentNo.trim(),p_resolution:note.trim()});
   $('ticketMsg').textContent=t.ticket_no+' 已更新为'+ticketStatusName[status];loadTickets();
  }catch(e){$('ticketMsg').textContent='更新失败：'+e.message;}}
+
+function copyContact(i){const t=window._tickets[i];const v=t.contact_value||t.contact||'';
+ navigator.clipboard.writeText(v);$('ticketMsg').textContent='已复制联系方式：'+v;}
+async function emailTicket(i){const t=window._tickets[i];
+ const defTo=t.contact_type==='email'?(t.contact_value||''):'';
+ const to=prompt('收件邮箱',defTo);if(!to)return;
+ const subject=prompt('邮件主题','Aimely 工单 '+t.ticket_no+' 处理回复');if(subject===null)return;
+ const text=prompt('邮件正文','您好，您提交的工单 '+t.ticket_no+'（'+t.title+'）已收到，我们正在处理。\n处理结果会第一时间通知您，感谢耐心等待。');
+ if(text===null)return;
+ try{const {data:sess}=await sb.auth.getSession();
+  const r=await fetch('https://jduouhfpbcocthcgrvhd.supabase.co/functions/v1/studio-support/admin/ticket-email',
+   {method:'POST',headers:{'Content-Type':'application/json',
+    'Authorization':'Bearer '+(sess.session?sess.session.access_token:''),
+    'apikey':'sb_publishable_8Bfuno5NA5yiZwVbQBU6Hw_3uJ10yg6'},
+    body:JSON.stringify({ticketNo:t.ticket_no,to:to.trim(),subject:subject.trim(),text:text})});
+  const d=await r.json();if(!r.ok||!d.ok)throw new Error(d.error||r.status);
+  $('ticketMsg').textContent='邮件已直发到 '+to;loadTickets();
+ }catch(e){$('ticketMsg').textContent='邮件发送失败：'+e.message;}}
 async function loadAppeals(){try{
  const list=await rpc('admin_list_appeals',{p_limit:100});
  window._appeals=list;
@@ -403,3 +425,17 @@ async function loadRefunds(){try{
    <td>${esc(x.reason)}</td></tr>`).join('')||'<tr><td>暂无退款记录</td></tr>';
 }catch(e){$('refunds').innerHTML='<tr><td>退款台账加载失败：'+e.message+'</td></tr>';}}
 </script></body></html>
+
+<script>
+// 记住登录: 有会话直接进后台, 不用重复输密码; 工单实时跟进(15秒刷新+超时检查)
+(async()=>{try{
+ const em=localStorage.getItem('aimely_admin_email');if(em)document.getElementById('email').value=em;
+ const {data}=await sb.auth.getSession();
+ if(data&&data.session){document.getElementById('loginCard').style.display='none';
+  document.getElementById('panel').style.display='block';loadAll();}
+ setInterval(()=>{if(document.getElementById('panel').style.display!=='none'){
+  loadTickets();
+  fetch('https://jduouhfpbcocthcgrvhd.supabase.co/functions/v1/studio-support/tickets/escalate-check',{method:'POST'}).catch(()=>{});
+ }},15000);
+}catch(e){}})();
+</script>

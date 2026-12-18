@@ -235,3 +235,32 @@ begin
 end $$;
 grant execute on function public.admin_list_tickets(text,int) to authenticated;
 grant execute on function public.admin_update_ticket(text,text,text,text,text) to authenticated;
+
+-- 投诉反馈联系方式 + SLA 超时跟进
+alter table public.support_tickets add column if not exists contact_type text not null default '';
+alter table public.support_tickets add column if not exists contact_value text not null default '';
+alter table public.support_tickets add column if not exists sla_due_at timestamptz;
+alter table public.support_tickets add column if not exists escalated_at timestamptz;
+alter table public.support_tickets add column if not exists first_response_at timestamptz;
+update public.support_tickets set sla_due_at = created_at + case when priority in ('urgent','high') then interval '30 minutes' else interval '4 hours' end
+where sla_due_at is null;
+create or replace function public.admin_list_tickets(p_status text default 'all', p_limit int default 100)
+returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  if not public._is_admin() then raise exception 'NOT_ADMIN'; end if;
+  return coalesce((select jsonb_agg(row_to_json(t)) from (
+    select k.ticket_no, k.type, k.title, k.description, k.status, k.priority,
+           k.source, k.nickname, k.contact, k.contact_type, k.contact_value,
+           k.resolution, k.created_at, k.updated_at, k.resolved_at,
+           k.sla_due_at, k.escalated_at,
+           (k.status in ('open','processing') and k.sla_due_at < now()) as overdue,
+           a.agent_no as assigned_agent_no, s.code as session_code
+    from public.support_tickets k
+    left join public.support_agents a on a.id=k.assigned_agent_id
+    left join public.support_sessions s on s.id=k.session_id
+    where coalesce(p_status,'all')='all' or k.status=p_status
+    order by case when k.status in ('open','processing') and k.sla_due_at < now() then 0
+                  when k.status='open' then 1 when k.status='processing' then 2 else 3 end,
+             k.created_at desc
+    limit least(coalesce(p_limit,100),500)) t), '[]'::jsonb);
+end $$;

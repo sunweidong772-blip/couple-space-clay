@@ -125,8 +125,15 @@ const map: Record<string,string> = {投诉:"complaint",退款:"refund",故障:"b
 complaint:"complaint",refund:"refund",bug:"bug",account:"account",payment:"payment",other:"other"};
 return map[String(v||"").trim()] || "other";
 }
+function detectPriority(o: any) {
+const text = `${o.title || ""} ${o.description || ""}`;
+if (/紧急|马上|立刻|投诉|举报|退款|没到账|重复支付|封号|被盗|诈骗|安全/.test(text)
+  || o.type === "complaint" || o.type === "refund") return "urgent";
+return o.priority || "normal";
+}
 async function createTicket(o: any) {
 const db = await getDb();
+o.priority = detectPriority(o);
 for (let i = 0; i < 5; i++) {
 const d = new Date();
 const no = `T-${d.getFullYear()}${String(d.getMonth()+1).padStart(2,"0")}${String(d.getDate()).padStart(2,"0")}-` +
@@ -137,6 +144,8 @@ description: clean(o.description,1000), priority: o.priority || "normal",
 source: o.source || "user", session_id: o.sessionId || null,
 assigned_agent_id: o.assignedAgentId || null,
 nickname: clean(o.nickname,30), contact: clean(o.contact,60),
+contact_type: clean(o.contactType,20), contact_value: clean(o.contactValue,80),
+sla_due_at: new Date(Date.now() + (o.priority === "urgent" || o.priority === "high" ? 30 : 240) * 60000).toISOString(),
 created_by_open_id: o.createdByOpenId || null,
 feishu_message_id: o.feishuMessageId || null,
 }).select("*").single();
@@ -400,6 +409,161 @@ await (await getDb()).from("support_sessions").update({ last_agent_at: new Date(
 return json({ ok: true, matched: true});
 }
 
+// ---------- RFC 2047 encoded-word（同 welcome-email） ----------
+function encodeHeaderText(text: string): string {
+  if (/^[\x20-\x7E]*$/.test(text)) return text;
+  const enc = new TextEncoder();
+  const words: string[] = [];
+  let chunk = "";
+  let chunkBytes = 0;
+  for (const ch of text) {
+    const n = enc.encode(ch).length;
+    if (chunkBytes + n > 45 && chunk) {
+      words.push(chunk);
+      chunk = "";
+      chunkBytes = 0;
+    }
+    chunk += ch;
+    chunkBytes += n;
+  }
+  if (chunk) words.push(chunk);
+  return words
+    .map((w) => {
+      const bytes = enc.encode(w);
+      let bin = "";
+      for (const b of bytes) bin += String.fromCharCode(b);
+      return `=?UTF-8?B?${btoa(bin)}?=`;
+    })
+    .join("\r\n ");
+}
+
+function base64Wrap(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/(.{76})/g, "$1\r\n");
+}
+
+// ---------- 最小 SMTP 客户端（465 TLS / AUTH LOGIN，同 welcome-email） ----------
+async function sendMail(opts: {
+  host: string;
+  port: number;
+  user: string;
+  pass: string;
+  from: string;
+  fromName: string;
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+}): Promise<void> {
+  const boundary = `aimely-${crypto.randomUUID()}`;
+  const message = [
+    `From: ${encodeHeaderText(opts.fromName)} <${opts.from}>`,
+    `To: <${opts.to}>`,
+    `Subject: ${encodeHeaderText(opts.subject)}`,
+    `Date: ${new Date().toUTCString()}`,
+    `Message-ID: <${crypto.randomUUID()}@aimely>`,
+    "MIME-Version: 1.0",
+    `Content-Type: multipart/alternative; boundary="${boundary}"`,
+    "",
+    `--${boundary}`,
+    'Content-Type: text/plain; charset="utf-8"',
+    "Content-Transfer-Encoding: base64",
+    "",
+    base64Wrap(opts.text),
+    `--${boundary}`,
+    'Content-Type: text/html; charset="utf-8"',
+    "Content-Transfer-Encoding: base64",
+    "",
+    base64Wrap(opts.html),
+    `--${boundary}--`,
+    "",
+  ].join("\r\n");
+
+  const conn = await Deno.connectTls({ hostname: opts.host, port: opts.port });
+  const reader = conn.readable.getReader();
+  const writer = conn.writable.getWriter();
+  const enc = new TextEncoder();
+  const dec = new TextDecoder();
+  let buf = "";
+
+  async function readReply(): Promise<number> {
+    while (true) {
+      const lines = buf.split("\r\n");
+      for (let i = 0; i < lines.length - 1; i++) {
+        const m = lines[i].match(/^(\d{3})([ -])/);
+        if (m && m[2] === " ") {
+          buf = lines.slice(i + 1).join("\r\n");
+          return Number(m[1]);
+        }
+      }
+      const { value, done } = await reader.read();
+      if (done) throw new Error("smtp connection closed");
+      buf += dec.decode(value, { stream: true });
+    }
+  }
+  async function cmd(line: string, expect: number): Promise<void> {
+    await writer.write(enc.encode(line + "\r\n"));
+    const code = await readReply();
+    if (code !== expect) throw new Error(`smtp ${line.split(" ")[0]} -> ${code}`);
+  }
+
+  try {
+    if ((await readReply()) !== 220) throw new Error("smtp greeting");
+    await cmd("EHLO aimely", 250);
+    await cmd("AUTH LOGIN", 334);
+    await cmd(btoa(opts.user), 334);
+    await cmd(btoa(opts.pass), 235);
+    await cmd(`MAIL FROM:<${opts.from}>`, 250);
+    await cmd(`RCPT TO:<${opts.to}>`, 250);
+    await cmd("DATA", 354);
+    const stuffed = message.replace(/^\./gm, "..");
+    await writer.write(enc.encode(stuffed + "\r\n.\r\n"));
+    if ((await readReply()) !== 250) throw new Error("smtp data rejected");
+    await cmd("QUIT", 221).catch(() => {});
+  } finally {
+    try { writer.releaseLock(); } catch (_) { /* ignore */ }
+    try { reader.releaseLock(); } catch (_) { /* ignore */ }
+    try { conn.close(); } catch (_) { /* ignore */ }
+  }
+}
+
+
+// 未处理超时: 超 SLA 机器人紧急通知飞书(@所有人), 每单只升级一次
+async function escalateOverdueTickets() {
+const db = await getDb();
+const { data } = await db.from("support_tickets").select("*")
+.in("status", ["open","processing"]).is("escalated_at", null)
+.lt("sla_due_at", new Date().toISOString()).limit(20);
+let n = 0;
+for (const t of data ?? []) {
+await db.from("support_tickets").update({
+escalated_at: new Date().toISOString(), priority: "urgent",
+updated_at: new Date().toISOString()}).eq("id", t.id);
+if (feishuConfigured) await feishuSend(
+`<at user_id="all">所有人</at> 【Aimely工单超时紧急】${t.ticket_no} · ${TICKET_TYPES[t.type]||t.type} · ${t.title} 已超处理时限仍未处理，请立即跟进。联系方式：${t.contact_type || ""} ${t.contact_value || t.contact || "无"}。后台可查看处理。`).catch(()=>{});
+if (t.session_id) await db.from("support_messages").insert({ session_id: t.session_id, sender: "system",
+content: `您的工单 ${t.ticket_no} 已超时未处理，我们已紧急提醒客服跟进，抱歉让您久等了。`});
+n++;
+}
+return n;
+}
+async function requireAdmin(req: Request) {
+const auth = req.headers.get("Authorization") || "";
+const token = auth.replace(/^Bearer\s+/i, "");
+if (!token) return null;
+try {
+const { createClient } = await import("jsr:@supabase/supabase-js@2");
+const uc = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!,
+{ global: { headers: { Authorization: auth } } });
+const { data } = await uc.auth.getUser();
+if (!data?.user?.email) return null;
+const { data: adm } = await (await getDb()).from("admins").select("email")
+.ilike("email", data.user.email).maybeSingle();
+return adm ? data.user : null;
+} catch (_) { return null; }
+}
 // ---------- 主入口 ----------
 Deno.serve(async (req) => {
 if (req.method === "OPTIONS") return new Response("ok", { headers: cors});
@@ -550,7 +714,8 @@ const t = await createTicket({ type: b.type, title,
 description: clean(b.description, 1000), source: "user",
 priority: ticketTypeOf(b.type) === "complaint" || ticketTypeOf(b.type) === "refund" ? "high" : "normal",
 sessionId: sess.id, assignedAgentId: sess.assigned_agent_id || null,
-nickname: sess.nickname, contact: clean(b.contact, 60) || sess.contact});
+nickname: sess.nickname, contact: clean(b.contact, 60) || sess.contact,
+contactType: clean(b.contactType, 20), contactValue: clean(b.contactValue, 80)});
 if (!t) return json({ error: "工单创建失败，请稍后再试"}, 500);
 await (await getDb()).from("support_messages").insert({ session_id: sess.id, sender: "system",
 content: `工单已提交 · ${t.ticket_no}（${TICKET_TYPES[t.type]}），客服处理后会在这里通知您。`});
@@ -567,6 +732,42 @@ const { data } = await (await getDb()).from("support_tickets")
 .select("ticket_no,type,title,status,resolution,created_at,updated_at")
 .eq("session_id", sess.id).order("created_at", { ascending: false}).limit(20);
 return json({ ok: true, tickets: data ?? []});
+}
+
+if (path === "/tickets/escalate-check" && req.method === "POST") {
+const n = await escalateOverdueTickets();
+return json({ ok: true, escalated: n});
+}
+
+if (path === "/admin/ticket-email" && req.method === "POST") {
+const admin = await requireAdmin(req);
+if (!admin) return json({ error: "需要管理员登录"}, 401);
+const b = await req.json().catch(() => ({}));
+const to = clean(b.to, 80), subject = clean(b.subject, 120), text = clean(b.text, 3000);
+if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to) || !subject || !text)
+return json({ error: "收件邮箱/主题/正文不完整"}, 400);
+const smtpUser = Deno.env.get("SMTP_USER") || "";
+const smtpPass = Deno.env.get("SMTP_PASS") || Deno.env.get("SMTP_PASSWORD") || "";
+if (!smtpUser || !smtpPass) return json({ error: "邮件服务未配置"}, 500);
+await sendMail({ host: Deno.env.get("SMTP_HOST") || "smtp.qq.com",
+port: Number(Deno.env.get("SMTP_PORT") || "465"), user: smtpUser, pass: smtpPass,
+from: Deno.env.get("SMTP_FROM") || smtpUser, fromName: "Aimely客服",
+to, subject, text,
+html: `<div style="font-family:sans-serif;line-height:1.8">${text.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/\n/g,"<br>")}<p>—— Aimely 小方块团队</p></div>`});
+const no = clean(b.ticketNo, 30);
+if (no) {
+const db = await getDb();
+const { data: t } = await db.from("support_tickets").select("*").eq("ticket_no", no).maybeSingle();
+if (t) {
+await db.from("support_tickets").update({ status: t.status === "open" ? "processing" : t.status,
+first_response_at: t.first_response_at || new Date().toISOString(),
+resolution: (t.resolution ? t.resolution + "\n" : "") + `已邮件回复 ${to}：${subject}`,
+updated_at: new Date().toISOString()}).eq("id", t.id);
+if (t.session_id) await db.from("support_messages").insert({ session_id: t.session_id, sender: "system",
+content: `工单 ${no} 已通过邮件回复到 ${to}，请留意邮箱。`});
+}
+}
+return json({ ok: true, sent: true});
 }
 
 return json({ error: "not found"}, 404);
