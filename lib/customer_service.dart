@@ -14,6 +14,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'sticker.dart';
 
 const aimelyCsAppId = 'kC10DLdpKRRtSg8qKsCS8qa10dmo1D';
+const aimelyCsReady = true;
 const aimelyOfficialGroup = '1109731425';
 const _csApi =
     'https://jduouhfpbcocthcgrvhd.supabase.co/functions/v1/aimely-cs/query';
