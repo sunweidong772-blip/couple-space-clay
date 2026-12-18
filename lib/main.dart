@@ -1413,9 +1413,14 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     return '绑定成功，你们的小空间开通啦';
   }
 
+  int _assetsSyncAt = 0;
   Future<void> syncServerAssets() async {
     final sb = _sb;
     if (sb == null || sb.auth.currentUser == null) return;
+    // 节流 20 秒: 我的页会员卡每次显示都可触发, 后台直送不用等每分钟定时
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    if (nowMs - _assetsSyncAt < 20000) return;
+    _assetsSyncAt = nowMs;
     try {
       _applyAssets(await sb.rpc('get_my_assets'));
       flushMemberEmail();
@@ -7551,6 +7556,8 @@ class _MemberHomeCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = Store.I;
+    // 显示会员卡就拉一次服务端资产 (内部节流): 后台直送/兑换后切到我的页即到账
+    s.syncServerAssets();
     return clayCard(
       color: purpleSoft,
       onTap: () => push(context, const MemberPage()),
