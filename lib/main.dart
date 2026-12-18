@@ -1161,6 +1161,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         syncConsentServer();
       }
       checkBindingStatus();
+      syncServerAssets(force: true);
     }
   }
 
@@ -1189,10 +1190,11 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         notifyListeners();
       }
       if (_sb?.auth.currentUser == null) return;
+      // 资产同步不排在绑定/账号检查后面串行等, 任一卡住不挡会员到账
+      syncServerAssets();
       await checkAccountStatus();
       if (!accountBanned) {
         await checkBindingStatus();
-        await syncServerAssets();
         await syncPartnerCheckins();
       }
     });
@@ -1355,8 +1357,9 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       }
       final plan = data['memberPlan'] as String?;
       final until = DateTime.tryParse('${data['memberUntil'] ?? ''}');
-      if (plan != null && plan.isNotEmpty && until != null) {
-        memberPlan = plan;
+      if (until != null) {
+        // plan 为空也不能挡住到期时间生效 (服务端已开通为准)
+        memberPlan = (plan != null && plan.isNotEmpty) ? plan : 'month';
         memberUntil = until;
       }
       notifyListeners();
@@ -1414,23 +1417,45 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   int _assetsSyncAt = 0;
-  Future<void> syncServerAssets() async {
+  String assetsSyncState = ''; // 会员页可见的同步状态, 失败不再静默
+  Future<void> syncServerAssets({bool force = false}) async {
     final sb = _sb;
-    if (sb == null || sb.auth.currentUser == null) return;
-    // 节流 20 秒: 我的页会员卡每次显示都可触发, 后台直送不用等每分钟定时
+    if (sb == null || sb.auth.currentUser == null) {
+      assetsSyncState = '未登录，登录后自动同步会员';
+      notifyListeners();
+      return;
+    }
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    if (nowMs - _assetsSyncAt < 20000) return;
+    if (!force && nowMs - _assetsSyncAt < 20000) return;
     _assetsSyncAt = nowMs;
-    try {
-      _applyAssets(await sb.rpc('get_my_assets'));
-      flushMemberEmail();
-    } catch (e) {
-      if (e.toString().contains('ACCOUNT_BANNED')) {
-        accountBanned = true;
-        SyncService.I.stop();
+    assetsSyncState = '正在同步服务端会员…';
+    notifyListeners();
+    Object? lastErr;
+    for (var attempt = 0; attempt < 3; attempt++) {
+      try {
+        final data = await sb.rpc('get_my_assets')
+            .timeout(const Duration(seconds: 12));
+        _applyAssets(data);
+        assetsSyncState = isMember
+            ? '服务端会员已同步 · $memberLabel'
+            : '服务端已同步，暂无生效会员';
         notifyListeners();
-        save();
+        flushMemberEmail();
+        return;
+      } catch (e) {
+        lastErr = e;
+        if (e.toString().contains('ACCOUNT_BANNED')) break;
+        await Future.delayed(Duration(seconds: 2 * (attempt + 1)));
       }
+    }
+    _assetsSyncAt = 0; // 失败不占节流, 下次进页立刻重试
+    assetsSyncState = '会员同步失败，点下方按钮重试';
+    notifyListeners();
+    if (lastErr != null && lastErr.toString().contains('ACCOUNT_BANNED')) {
+      accountBanned = true;
+      SyncService.I.stop();
+      notifyListeners();
+      save();
     }
   }
 
@@ -7794,7 +7819,7 @@ class _MemberPageState extends State<MemberPage> {
   void initState() {
     super.initState();
     // 打开会员页先拉服务端资产: 后台直送的会员直接显示, 不用输兑换码
-    Store.I.syncServerAssets();
+    Store.I.syncServerAssets(force: true);
   }
   final _redeemCtrl = TextEditingController();
   bool _redeeming = false;
@@ -8025,6 +8050,13 @@ class _MemberPageState extends State<MemberPage> {
                 Text(s.memberLabel, style: const TextStyle(color: subInk)),
                 Text('积分 ${s.points} · 补签卡 ${s.makeupCards}',
                     style: const TextStyle(color: subInk, fontSize: 12)),
+                if (s.assetsSyncState.isNotEmpty)
+                  Text(s.assetsSyncState,
+                      style: const TextStyle(color: subInk, fontSize: 11)),
+                TextButton(
+                  onPressed: () => Store.I.syncServerAssets(force: true),
+                  child: const Text('刷新会员状态'),
+                ),
               ])),
             ])),
             if (s.memberExpiringSoon || s.memberExpired) ...[
@@ -8056,7 +8088,7 @@ class _MemberPageState extends State<MemberPage> {
                 ('断签补签', '补签卡或50积分', '免费补签'),
                 ('定位轨迹', '今日轨迹点', '近7天轨迹回放'),
                 ('情侣相册', '双人可见', '双人可见 · 专属贴纸相框'),
-                ('一起看片', '同步播放', '优先同步通道'),
+                ('一起看片', '同步播放', '异地同步 · 弹幕互动'),
                 ('专属主题', '默认奶油粉', '心动专属主题与贴纸'),
               ])
                 Padding(
