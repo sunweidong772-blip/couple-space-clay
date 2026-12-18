@@ -7437,7 +7437,7 @@ class _LotteryPageState extends State<LotteryPage> {
                         onTap: _spinning ? null : _spin,
                         child: Container(
                           decoration: BoxDecoration(
-                            gradient: const LinearGradient(
+                            gradient: LinearGradient(
                                 colors: [Store.I.themeAccent.withValues(alpha:0.55), Store.I.themeAccent]),
                             borderRadius: BorderRadius.circular(24),
                             border: Border.all(color: Colors.white, width: 3),

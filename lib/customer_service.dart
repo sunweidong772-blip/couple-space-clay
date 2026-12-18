@@ -492,9 +492,9 @@ class _State extends State<CustomerServicePage> {
                         fontFamily: 'ZCOOLKuaiLe',
                         fontSize: 17,
                         color: cuteInk),
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                         hintText: _humanMode ? '给真人小伙伴留言…' : '问问小me…',
-                        hintStyle: TextStyle(
+                        hintStyle: const TextStyle(
                             fontFamily: 'ZCOOLKuaiLe', color: cuteSub),
                         border: InputBorder.none),
                     onSubmitted: _send,
