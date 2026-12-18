@@ -1,6 +1,7 @@
 // Aimely 原生客服页（奶油粉贴纸风，站酷快乐体）
 // 问答走 Supabase Edge Function aimely-cs 代理微信对话开放平台开放 API，
 // 密钥只在服务端。转人工打开已通的承载页进客服面板。
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
@@ -8,8 +9,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:url_launcher/url_launcher.dart';
-import 'package:webview_flutter/webview_flutter.dart';
 
 import 'sticker.dart';
 
@@ -19,6 +18,8 @@ const aimelyOfficialGroup = '1109731425';
 const _csApi =
     'https://jduouhfpbcocthcgrvhd.supabase.co/functions/v1/aimely-cs/query';
 const _anonKey = 'sb_publishable_8Bfuno5NA5yiZwVbQBU6Hw_3uJ10yg6';
+const _supportApi =
+    'https://jduouhfpbcocthcgrvhd.supabase.co/functions/v1/studio-support';
 
 Future<String> _visitorId() async {
   final prefs = await SharedPreferences.getInstance();
@@ -51,6 +52,12 @@ class _State extends State<CustomerServicePage> {
   final _input = TextEditingController();
   final _scroll = ScrollController();
   bool _sending = false;
+  bool _humanMode = false;
+  bool _feishuReady = false;
+  String? _sessionCode;
+  String? _sessionSecret;
+  int _lastMsgId = 0;
+  Timer? _poll;
   List<String> _options = ['会员怎么开通', '怎么绑定呀', '消息没互通', '权限怎么获取', '转人工'];
 
   void _toBottom() {
@@ -68,6 +75,10 @@ class _State extends State<CustomerServicePage> {
   Future<void> _send(String raw) async {
     final q = raw.trim();
     if (q.isEmpty || _sending) return;
+    if (_humanMode) {
+      await _sendHuman(q);
+      return;
+    }
     if (_isHuman(q)) {
       _input.clear();
       setState(() => _msgs.add(_Msg(q, true)));
@@ -122,9 +133,156 @@ class _State extends State<CustomerServicePage> {
     }
   }
 
+  Future<Map<String, dynamic>?> _supportPost(
+      String path, Map<String, dynamic> body) async {
+    try {
+      final r = await http
+          .post(Uri.parse('$_supportApi$path'),
+              headers: {
+                'Content-Type': 'application/json',
+                'apikey': _anonKey,
+                'Authorization': 'Bearer $_anonKey',
+              },
+              body: jsonEncode(body))
+          .timeout(const Duration(seconds: 20));
+      return jsonDecode(r.body) as Map<String, dynamic>;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<bool> _ensureSession() async {
+    if (_sessionCode != null && _sessionSecret != null) return true;
+    final prefs = await SharedPreferences.getInstance();
+    _sessionCode = prefs.getString('cs_human_code');
+    _sessionSecret = prefs.getString('cs_human_secret');
+    _lastMsgId = prefs.getInt('cs_human_last_id') ?? 0;
+    if (_sessionCode != null && _sessionSecret != null) return true;
+    final d = await _supportPost(
+        '/session', {'nickname': 'Aimely用户', 'contact': ''});
+    if (d == null || d['ok'] != true) return false;
+    _sessionCode = '${d['sessionCode']}';
+    _sessionSecret = '${d['visitorSecret']}';
+    _feishuReady = d['feishuConfigured'] == true;
+    await prefs.setString('cs_human_code', _sessionCode!);
+    await prefs.setString('cs_human_secret', _sessionSecret!);
+    return true;
+  }
+
+  Future<void> _pollHuman() async {
+    if (!_humanMode || _sessionCode == null) return;
+    try {
+      final uri = Uri.parse('$_supportApi/messages').replace(queryParameters: {
+        'sessionCode': _sessionCode!,
+        'visitorSecret': _sessionSecret!,
+        'after': '$_lastMsgId',
+      });
+      final r = await http.get(uri, headers: {
+        'apikey': _anonKey,
+        'Authorization': 'Bearer $_anonKey',
+      }).timeout(const Duration(seconds: 15));
+      final d = jsonDecode(r.body) as Map<String, dynamic>;
+      if (d['ok'] != true) return;
+      _feishuReady = d['feishuConfigured'] == true;
+      final list = (d['messages'] as List?) ?? [];
+      var changed = false;
+      for (final m in list) {
+        final id = (m['id'] as num?)?.toInt() ?? 0;
+        if (id > _lastMsgId) _lastMsgId = id;
+        if (m['sender'] == 'agent') {
+          _msgs.add(_Msg('${m['content']}', false));
+          changed = true;
+        }
+      }
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt('cs_human_last_id', _lastMsgId);
+      if (changed && mounted) {
+        setState(() {});
+        _toBottom();
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _sendHuman(String q) async {
+    _input.clear();
+    setState(() {
+      _msgs.add(_Msg(q, true));
+      _sending = true;
+    });
+    _toBottom();
+    final ok = await _ensureSession();
+    Map<String, dynamic>? d;
+    if (ok) {
+      d = await _supportPost('/message', {
+        'sessionCode': _sessionCode,
+        'visitorSecret': _sessionSecret,
+        'content': q,
+      });
+      // 会话失效(服务端清理)则重建再发一次
+      if (d == null || d['ok'] != true) {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.remove('cs_human_code');
+        await prefs.remove('cs_human_secret');
+        _sessionCode = null;
+        _sessionSecret = null;
+        _lastMsgId = 0;
+        if (await _ensureSession()) {
+          d = await _supportPost('/message', {
+            'sessionCode': _sessionCode,
+            'visitorSecret': _sessionSecret,
+            'content': q,
+          });
+        }
+      }
+    }
+    if (mounted) {
+      setState(() {
+        _sending = false;
+        if (d == null || d['ok'] != true) {
+          _msgs.add(_Msg(
+              '消息没发出去，检查网络再试，或者进官方 QQ 群 $aimelyOfficialGroup 找真人哦',
+              false));
+        } else {
+          _feishuReady = d['feishuConfigured'] == true;
+        }
+      });
+      _toBottom();
+    }
+    _pollHuman();
+  }
+
   void _human() {
-    Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => const _HumanPage()));
+    if (_humanMode) return;
+    setState(() {
+      _humanMode = true;
+      _options = [];
+      _msgs.add(_Msg('好呀，已经帮你转到真人小伙伴啦。直接在下面打字发消息，真人回复会回到这里哦。', false));
+    });
+    _toBottom();
+    _ensureSession().then((ok) {
+      if (!mounted) return;
+      if (!ok) {
+        setState(() => _msgs.add(_Msg(
+            '真人通道暂时没接上，留言会先保存；急事进官方 QQ 群 $aimelyOfficialGroup 哦',
+            false)));
+      } else if (!_feishuReady) {
+        setState(() => _msgs.add(_Msg(
+            '真人通道开通中，你的留言会保存下来，看到后就在这里回复你哦', false)));
+      }
+      _toBottom();
+      _pollHuman();
+    });
+    _poll?.cancel();
+    _poll = Timer.periodic(
+        const Duration(seconds: 4), (_) => _pollHuman());
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    _input.dispose();
+    _scroll.dispose();
+    super.dispose();
   }
 
   @override
@@ -167,7 +325,7 @@ class _State extends State<CustomerServicePage> {
                         color: cutePink,
                         borderRadius: BorderRadius.circular(24),
                         border: Border.all(color: cuteInk, width: 2.2)),
-                    child: const Text('转人工',
+                    child: Text(_humanMode ? '真人接待中' : '转人工',
                         style: TextStyle(
                             fontFamily: 'ZCOOLKuaiLe',
                             fontSize: 17,
@@ -335,7 +493,7 @@ class _State extends State<CustomerServicePage> {
                         fontSize: 17,
                         color: cuteInk),
                     decoration: const InputDecoration(
-                        hintText: '问问小me…',
+                        hintText: _humanMode ? '给真人小伙伴留言…' : '问问小me…',
                         hintStyle: TextStyle(
                             fontFamily: 'ZCOOLKuaiLe', color: cuteSub),
                         border: InputBorder.none),
@@ -365,56 +523,4 @@ class _State extends State<CustomerServicePage> {
       ),
     );
   }
-}
-
-/// 转人工：打开已通的承载页会话，进对话平台客服面板。
-class _HumanPage extends StatefulWidget {
-  const _HumanPage();
-  @override
-  State<_HumanPage> createState() => _HumanState();
-}
-
-class _HumanState extends State<_HumanPage> {
-  WebViewController? _c;
-  @override
-  void initState() {
-    super.initState();
-    _init();
-  }
-
-  Future<void> _init() async {
-    final uid = await _visitorId();
-    final c = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..loadRequest(Uri.https('sunweidong772-blip.github.io',
-          '/couple-space-clay/cs.html', {'openid': uid, 'human': '1'}));
-    if (mounted) setState(() => _c = c);
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(
-          title: const Text('转人工',
-              style: TextStyle(fontFamily: 'ZCOOLKuaiLe')),
-          backgroundColor: const Color(0xFFFFF6F8),
-          foregroundColor: cuteInk,
-          elevation: 0,
-        ),
-        body: Column(children: [
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-            color: const Color(0xFFFFE3EC),
-            child: const Text('在下方发送「转人工」，真人小伙伴就能在客服面板看到你啦',
-                style: TextStyle(
-                    fontFamily: 'ZCOOLKuaiLe', fontSize: 16, color: cuteInk)),
-          ),
-          Expanded(
-              child: _c == null
-            ? const Center(
-                child: Text('叮咚，正在转接 Aimely 客服小me…',
-                    style: TextStyle(fontFamily: 'ZCOOLKuaiLe')))
-            : WebViewWidget(controller: _c!)),
-        ]),
-      );
 }
