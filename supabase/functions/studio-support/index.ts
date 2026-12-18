@@ -100,7 +100,7 @@ const canAccessSession = (a: any, sess: any) =>
 const canAccessTicket = (a: any, t: any) =>
   !!a && (isManager(a) || !t.assigned_agent_id || t.assigned_agent_id === a.id);
 const transferCopy = (agent: any) =>
-`您的问题已由${ROLE_LABEL[roleOf(agent)]}[工号${agent.agent_no}]接起，接下来由 ta 继续为您服务，请您放心。`;
+`您的会话已由${ROLE_LABEL[roleOf(agent)]}[工号${agent.agent_no}]接起，接下来由 ta 继续为您服务，请您放心。`;
 function welcomeOf(agent: any) {
 const r = roleOf(agent);
 if (r === "founder") return `您好，我是 Aimely 创始人，工号 ${agent.agent_no}。您的问题我来亲自处理，请把情况详细告诉我，一定给您一个满意的答复。`;
