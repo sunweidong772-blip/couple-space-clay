@@ -57,3 +57,4 @@ $$;
 revoke all on function public.member_recipients(text) from public, anon, authenticated;
 grant execute on function public.member_recipients(text) to service_role;
 notify pgrst, 'reload schema';
+update public.member_email_outbox set attempts = 0 where sent_at is null;
