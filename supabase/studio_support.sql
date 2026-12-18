@@ -384,3 +384,86 @@ end $$;
 grant execute on function public.admin_save_agent(uuid,text,text,text,text,boolean,int,text,boolean,text) to authenticated;
 
 -- 普通客服自动工号: admin_save_agent role=agent 且工号为空时 1001 起顺延生成
+
+-- ===== 客服体系定版: 普通<高级<主管<总监<首席<创始人(东东1314最高,不可升降) =====
+-- 好评自动升降(服务端评分时): 近累计>=10评均分>=4.8升一级(首席封顶),
+-- >=5评均分<=3.2降一级(普通保底), 7天冷却; 创始人永不升降/停用/改号。
+alter table public.support_agents drop constraint if exists support_agents_role_check;
+alter table public.support_agents add constraint support_agents_role_check
+  check (role in ('founder','chief','director','supervisor','senior','agent'));
+alter table public.support_agents add column if not exists last_role_change_at timestamptz;
+drop index if exists public.support_agents_one_gm;
+create unique index if not exists support_agents_one_founder
+  on public.support_agents(role) where role='founder';
+update public.support_agents
+   set role='founder', display_name='Aimely创始人', accepting=false,
+       max_concurrent=50, updated_at=now()
+ where agent_no='1314';
+update public.support_agents set role='agent', updated_at=now() where role='gm';
+
+create or replace function public.admin_save_agent(
+  p_id uuid, p_agent_no text, p_display_name text, p_feishu_open_id text,
+  p_status text, p_accepting boolean, p_max_concurrent int, p_note text,
+  p_gen_bind_code boolean default false, p_role text default 'agent')
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare r public.support_agents; code text; old public.support_agents;
+begin
+  if not public._is_admin() then raise exception 'NOT_ADMIN'; end if;
+  if coalesce(p_status,'active') not in ('active','disabled') then raise exception 'BAD_STATUS'; end if;
+  if coalesce(p_role,'agent') not in ('founder','chief','director','supervisor','senior','agent')
+    then raise exception 'BAD_ROLE'; end if;
+  if p_id is not null then
+    select * into old from public.support_agents where id=p_id;
+    if old.id is null then raise exception 'AGENT_NOT_FOUND'; end if;
+    -- 创始人1314最高不可升降: 等级/状态/工号不可改(只能绑定/改名/备注)
+    if old.role='founder' and (coalesce(p_role,'founder')<>'founder'
+       or coalesce(p_status,'active')<>'active') then
+      raise exception 'FOUNDER_IMMUTABLE';
+    end if;
+  elsif coalesce(p_role,'agent')='founder' then
+    raise exception 'FOUNDER_EXISTS_1314';
+  end if;
+  if p_id is null then
+    if coalesce(p_role,'agent')='agent' and coalesce(trim(p_agent_no),'')='' then
+      perform pg_advisory_xact_lock(1314001);
+      select (coalesce(max(agent_no::int),1000)+1)::text into p_agent_no
+        from public.support_agents
+       where role='agent' and agent_no ~ '^[0-9]{4}$'
+         and agent_no::int between 1001 and 9998;
+      while exists (select 1 from public.support_agents where agent_no=p_agent_no) loop
+        p_agent_no := (p_agent_no::int+1)::text;
+      end loop;
+    end if;
+    if coalesce(trim(p_agent_no),'') !~ '^[0-9]{4,6}$'
+      then raise exception 'BAD_AGENT_NO_MANUAL_REQUIRED_FOR_SENIOR_UP'; end if;
+    insert into public.support_agents(agent_no, display_name, role, feishu_open_id, status, accepting, max_concurrent, note, bound_at)
+    values (trim(p_agent_no), coalesce(nullif(trim(p_display_name),''),'Aimely官方客服'),
+            coalesce(p_role,'agent'),
+            nullif(trim(coalesce(p_feishu_open_id,'')),''), coalesce(p_status,'active'),
+            coalesce(p_accepting,true), least(greatest(coalesce(p_max_concurrent,5),1),50),
+            coalesce(p_note,''),
+            case when nullif(trim(coalesce(p_feishu_open_id,'')),'') is not null then now() end)
+    returning * into r;
+  else
+    update public.support_agents set
+      display_name=coalesce(nullif(trim(p_display_name),''),display_name),
+      role=case when old.role='founder' then 'founder' else coalesce(p_role,role) end,
+      last_role_change_at=case when coalesce(p_role,role) is distinct from role then now() else last_role_change_at end,
+      feishu_open_id=nullif(trim(coalesce(p_feishu_open_id,'')),''),
+      bound_at=case when nullif(trim(coalesce(p_feishu_open_id,'')),'') is null then null
+                    when feishu_open_id is distinct from nullif(trim(coalesce(p_feishu_open_id,'')),'') then now()
+                    else bound_at end,
+      status=coalesce(p_status,status), accepting=coalesce(p_accepting,accepting),
+      max_concurrent=least(greatest(coalesce(p_max_concurrent,max_concurrent),1),50),
+      note=coalesce(p_note,note), updated_at=now()
+    where id=p_id returning * into r;
+  end if;
+  if coalesce(p_gen_bind_code,false) then
+    code := upper(substr(md5(random()::text||clock_timestamp()::text),1,8));
+    update public.support_agents set bind_code_hash=encode(sha256(code::bytea),'hex'), updated_at=now() where id=r.id;
+  end if;
+  return jsonb_build_object('ok',true,'id',r.id,'agent_no',r.agent_no,'role',r.role,'bind_code',code);
+exception when unique_violation then
+  raise exception 'AGENT_NO_OR_FEISHU_TAKEN_OR_FOUNDER_EXISTS';
+end $$;
+grant execute on function public.admin_save_agent(uuid,text,text,text,text,boolean,int,text,boolean,text) to authenticated;

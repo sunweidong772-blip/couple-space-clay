@@ -91,24 +91,29 @@ return data;
 }
 // 权限分级: gm 总经理(1314, 全权, 可接入任意会话) > supervisor 主管(任意会话/工单)
 // > agent 普通客服(仅自己接待或未分配的会话/工单)
-const ROLE_LABEL: Record<string,string> = { gm: "总经理", supervisor: "主管", agent: "客服" };
-const roleOf = (a: any) => a?.role || "agent";
-const isManager = (a: any) => roleOf(a) === "gm" || roleOf(a) === "supervisor";
+const ROLE_LABEL: Record<string,string> = { founder: "创始人", chief: "首席客服", director: "总监", supervisor: "主管", senior: "高级客服", agent: "客服" };
+const ROLE_RANK: Record<string,number> = { agent: 1, senior: 2, supervisor: 3, director: 4, chief: 5, founder: 6 };
+const roleOf = (a: any) => a?.role === "gm" ? "founder" : (a?.role || "agent");
+const isManager = (a: any) => ROLE_RANK[roleOf(a)] >= 3; // 主管及以上可接入任意会话/工单
 const canAccessSession = (a: any, sess: any) =>
   !!a && (isManager(a) || !sess.assigned_agent_id || sess.assigned_agent_id === a.id);
 const canAccessTicket = (a: any, t: any) =>
   !!a && (isManager(a) || !t.assigned_agent_id || t.assigned_agent_id === a.id);
 function welcomeOf(agent: any) {
-return roleOf(agent) === "gm"
-? `您好，我是 Aimely 总经理，工号 ${agent.agent_no}。您的问题我来亲自处理，请把情况详细告诉我。`
-: `您好，我是 Aimely 官方客服，工号 ${agent.agent_no}。很高兴为您服务，请把您遇到的问题告诉我，我会认真帮您处理。`;
+const r = roleOf(agent);
+if (r === "founder") return `您好，我是 Aimely 创始人，工号 ${agent.agent_no}。您的问题我来亲自处理，请把情况详细告诉我，一定给您一个满意的答复。`;
+if (r === "chief") return `您好，我是 Aimely 首席客服，工号 ${agent.agent_no}。很高兴为您服务，您的问题交给我，请放心告诉我。`;
+if (r === "director") return `您好，我是 Aimely 客服总监，工号 ${agent.agent_no}。很高兴为您服务，请把您遇到的问题告诉我，我会认真帮您处理。`;
+if (r === "supervisor") return `您好，我是 Aimely 客服主管，工号 ${agent.agent_no}。很高兴为您服务，请把您遇到的问题告诉我，我来帮您处理。`;
+if (r === "senior") return `您好，我是 Aimely 高级客服，工号 ${agent.agent_no}。很高兴为您服务，请把您遇到的问题告诉我，我会认真帮您处理。`;
+return `您好，我是 Aimely 官方客服，工号 ${agent.agent_no}。很高兴为您服务，请把您遇到的问题告诉我，我会认真帮您处理。`;
 }
 // 分配: 已绑定+接单中+未满上限里在接最少者(总经理不参与日常分配, 只接入疑难);
 // 无人绑定时退回首位启用非总经理客服(兼容迁移期)
 async function pickAgent() {
 const agents = await listAgents();
-const bound = agents.filter((a: any) => a.feishu_open_id && a.accepting && roleOf(a) !== "gm");
-if (!bound.length) return agents.find((a: any) => roleOf(a) !== "gm") ?? agents[0] ?? null;
+const bound = agents.filter((a: any) => a.feishu_open_id && a.accepting && roleOf(a) !== "founder");
+if (!bound.length) return agents.find((a: any) => roleOf(a) !== "founder") ?? agents[0] ?? null;
 const db = await getDb();
 let best: any = null, bestLoad = Infinity;
 for (const a of bound) {
@@ -307,7 +312,7 @@ if (bindErr) {
 if (feishuConfigured) await feishuSend("绑定失败：这个飞书账号可能已绑其他工号，请在后台检查。").catch(() => {});
 return json({ ok: true, matched: false, bind: false});
 }
-if (feishuConfigured) await feishuSend(`绑定成功：${target.display_name}，工号 ${target.agent_no}（${ROLE_LABEL[roleOf(target)]}）。${roleOf(target)==="gm" ? "你可引用任意用户消息发「接入」直接接管会话，发「转接 工号」转给其他客服。" : "以后转人工会按在接量分配并 @ 你，引用回复用户消息即可接待；解决不了引用回复「转接 1314」转总经理。"}`).catch(() => {});
+if (feishuConfigured) await feishuSend(`绑定成功：${target.display_name}，工号 ${target.agent_no}（${ROLE_LABEL[roleOf(target)]}）。${roleOf(target)==="founder" ? "你可引用任意用户消息发「接入」直接接管会话，发「转接 工号」转给其他客服。" : "以后转人工会按在接量分配并 @ 你，引用回复用户消息即可接待；解决不了引用回复「转接 1314」转创始人。"}`).catch(() => {});
 return json({ ok: true, matched: true, bind: true, agentNo: target.agent_no});
 }
 if (senderAgent) {
@@ -345,7 +350,7 @@ if (feishuConfigured) await feishuSend(`没找到工单 ${no}。`).catch(()=>{})
 return json({ ok: true, matched: false});
 }
 if (!canAccessTicket(senderAgent, t) && senderAgent) {
-if (feishuConfigured) await feishuSend(`工单 ${no} 由其他客服负责，普通客服不能查看/处理。请负责人处理，或请主管/总经理（工号 1314）介入。`).catch(()=>{});
+if (feishuConfigured) await feishuSend(`工单 ${no} 由其他客服负责，普通客服不能查看/处理。请负责人处理，或请主管以上/创始人（工号 1314）介入。`).catch(()=>{});
 return json({ ok: true, matched: false, forbidden: true});
 }
 if (ticketQuery) {
@@ -391,7 +396,7 @@ if (feishuConfigured) await feishuSend(`会话 ${sess.code} 已结束，不能�
 return json({ ok: true, matched: true, closed: true});
 }
 if (!canAccessSession(senderAgent, sess)) {
-if (feishuConfigured) await feishuSend(`会话 ${sess.code} 已由工号 ${sess.agent_no || "-"} 接待，普通客服不能接入他人会话。解决不了请负责人引用回复「转接 1314」转总经理。`).catch(() => {});
+if (feishuConfigured) await feishuSend(`会话 ${sess.code} 已由工号 ${sess.agent_no || "-"} 接待，普通客服不能接入他人会话。解决不了请负责人引用回复「转接 1314」转创始人。`).catch(() => {});
 return json({ ok: true, matched: false, forbidden: true});
 }
 const prevNo = sess.agent_no;
@@ -405,14 +410,14 @@ closed_by: null, closed_at: null,
 }).eq("id", sess.id);
 await db2.from("support_messages").insert([
 { session_id: sess.id, sender: "system",
-  content: roleOf(senderAgent) === "gm"
-    ? `总经理已接入本次对话 · 工号 ${senderAgent.agent_no}，接下来由总经理亲自为您处理，原客服已退出本次接待。`
+  content: roleOf(senderAgent) === "founder"
+    ? `创始人已接入本次对话 · 工号 ${senderAgent.agent_no}，接下来由创始人亲自为您处理，原客服已退出本次接待。`
     : `已为您转接人工客服 · 工号 ${senderAgent.agent_no}` },
 { session_id: sess.id, sender: "agent", agent_id: senderAgent.id,
   content: welcomeOf(senderAgent) },
 ]);
 if (feishuConfigured) await feishuSend(`${atAgent(senderAgent)} 会话 ${sess.code} 已由${ROLE_LABEL[roleOf(senderAgent)]}工号 ${senderAgent.agent_no} 接入${prevNo && prevNo !== senderAgent.agent_no ? "（原工号 "+prevNo+"）" : ""}，引用回复用户消息即可接待。`).catch(() => {});
-if (feishuConfigured && prevAgent) await feishuSend(`${atAgent(prevAgent)} 会话 ${sess.code} 已被${ROLE_LABEL[roleOf(senderAgent)]}工号 ${senderAgent.agent_no} 接入，你已退出本次接待，请不要再回复该用户（回复会被系统拦截、不会送达）。`).catch(() => {});
+if (feishuConfigured && prevAgent) await feishuSend(`${atAgent(prevAgent)} 【强行接入提醒】会话 ${sess.code} 已被${ROLE_LABEL[roleOf(senderAgent)]}工号 ${senderAgent.agent_no} 强行接入，你已退出本次接待，请立即停止回复该用户（回复会被系统拦截、不会送达），后续由接入人全权处理。`).catch(() => {});
 return json({ ok: true, matched: true, takenOver: true, agentNo: senderAgent.agent_no});
 }
 // 转接: 引用回复「转接 工号」; 普通客服只能转自己/未分配会话, 总经理/主管可转任意
@@ -439,8 +444,8 @@ assigned_at: new Date().toISOString(), closed_by: null, closed_at: null,
 }).eq("id", sess.id);
 await db3.from("support_messages").insert([
 { session_id: sess.id, sender: "system",
-  content: roleOf(target) === "gm"
-    ? `已为您转接总经理 · 工号 ${target.agent_no}`
+  content: roleOf(target) === "founder"
+    ? `已为您转接创始人 · 工号 ${target.agent_no}`
     : `已为您转接人工客服 · 工号 ${target.agent_no}` },
 { session_id: sess.id, sender: "agent", agent_id: target.id, content: welcomeOf(target) },
 ]);
@@ -449,7 +454,7 @@ return json({ ok: true, matched: true, transferred: true, agentNo: target.agent_
 }
 // 普通客服不能回复/结束他人会话(总经理/主管不限)
 if (sess && senderAgent && !canAccessSession(senderAgent, sess)) {
-if (feishuConfigured) await feishuSend(`会话 ${sess.code} 已由工号 ${sess.agent_no || "-"} 接待，你的回复不会送达用户。若已被总经理接入，请不要再回复；解决不了请负责人引用回复「转接 1314」，或请总经理引用回复「接入」。`).catch(() => {});
+if (feishuConfigured) await feishuSend(`会话 ${sess.code} 已由工号 ${sess.agent_no || "-"} 接待，你的回复不会送达用户。若已被创始人/主管以上接入，请不要再回复；解决不了请负责人引用回复「转接 1314」，或请总经理引用回复「接入」。`).catch(() => {});
 return json({ ok: true, matched: false, forbidden: true});
 }
 if (sess && /^(结束对话|结束人工|结束接待)$/.test(reply)) {
@@ -775,6 +780,30 @@ const comment = clean(b.comment, 300);
 await (await getDb()).from("support_sessions").update({
 rating: score, rating_comment: comment, rated_at: new Date().toISOString(),
 }).eq("id", sess.id);
+// 好评自动升降: >=10评均分>=4.8升一级(首席封顶), >=5评均分<=3.2降一级(普通保底),
+// 7天冷却; 创始人1314最高不可升降
+try {
+const rated = await sessionAgent(sess);
+if (rated && roleOf(rated) !== "founder") {
+const db4 = await getDb();
+const { data: rs } = await db4.from("support_sessions").select("rating")
+.eq("assigned_agent_id", rated.id).not("rating", "is", null);
+const cnt = rs?.length ?? 0;
+const avg = cnt ? rs.reduce((a: number, x: any) => a + x.rating, 0) / cnt : 0;
+const cooled = !rated.last_role_change_at ||
+Date.now() - Date.parse(rated.last_role_change_at) > 7 * 86400000;
+const ladder = ["agent","senior","supervisor","director","chief"];
+const idx = ladder.indexOf(roleOf(rated));
+let next: string | null = null;
+if (cooled && cnt >= 10 && avg >= 4.8 && idx >= 0 && idx < ladder.length - 1) next = ladder[idx + 1];
+else if (cooled && cnt >= 5 && avg <= 3.2 && idx > 0) next = ladder[idx - 1];
+if (next) {
+await db4.from("support_agents").update({ role: next,
+last_role_change_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", rated.id);
+if (feishuConfigured) await feishuSend(`${atAgent(rated)} 【客服等级${ROLE_RANK[next] > ROLE_RANK[roleOf(rated)] ? "晋升" : "调整"}】工号 ${rated.agent_no} 累计 ${cnt} 评均分 ${avg.toFixed(2)}，等级由${ROLE_LABEL[roleOf(rated)]}调整为${ROLE_LABEL[next]}。`).catch(() => {});
+}
+}
+} catch (_) {}
 if (score <= 2) { // 低分自动建投诉工单跟进
 const t = await createTicket({ type: "complaint", priority: "high", source: "auto",
 title: `低分评价跟进（${score}星）`, description: comment || "用户未填写文字评价",

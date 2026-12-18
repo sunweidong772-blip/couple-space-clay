@@ -633,7 +633,7 @@ class _State extends State<CustomerServicePage> {
                             color: cutePink,
                             borderRadius: BorderRadius.circular(999),
                             border: Border.all(color: Colors.white, width: 2)),
-                        child: Text(_agentRole == 'gm' ? '总经理 $_agentNo' : '工号 $_agentNo',
+                        child: Text(_agentRole == 'founder' ? '创始人 $_agentNo' : '工号 $_agentNo',
                             style: const TextStyle(
                                 fontFamily: 'ZCOOLKuaiLe',
                                 fontSize: 11,
