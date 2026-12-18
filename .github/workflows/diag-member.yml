@@ -6,8 +6,14 @@ jobs:
     runs-on: ubuntu-latest
     env:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       PROJECT_REF: jduouhfpbcocthcgrvhd
     steps:
+      - name: Flush member email outbox
+        run: |
+          curl -s -X POST "https://jduouhfpbcocthcgrvhd.supabase.co/functions/v1/member-email" \
+            -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+            -H "Content-Type: application/json" -d '{}'; echo
       - name: Query member tables via Management API (emails masked)
         run: |
           python3 - <<'PYEOF'
