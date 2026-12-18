@@ -48,10 +48,10 @@ const aimelyInviteUrl =
 const aimelyDownloadUrl = aimelyHomeUrl;
 
 const cream = Color(0xFFFFF6F8);
-const ink = cuteInk;
-const subInk = cuteSub;
-const pink = cutePink2;
-const pinkSoft = Color(0xFFFFE3EC);
+Color get ink => cuteInk;
+Color get subInk => cuteSub;
+Color get pink => cutePink;
+Color get pinkSoft => cutePinkSoft;
 const yellowSoft = Color(0xFFFFF0C9);
 const yellow = Color(0xFFF0A13C);
 const purpleSoft = Color(0xFFE9E4FF);
@@ -81,7 +81,9 @@ class CoupleApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: Store.I,
-      builder: (context, _) => MaterialApp(
+      builder: (context, _) {
+        AimelyPalette.apply(accent: Store.I.themeAccent, bg: Store.I.appBg);
+        return MaterialApp(
       title: 'Aimely',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
@@ -90,7 +92,7 @@ class CoupleApp extends StatelessWidget {
         fontFamily: 'ZCOOLKuaiLe',
         fontFamilyFallback: const ['NotoSansSC'],
         colorScheme: ColorScheme.fromSeed(seedColor: Store.I.themeAccent, surface: Store.I.appBg),
-        textTheme: const TextTheme(
+        textTheme: TextTheme(
           bodyMedium: TextStyle(color: ink, fontSize: 15, height: 1.3),
           bodyLarge: TextStyle(color: ink, height: 1.3),
           titleLarge: TextStyle(color: ink, height: 1.3),
@@ -99,7 +101,7 @@ class CoupleApp extends StatelessWidget {
         ),
         sliderTheme: SliderThemeData(
           activeTrackColor: Store.I.themeAccent, thumbColor: Colors.white,
-          inactiveTrackColor: Color(0xFFFFE1EA), trackHeight: 9),
+          inactiveTrackColor: cutePinkSoft, trackHeight: 9),
         snackBarTheme: SnackBarThemeData(
           backgroundColor: ink, behavior: SnackBarBehavior.floating,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999))),
@@ -120,9 +122,9 @@ class CoupleApp extends StatelessWidget {
                 minScaleFactor: 0.9, maxScaleFactor: 1.15),
           ),
           child: DefaultTextStyle.merge(
-            style: const TextStyle(
+            style: TextStyle(
               fontFamily: 'ZCOOLKuaiLe',
-              fontFamilyFallback: ['NotoSansSC'],
+              fontFamilyFallback: const ['NotoSansSC'],
               color: ink,
               height: 1.3,
             ),
@@ -132,7 +134,8 @@ class CoupleApp extends StatelessWidget {
       },
       navigatorKey: navKey,
       home: const Shell(),
-      ),
+        );
+      },
     );
   }
 }
@@ -2557,13 +2560,13 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
           const SizedBox(width: 10),
           Expanded(
             child: Text('$name 请求开启「$key」',
-                style: const TextStyle(
+                style: TextStyle(
                     fontWeight: FontWeight.w900, color: ink, height: 1.3)),
           ),
         ]),
         content: Text(
             '对方已同意开启「$key」，你同意后双方才生效。之后任何一方在双人绑定页关掉开关，都会立即失效。',
-            style: const TextStyle(color: subInk, height: 1.6)),
+            style: TextStyle(color: subInk, height: 1.6)),
         actions: [
           CuteButton(
             secondary: true,
@@ -3161,7 +3164,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
               child: child,
             ),
           ),
-          child: KeyedSubtree(key: ValueKey(tab), child: pages[tab]),
+          child: KeyedSubtree(key: ValueKey('$tab-${Store.I.themeName}'), child: pages[tab]),
         ),
         ),
       ),
@@ -3203,7 +3206,7 @@ class _CapsuleNav extends StatelessWidget {
           border: Border.all(color: Colors.white, width: 2),
           boxShadow: [
             BoxShadow(
-              color: const Color(0xFFD6648C).withValues(alpha: 0.28),
+              color: pink.withValues(alpha: 0.28),
               blurRadius: 34,
               offset: const Offset(0, 14),
             ),
@@ -3246,7 +3249,7 @@ class _CapsuleNav extends StatelessWidget {
                                   padding: const EdgeInsets.symmetric(
                                       horizontal: 5, vertical: 1),
                                   decoration: BoxDecoration(
-                                    color: const Color(0xFFF06A93),
+                                    color: pink,
                                     borderRadius: BorderRadius.circular(999),
                                   ),
                                   child: Text(
@@ -3266,7 +3269,7 @@ class _CapsuleNav extends StatelessWidget {
                           items[i].$2,
                           style: TextStyle(
                             fontSize: 11,
-                            color: index == i ? const Color(0xFFF06A93) : subInk,
+                            color: index == i ? pink : subInk,
                             fontWeight: FontWeight.w900,
                           ),
                         ),
@@ -3295,7 +3298,7 @@ Widget pageTitle(String title, [String? sub]) => Align(
         children: [
           Text(
             title,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 27,
               fontWeight: FontWeight.w900,
               color: ink,
@@ -3309,7 +3312,7 @@ Widget pageTitle(String title, [String? sub]) => Align(
       if (sub != null)
         Padding(
           padding: const EdgeInsets.only(top: 2),
-          child: Text(sub, style: const TextStyle(color: subInk, fontSize: 13)),
+          child: Text(sub, style: TextStyle(color: subInk, fontSize: 13)),
         ),
     ],
   ),
@@ -3339,7 +3342,11 @@ void push(BuildContext context, Widget page) {
   Navigator.of(context).push(
     PageRouteBuilder(
       transitionDuration: const Duration(milliseconds: 340),
-      pageBuilder: (_, _, _) => page,
+      pageBuilder: (_, _, _) => ListenableBuilder(
+        listenable: Store.I,
+        builder: (_, _) => KeyedSubtree(
+            key: ValueKey(Store.I.themeName), child: page),
+      ),
       transitionsBuilder: (_, anim, _, child) => SlideTransition(
         position: Tween(
           begin: const Offset(1, 0),
@@ -3378,7 +3385,7 @@ class SubPage extends StatelessWidget {
         title: Row(
           children: [
             Text(title,
-                style: const TextStyle(
+                style: TextStyle(
                     fontWeight: FontWeight.w900, fontSize: 21, color: ink)),
             const SizedBox(width: 7),
             const StickerIcon('star', size: 26, bare: true),
@@ -3496,7 +3503,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                             blue: true,
                             imageBytes: Store.I.myAvatarBytes),
                         const SizedBox(height: 8),
-                        const Text('点这里选头像（可选）',
+                        Text('点这里选头像（可选）',
                             style: TextStyle(color: subInk, fontSize: 12)),
                       ],
                     ),
@@ -3504,7 +3511,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                 ),
               ),
               const SizedBox(height: 18),
-              const Text('欢迎来到 Aimely',
+              Text('欢迎来到 Aimely',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                       fontSize: 27, fontWeight: FontWeight.w900, color: ink)),
@@ -3519,7 +3526,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('你的名字',
+                    Text('你的名字',
                         style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w800,
@@ -3531,7 +3538,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                       decoration: cuteInput('比如你的昵称'),
                     ),
                     const SizedBox(height: 14),
-                    const Text('你的身份',
+                    Text('你的身份',
                         style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w800,
@@ -3560,7 +3567,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                             _startDay == null
                                 ? '在一起的日子（可选）'
                                 : '在一起：${_startDay!.year}-${_startDay!.month}-${_startDay!.day}',
-                            style: const TextStyle(color: subInk),
+                            style: TextStyle(color: subInk),
                           ),
                         ),
                         CuteButton(
@@ -3650,7 +3657,7 @@ class HomePage extends StatelessWidget {
                                     : (s.pendingBind
                                         ? '等待对方确认绑定'
                                         : '还没绑定另一半'),
-                                style: const TextStyle(color: subInk),
+                                style: TextStyle(color: subInk),
                               ),
                               if (s.showDays)
                                 Row(
@@ -3658,7 +3665,7 @@ class HomePage extends StatelessWidget {
                                   children: [
                                     CountUp(
                                       s.days,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 40,
                                         fontWeight: FontWeight.w900,
                                         color: ink,
@@ -3689,7 +3696,7 @@ class HomePage extends StatelessWidget {
                                               ? '等对方输入配对码'
                                               : '点这里绑定另一半')
                                           : '点这里设置在一起的日子',
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                           fontSize: 17,
                                           fontWeight: FontWeight.w800,
                                           color: ink)),
@@ -3721,7 +3728,7 @@ class HomePage extends StatelessWidget {
                                 children: [
                                   Text(
                                     s.bound ? s.displayTa : '对方未绑定',
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 17,
                                       fontWeight: FontWeight.w700,
                                       color: ink,
@@ -3735,7 +3742,7 @@ class HomePage extends StatelessWidget {
                                             : (s.pendingBind
                                                 ? '等待对方确认'
                                                 : '绑定后显示')),
-                                    style: const TextStyle(color: subInk, fontSize: 12),
+                                    style: TextStyle(color: subInk, fontSize: 12),
                                   ),
                                 ],
                               ),
@@ -3767,14 +3774,14 @@ class HomePage extends StatelessWidget {
                         ),
                         const SizedBox(height: 8),
                         Text(s.partnerStatusFreshLabel,
-                            style: const TextStyle(
+                            style: TextStyle(
                                 color: subInk, fontSize: 11)),
                       ],
                     ),
                   ),
                   const SizedBox(height: 14),
                   // 功能入口: 常用 8 个两行 + 甜蜜小事 6 个三列两行, 不再多半行
-                  const Align(alignment: Alignment.centerLeft,
+                  Align(alignment: Alignment.centerLeft,
                     child: Text('常用功能', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: ink))),
                   const SizedBox(height: 10),
                   GridView.count(
@@ -3803,7 +3810,7 @@ class HomePage extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 16),
-                  const Align(alignment: Alignment.centerLeft,
+                  Align(alignment: Alignment.centerLeft,
                     child: Text('甜蜜小事', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: ink))),
                   const SizedBox(height: 10),
                   GridView.count(
@@ -3854,14 +3861,14 @@ class _Stat extends StatelessWidget {
           child: Text(value,
               maxLines: 1,
               softWrap: false,
-              style: const TextStyle(
+              style: TextStyle(
                   fontWeight: FontWeight.w700, height: 1.3, color: ink))),
       FittedBox(
           fit: BoxFit.scaleDown,
           child: Text(label,
               maxLines: 1,
               softWrap: false,
-              style: const TextStyle(fontSize: 11, height: 1.3, color: subInk))),
+              style: TextStyle(fontSize: 11, height: 1.3, color: subInk))),
     ],
   );
 }
@@ -3891,7 +3898,7 @@ class _Entry extends StatelessWidget {
             textAlign: TextAlign.center,
             maxLines: 1,
             softWrap: false,
-            style: const TextStyle(
+            style: TextStyle(
                 fontSize: 12, height: 1.3, color: ink, fontWeight: FontWeight.w900),
           ),
         ),
@@ -3940,7 +3947,7 @@ class _ReportPageState extends State<ReportPage> {
               const SizedBox(height: 12),
               Text(
                 s.bound ? '还没有消息' : '还没绑定另一半',
-                style: const TextStyle(
+                style: TextStyle(
                     fontSize: 19, fontWeight: FontWeight.w900, color: ink),
               ),
               const SizedBox(height: 8),
@@ -3949,7 +3956,7 @@ class _ReportPageState extends State<ReportPage> {
                     ? '对方的自动报备和聊天会出现在这里。\n发一句试试，只有对方能收到。'
                     : '绑定后这里才是你们的聊天和自动报备。\n未绑定时不会有任何对方的消息。',
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: subInk, height: 1.6),
+                style: TextStyle(color: subInk, height: 1.6),
               ),
               if (!s.bound) ...[
                 const SizedBox(height: 16),
@@ -4091,9 +4098,9 @@ class _InviteRedeemCardState extends State<_InviteRedeemCard> {
   @override void dispose() { _ctrl.dispose(); super.dispose(); }
   @override Widget build(BuildContext context) => clayCard(color: blueSoft, child: Column(
     crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('填好友的邀请码', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
+      Text('填好友的邀请码', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
       const SizedBox(height: 4),
-      const Text('被好友邀请下载的，填 TA 的邀请码（不是配对码），你得20积分、TA得50积分，只能填一次。', style: TextStyle(color: subInk, fontSize: 12, height: 1.5)),
+      Text('被好友邀请下载的，填 TA 的邀请码（不是配对码），你得20积分、TA得50积分，只能填一次。', style: TextStyle(color: subInk, fontSize: 12, height: 1.5)),
       const SizedBox(height: 10),
       Row(children: [
         Expanded(child: TextField(controller: _ctrl, decoration: cuteInput('AIMELY-XXXXXX'))),
@@ -4149,21 +4156,21 @@ class DiscoverPage extends StatelessWidget {
               child: Column(children: [
                 if (s.showAnnouncements.isNotEmpty) ...[
                   clayCard(color: yellowSoft, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    const Row(children: [StickerIcon('bell', size: 40), SizedBox(width: 8), Text('官方通知', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink))]),
+                    Row(children: [StickerIcon('bell', size: 40), SizedBox(width: 8), Text('官方通知', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink))]),
                     for (final a in s.showAnnouncements) Padding(padding: const EdgeInsets.only(top: 8), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('${a['pinned'] == true ? '📌 ' : ''}${a['title']}', style: const TextStyle(fontWeight: FontWeight.w900, color: ink)),
-                      Text('${a['body']}', style: const TextStyle(color: subInk, fontSize: 12, height: 1.5)),
+                      Text('${a['pinned'] == true ? '📌 ' : ''}${a['title']}', style: TextStyle(fontWeight: FontWeight.w900, color: ink)),
+                      Text('${a['body']}', style: TextStyle(color: subInk, fontSize: 12, height: 1.5)),
                     ])),
                   ])),
                   const SizedBox(height: 14),
                 ],
                 if (s.showOfficialTasks.isNotEmpty) ...[
                   clayCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    const Row(children: [StickerIcon('ticket', size: 40), SizedBox(width: 8), Text('官方限时任务', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink))]),
+                    Row(children: [StickerIcon('ticket', size: 40), SizedBox(width: 8), Text('官方限时任务', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink))]),
                     for (final t in s.showOfficialTasks) Padding(padding: const EdgeInsets.only(top: 10), child: Row(children: [
                       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text('${t['title']}', style: const TextStyle(fontWeight: FontWeight.w900, color: ink)),
-                        Text((t['points'] as num? ?? 0) > 0 ? '${t['descr']} · +${t['points']}积分' : '${t['descr']}', style: const TextStyle(color: subInk, fontSize: 12)),
+                        Text('${t['title']}', style: TextStyle(fontWeight: FontWeight.w900, color: ink)),
+                        Text((t['points'] as num? ?? 0) > 0 ? '${t['descr']} · +${t['points']}积分' : '${t['descr']}', style: TextStyle(color: subInk, fontSize: 12)),
                       ])),
                       if (s.claimedTasks.contains('${t['id']}')) const CuteTag(Text('已领取'))
                       else if ((t['points'] as num? ?? 0) > 0) CuteButton(onPressed: () => s.claimTaskServer('${t['id']}', (t['points'] as num?)?.toInt() ?? 10).then((m) { if (context.mounted) toast(context, m); }), child: const Text('领取'))
@@ -4183,10 +4190,10 @@ class DiscoverPage extends StatelessWidget {
                     Expanded(child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('积分抽奖',
+                        Text('积分抽奖',
                             style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
                         Text('当前 ${s.points} 积分 · 50积分抽一次 · 抽奖次数 ${s.lotteryTickets}',
-                            style: const TextStyle(color: subInk, fontSize: 12)),
+                            style: TextStyle(color: subInk, fontSize: 12)),
                       ],
                     )),
                     const StickerIcon('chevron', size: 26, bare: true),
@@ -4195,11 +4202,11 @@ class DiscoverPage extends StatelessWidget {
                 const SizedBox(height: 14),
                 clayCard(color: pinkSoft, onTap: () => push(context, const CheckinPage()),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    const Text('365天挑战',
+                    Text('365天挑战',
                         style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
                     const SizedBox(height: 6),
                     Text('第${s.checkinCycle + 1}年 · 本轮 ${s.streakInCycle} / 365 天 · 累计 ${s.coupleCheckinDays} 天，满365天得520积分，之后自动开启新一轮',
-                        style: const TextStyle(color: subInk, fontSize: 12)),
+                        style: TextStyle(color: subInk, fontSize: 12)),
                     const SizedBox(height: 10),
                     CuteProgressBar(value: s.streakInCycle / 365),
                   ])),
@@ -4208,11 +4215,11 @@ class DiscoverPage extends StatelessWidget {
                   Expanded(child: clayCard(
                     onTap: () => push(context, const TodoPage()),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      const Text('100件小事',
+                      Text('100件小事',
                           style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: ink)),
                       const SizedBox(height: 6),
                       Text('已完成 ${s.todoDoneCount} / 100',
-                          style: const TextStyle(color: subInk, fontSize: 12)),
+                          style: TextStyle(color: subInk, fontSize: 12)),
                       const SizedBox(height: 10),
                       CuteProgressBar(value: s.todoDoneCount / 100),
                     ]))),
@@ -4220,13 +4227,13 @@ class DiscoverPage extends StatelessWidget {
                   Expanded(child: clayCard(color: yellowSoft,
                     onTap: () => push(context, const AnniversaryPage()),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      const Text('纪念日活动',
+                      Text('纪念日活动',
                           style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: ink)),
                       const SizedBox(height: 6),
                       Text(s.showDays
                               ? '在一起 ${s.days} 天 · 下个纪念日还有 ${s.toAnniversary ?? 0} 天'
                               : '设置在一起的日子，倒数重要日子',
-                          style: const TextStyle(color: subInk, fontSize: 12, height: 1.5)),
+                          style: TextStyle(color: subInk, fontSize: 12, height: 1.5)),
                     ]))),
                 ]),
                 const SizedBox(height: 14),
@@ -4235,7 +4242,7 @@ class DiscoverPage extends StatelessWidget {
                   const SizedBox(width: 12),
                   Expanded(child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
-                    children: const [
+                    children: [
                       Text('邀请好友得积分',
                           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
                       Text('好友下载注册后输入你的邀请码，你得50积分、好友得20积分。邀请码和配对码是两个码，别弄混。',
@@ -4260,10 +4267,10 @@ class DiscoverPage extends StatelessWidget {
                 clayCard(child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('限时任务',
+                    Text('限时任务',
                         style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
                     const SizedBox(height: 4),
-                    const Text('每日任务零点刷新，每周任务周一刷新',
+                    Text('每日任务零点刷新，每周任务周一刷新',
                         style: TextStyle(color: subInk, fontSize: 12)),
                     const SizedBox(height: 12),
                     for (final t in tasks)
@@ -4274,9 +4281,9 @@ class DiscoverPage extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(t.$2,
-                                  style: const TextStyle(fontWeight: FontWeight.w900, color: ink)),
+                                  style: TextStyle(fontWeight: FontWeight.w900, color: ink)),
                               Text('${t.$3} · +${t.$4}积分',
-                                  style: const TextStyle(color: subInk, fontSize: 12)),
+                                  style: TextStyle(color: subInk, fontSize: 12)),
                             ],
                           )),
                           if (s.claimedTasks.contains(t.$1))
@@ -4301,7 +4308,7 @@ class DiscoverPage extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('积分兑换 · 当前 ${s.points} 积分',
-                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
                     const SizedBox(height: 12),
                     _exchange(context, '补签卡 ×1', '50 积分 · 立即到账',
                         () => s.exchangeServer('makeup').then((m) { if (context.mounted) toast(context, m); })),
@@ -4309,7 +4316,7 @@ class DiscoverPage extends StatelessWidget {
                         () => s.exchangeServer('lottery').then((m) { if (context.mounted) toast(context, m); })),
                     _exchange(context, 'Aimely Plus 30天', '520 积分 · 兑换后立即开通，两个人一起生效',
                         () => s.exchangeServer('month').then((m) { if (context.mounted) toast(context, m); })),
-                    const Text('积分仅限 Aimely 内使用。',
+                    Text('积分仅限 Aimely 内使用。',
                         style: TextStyle(color: subInk, fontSize: 12)),
                   ],
                 )),
@@ -4343,8 +4350,8 @@ class DiscoverPage extends StatelessWidget {
           Expanded(child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(title, style: const TextStyle(fontWeight: FontWeight.w900, color: ink)),
-              Text(sub, style: const TextStyle(color: subInk, fontSize: 12)),
+              Text(title, style: TextStyle(fontWeight: FontWeight.w900, color: ink)),
+              Text(sub, style: TextStyle(color: subInk, fontSize: 12)),
             ],
           )),
           CuteButton(onPressed: onTap, child: const Text('兑换')),
@@ -4361,7 +4368,7 @@ class DiscoverPage extends StatelessWidget {
             StickerIcon(stickerKindFor(icon), size: 40, bare: true),
             const SizedBox(height: 5),
             Text(title, maxLines: 1,
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: ink)),
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: ink)),
           ])),
       ));
 }
@@ -4414,14 +4421,14 @@ class _FoodPageState extends State<FoodPage> {
               color: yellowSoft,
               child: Column(
                 children: [
-                  const Text('纠结的时候交给命运', style: TextStyle(color: subInk)),
+                  Text('纠结的时候交给命运', style: TextStyle(color: subInk)),
                   const SizedBox(height: 12),
                   AnimatedScale(
                     scale: rolling ? 1.12 : 1,
                     duration: const Duration(milliseconds: 120),
                     child: Text(
                       current,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 34,
                         fontWeight: FontWeight.w900,
                         color: ink,
@@ -4442,7 +4449,7 @@ class _FoodPageState extends State<FoodPage> {
               ),
             ),
             const SizedBox(height: 16),
-            const Text(
+            Text(
               '菜单投票（每人每天1票，可改票）',
               style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: ink),
             ),
@@ -4453,12 +4460,12 @@ class _FoodPageState extends State<FoodPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
+                  Text(
                     '我做的菜 / 外卖清单',
                     style: TextStyle(fontWeight: FontWeight.w700, color: ink),
                   ),
                   const SizedBox(height: 8),
-                  const Text(
+                  Text(
                     '把拿手菜和常点外卖记在这里，下次直接照单点。',
                     style: TextStyle(color: subInk, fontSize: 13),
                   ),
@@ -4496,7 +4503,7 @@ class _FoodPageState extends State<FoodPage> {
                   Row(
                     children: [
                       Text(dish,
-                          style: const TextStyle(
+                          style: TextStyle(
                               fontWeight: FontWeight.w700,
                               height: 1.3,
                               color: ink)),
@@ -4518,7 +4525,7 @@ class _FoodPageState extends State<FoodPage> {
             const SizedBox(width: 14),
             Text(
               '$v 票',
-              style: const TextStyle(
+              style: TextStyle(
                   color: subInk, fontSize: 12, height: 1.3),
             ),
           ],
@@ -4568,7 +4575,7 @@ class _DailyPageState extends State<DailyPage> {
                             Store.I.showDays
                                 ? '在一起 ${Store.I.days} 天'
                                 : '心动日常',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 22,
                               fontWeight: FontWeight.w900,
                               color: ink,
@@ -4576,7 +4583,7 @@ class _DailyPageState extends State<DailyPage> {
                           ),
                           Text(
                             '恋爱清单完成 $done/${tasks.length}',
-                            style: const TextStyle(color: subInk),
+                            style: TextStyle(color: subInk),
                           ),
                           const SizedBox(height: 10),
                           CuteProgressBar(
@@ -4596,7 +4603,7 @@ class _DailyPageState extends State<DailyPage> {
                         child: Column(
                           children: [
                             const StickerIcon('heart', size: 64),
-                            Text('$_hearts', style: const TextStyle(color: subInk)),
+                            Text('$_hearts', style: TextStyle(color: subInk)),
                           ],
                         ),
                       ),
@@ -4605,7 +4612,7 @@ class _DailyPageState extends State<DailyPage> {
                 ),
               ),
               const SizedBox(height: 16),
-              const Text(
+              Text(
                 '恋爱清单',
                 style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: ink),
               ),
@@ -4628,13 +4635,13 @@ class _DailyPageState extends State<DailyPage> {
                 ],
               ),
               const SizedBox(height: 16),
-              const Text(
+              Text(
                 '留言',
                 style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: ink),
               ),
               const SizedBox(height: 10),
               if (_notes.isEmpty)
-                const Padding(
+                Padding(
                   padding: EdgeInsets.only(bottom: 10),
                   child: Text('还没有留言，写一句想对 Ta 说的话吧。',
                       style: TextStyle(color: subInk)),
@@ -4642,7 +4649,7 @@ class _DailyPageState extends State<DailyPage> {
               for (final n in _notes)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
-                  child: clayCard(child: Text(n, style: const TextStyle(color: ink))),
+                  child: clayCard(child: Text(n, style: TextStyle(color: ink))),
                 ),
               Row(
                 children: [
@@ -4697,13 +4704,13 @@ class AnniversaryPage extends StatelessWidget {
                       s.bound
                           ? '${s.displayMe} 和 ${s.displayTa}'
                           : '还没绑定另一半',
-                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: ink),
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: ink),
                     ),
                     if (s.showDays) ...[
                       CountUp(
                         s.days,
                         suffix: ' 天',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 44,
                           fontWeight: FontWeight.w900,
                           color: ink,
@@ -4711,11 +4718,11 @@ class AnniversaryPage extends StatelessWidget {
                       ),
                       Text(
                         '在一起的日子：${s.startDay!.year}-${s.startDay!.month}-${s.startDay!.day}',
-                        style: const TextStyle(color: subInk),
+                        style: TextStyle(color: subInk),
                       ),
                     ] else ...[
                       const SizedBox(height: 10),
-                      const Text('还没设置在一起的日子',
+                      Text('还没设置在一起的日子',
                           style: TextStyle(color: subInk)),
                     ],
                     const SizedBox(height: 14),
@@ -4873,7 +4880,7 @@ class LocationPage extends StatelessWidget {
                           Store.I.distanceKm != null
                               ? '相距 ${Store.I.distanceKm!.toStringAsFixed(0)} km'
                               : (Store.I.bound ? '等待定位同步' : '还没绑定另一半'),
-                          style: const TextStyle(fontWeight: FontWeight.w700, color: ink),
+                          style: TextStyle(fontWeight: FontWeight.w700, color: ink),
                         ),
                       ),
                     ),
@@ -4891,12 +4898,12 @@ class LocationPage extends StatelessWidget {
                   Store.I.bound
                       ? '${Store.I.displayTa} · ${Store.I.partnerOnline ? '在线' : '暂时不在线'}'
                       : '另一半 · 未绑定',
-                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: ink),
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: ink),
                 ),
                 const SizedBox(height: 6),
                 Text(
                   '电量 ${Store.I.partnerBattery ?? '--'}%${Store.I.partnerCharging ? ' 充电中' : ''} · 网络：${Store.I.partnerNetworkLabel}\n${Store.I.partnerStatusFreshLabel}',
-                  style: const TextStyle(color: subInk),
+                  style: TextStyle(color: subInk),
                 ),
                 const SizedBox(height: 14),
                 Row(
@@ -4955,7 +4962,7 @@ class LocationPage extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 10),
-          const Text(
+          Text(
             '说明：地图为高德地图，双方同意定位共享后位置与距离实时同步，标记点按国内坐标校准；轨迹点在「定位轨迹」页看，点「去找 Ta」用系统地图导航。',
             style: TextStyle(color: subInk, fontSize: 12),
           ),
@@ -5011,7 +5018,7 @@ class _TrackPageState extends State<TrackPage> {
                           : (pts.isEmpty
                               ? '今天还没有收到对方轨迹'
                               : '对方${_dayOffset == 0 ? '今天' : selKey} ${pts.length} 个轨迹点'),
-                      style: const TextStyle(
+                      style: TextStyle(
                           fontSize: 19,
                           fontWeight: FontWeight.w900,
                           color: ink),
@@ -5020,7 +5027,7 @@ class _TrackPageState extends State<TrackPage> {
                     Text(
                       '双方在双人绑定页同意「定位共享」并开定位权限后，位置点会真记录、真同步到这里。我今天已记录 $myPts 个点。',
                       textAlign: TextAlign.center,
-                      style: const TextStyle(color: subInk, height: 1.6),
+                      style: TextStyle(color: subInk, height: 1.6),
                     ),
                     const SizedBox(height: 14),
                     CuteButton(
@@ -5037,11 +5044,11 @@ class _TrackPageState extends State<TrackPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('近 7 天轨迹回放',
+                    Text('近 7 天轨迹回放',
                         style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
                     const SizedBox(height: 4),
                     Text(s.isMember ? 'Aimely Plus 已解锁 7 天回放' : '普通用户可看今天，Aimely Plus 解锁近 7 天',
-                        style: const TextStyle(color: subInk, fontSize: 12)),
+                        style: TextStyle(color: subInk, fontSize: 12)),
                     const SizedBox(height: 10),
                     Wrap(spacing: 8, runSpacing: 8, children: [
                       for (var i = 0; i < 7; i++)
@@ -5061,7 +5068,7 @@ class _TrackPageState extends State<TrackPage> {
                     if (pts.isNotEmpty) ...[
                       const SizedBox(height: 12),
                       Text('回放进度 ${_replay.clamp(0, pts.length - 1) + 1} / ${pts.length} · ${_hhmm((pts[_replay.clamp(0, pts.length - 1)]['ts'] as num).toInt())}',
-                          style: const TextStyle(color: subInk, fontSize: 12)),
+                          style: TextStyle(color: subInk, fontSize: 12)),
                       Slider(
                         value: _replay.clamp(0, pts.length - 1).toDouble(),
                         min: 0,
@@ -5111,7 +5118,7 @@ class _TrackPageState extends State<TrackPage> {
                       child: Text(
                         '${s.partnerSteps ?? '--'}\n步',
                         textAlign: TextAlign.center,
-                        style: const TextStyle(
+                        style: TextStyle(
                             fontWeight: FontWeight.w800, color: ink),
                       ),
                     ),
@@ -5120,7 +5127,7 @@ class _TrackPageState extends State<TrackPage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text('今日步数',
+                          Text('今日步数',
                               style: TextStyle(
                                   fontWeight: FontWeight.w800,
                                   color: ink,
@@ -5130,7 +5137,7 @@ class _TrackPageState extends State<TrackPage> {
                             '我 ${s.mySteps ?? '--'} 步 · 对方 ${s.partnerSteps ?? '--'} 步'
                             '${s.partnerWeather.isNotEmpty ? ' · 对方天气 ${s.partnerWeather}' : ''}'
                             '${s.myWeather.isNotEmpty ? ' · 我这边 ${s.myWeather}' : ''}',
-                            style: const TextStyle(color: subInk, height: 1.5),
+                            style: TextStyle(color: subInk, height: 1.5),
                           ),
                           const SizedBox(height: 8),
                           CuteButton(
@@ -5171,13 +5178,13 @@ class _TrackPageState extends State<TrackPage> {
                             const StickerIcon('pin', size: 28, bare: true),
                             const SizedBox(width: 8),
                             Text(_hhmm(e['ts'] as int),
-                                style: const TextStyle(
+                                style: TextStyle(
                                     fontWeight: FontWeight.w800, color: ink)),
                             const SizedBox(width: 10),
                             Expanded(
                               child: Text(
                                 '${(e['lat'] as num).toStringAsFixed(4)}, ${(e['lng'] as num).toStringAsFixed(4)}',
-                                style: const TextStyle(color: subInk),
+                                style: TextStyle(color: subInk),
                               ),
                             ),
                             TextButton(
@@ -5253,7 +5260,7 @@ class _BindPageState extends State<BindPage> {
       builder: (dctx) => AlertDialog(
         backgroundColor: const Color(0xFFFFF9FB),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(32)),
-        title: const Row(
+        title: Row(
           children: [
             StickerIcon('brokenHeart', size: 44),
             SizedBox(width: 10),
@@ -5270,7 +5277,7 @@ class _BindPageState extends State<BindPage> {
           children: [
             Text(
                 '你们已经一起走过这么多啦，${s.displayTa} 会舍不得的。',
-                style: const TextStyle(color: subInk, height: 1.6)),
+                style: TextStyle(color: subInk, height: 1.6)),
             const SizedBox(height: 14),
             _unbindStat('已恋爱', daysText),
             _unbindStat('一起完成', '${s.todoDoneCount} 件事'),
@@ -5278,7 +5285,7 @@ class _BindPageState extends State<BindPage> {
             _unbindStat('相册照片', '${s.album.length} 张'),
             _unbindStat('当前积分', '${s.points} 分'),
             const SizedBox(height: 14),
-            const Text(
+            Text(
                 '解除后积分会清空，相册和100件小事的双人同步会断开，聊天与报备也停下来。要不再想想？',
                 style: TextStyle(color: subInk, height: 1.6, fontSize: 13)),
           ],
@@ -5304,9 +5311,9 @@ class _BindPageState extends State<BindPage> {
       builder: (dctx) => AlertDialog(
         backgroundColor: const Color(0xFFFFF9FB),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(32)),
-        title: const Text('最后确认一下',
+        title: Text('最后确认一下',
             style: TextStyle(fontWeight: FontWeight.w900, color: ink)),
-        content: const Text(
+        content: Text(
             '长按下面「长按解除绑定」按钮才会真的解除。解除后积分清空、双人同步断开，重新绑定需要对方再次输入配对码确认。',
             style: TextStyle(color: subInk, height: 1.6)),
         actions: [
@@ -5325,7 +5332,7 @@ class _BindPageState extends State<BindPage> {
                 borderRadius: BorderRadius.circular(999),
                 border: Border.all(color: pinkSoft, width: 2),
               ),
-              child: const Text('长按解除绑定',
+              child: Text('长按解除绑定',
                   style: TextStyle(
                       color: subInk, fontWeight: FontWeight.w800)),
             ),
@@ -5347,9 +5354,9 @@ class _BindPageState extends State<BindPage> {
             StickerIcon(const ['calendar', 'target', 'stamp', 'photo', 'coin'][label.hashCode.abs() % 5], size: 28, bare: true),
             const SizedBox(width: 8),
             Expanded(
-                child: Text(label, style: const TextStyle(color: subInk))),
+                child: Text(label, style: TextStyle(color: subInk))),
             Text(value,
-                style: const TextStyle(
+                style: TextStyle(
                     fontWeight: FontWeight.w900, color: ink)),
           ],
         ),
@@ -5373,7 +5380,7 @@ class _BindPageState extends State<BindPage> {
                     children: [
                       const StickerIcon('hourglass', size: 64),
                       const SizedBox(height: 8),
-                      const Text('等待对方确认绑定',
+                      Text('等待对方确认绑定',
                           style: TextStyle(
                               fontSize: 19,
                               fontWeight: FontWeight.w900,
@@ -5382,7 +5389,7 @@ class _BindPageState extends State<BindPage> {
                       Text(
                           '配对码 ${s.coupleCode}。对方在自己的手机输入这个码并打开 Aimely 后，这里自动变成已绑定。在此之前不算绑定成功，也不会显示对方的名字和天数。',
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
+                          style: TextStyle(
                               color: subInk, height: 1.6)),
                       const SizedBox(height: 14),
                       Row(
@@ -5417,12 +5424,12 @@ class _BindPageState extends State<BindPage> {
                   color: yellowSoft,
                   child: Column(
                     children: [
-                      const Text('我的配对码（随机生成）',
+                      Text('我的配对码（随机生成）',
                           style: TextStyle(color: subInk)),
                       const SizedBox(height: 8),
                       Text(
                         s.myCode,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 42,
                           fontWeight: FontWeight.w900,
                           letterSpacing: 6,
@@ -5474,7 +5481,7 @@ class _BindPageState extends State<BindPage> {
                         ],
                       ),
                       const SizedBox(height: 10),
-                      const Text(
+                      Text(
                           '复制后发给 Ta，对方装好输入配对码即可绑定。',
                           textAlign: TextAlign.center,
                           style: TextStyle(color: subInk, fontSize: 12)),
@@ -5487,7 +5494,7 @@ class _BindPageState extends State<BindPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('输入 Ta 的配对码',
+                      Text('输入 Ta 的配对码',
                           style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w800,
@@ -5526,25 +5533,25 @@ class _BindPageState extends State<BindPage> {
                       const StickerIcon('hearts', size: 72),
                       const SizedBox(height: 8),
                       Text('已与 ${s.displayTa} 绑定',
-                          style: const TextStyle(
+                          style: TextStyle(
                               fontSize: 19,
                               fontWeight: FontWeight.w900,
                               color: ink)),
                       const SizedBox(height: 4),
                       Text('情侣码 ${s.coupleCode} · ${s.partnerOnline ? '对方在线' : '等对方打开 App'}',
-                          style: const TextStyle(color: subInk)),
+                          style: TextStyle(color: subInk)),
                       const SizedBox(height: 4),
                       Text(s.syncStatusLabel,
-                          style: const TextStyle(
+                          style: TextStyle(
                               color: subInk, fontSize: 12)),
                       const SizedBox(height: 4),
                       Text('对方网络：${s.partnerNetworkLabel}',
-                          style: const TextStyle(color: subInk)),
+                          style: TextStyle(color: subInk)),
                       Text(
                           '我是${s.myGenderLabel} · Ta 是${s.partnerGenderLabel}${s.partnerCallMe.isNotEmpty ? ' · Ta 称呼你为「${s.partnerCallMe}」' : ''}',
-                          style: const TextStyle(color: subInk)),
+                          style: TextStyle(color: subInk)),
                       const SizedBox(height: 6),
-                      const Text('一起看片、报备、定位都会用这个码自动配对，不用再输房间码',
+                      Text('一起看片、报备、定位都会用这个码自动配对，不用再输房间码',
                           textAlign: TextAlign.center,
                           style: TextStyle(color: subInk, fontSize: 12)),
                       const SizedBox(height: 14),
@@ -5562,7 +5569,7 @@ class _BindPageState extends State<BindPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('我们的名字、身份与称呼',
+                    Text('我们的名字、身份与称呼',
                         style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w800,
@@ -5582,7 +5589,7 @@ class _BindPageState extends State<BindPage> {
                       ],
                     ),
                     const SizedBox(height: 14),
-                    const Text('我的身份',
+                    Text('我的身份',
                         style: TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w800,
@@ -5643,12 +5650,12 @@ class _BindPageState extends State<BindPage> {
                 ),
               ),
               const SizedBox(height: 14),
-              const Text(
+              Text(
                 '权限同意（双方都同意才生效）',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: ink),
               ),
               const SizedBox(height: 6),
-              const Text(
+              Text(
                 '打开开关会给对方发请求，对方弹窗同意后才生效；任何一方关掉立即失效。',
                 style: TextStyle(color: subInk, fontSize: 12, height: 1.5),
               ),
@@ -5682,7 +5689,7 @@ class _BindPageState extends State<BindPage> {
                 child: const Text('去授权中心开系统权限'),
               ),
               const SizedBox(height: 12),
-              const Text(
+              Text(
                 '定位、报备都需双方主动授权，随时可关。配对码别告诉外人。',
                 style: TextStyle(color: subInk, fontSize: 12, height: 1.5),
               ),
@@ -5751,13 +5758,13 @@ class _AuthPageState extends State<AuthPage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(title,
-                        style: const TextStyle(
+                        style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w800,
                             color: ink)),
                     const SizedBox(height: 3),
                     Text(desc,
-                        style: const TextStyle(color: subInk, fontSize: 12, height: 1.4)),
+                        style: TextStyle(color: subInk, fontSize: 12, height: 1.4)),
                   ],
                 ),
               ),
@@ -5776,7 +5783,7 @@ class _AuthPageState extends State<AuthPage> {
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          const Text(
+          Text(
             '系统授权在各自手机上开启；双人权限还要双方都同意才生效，在「双人绑定」页开关管理。',
             style: TextStyle(color: subInk, height: 1.5),
           ),
@@ -5788,7 +5795,7 @@ class _AuthPageState extends State<AuthPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('双人权限同意状态',
+                  Text('双人权限同意状态',
                       style: TextStyle(
                           fontSize: 16,
                           height: 1.3,
@@ -5802,7 +5809,7 @@ class _AuthPageState extends State<AuthPage> {
                         children: [
                           Expanded(child: Text(k)),
                           Text(Store.I.consentLabel(k),
-                              style: const TextStyle(
+                              style: TextStyle(
                                   color: subInk, fontSize: 12, height: 1.3)),
                         ],
                       ),
@@ -5838,10 +5845,10 @@ class _AuthPageState extends State<AuthPage> {
             await _check();
           }),
           const SizedBox(height: 6),
-          const Text('后台保活（消息实时送达）',
+          Text('后台保活（消息实时送达）',
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
           const SizedBox(height: 4),
-          const Text('不开保活，关掉 App 后系统可能杀后台，Ta 的消息要等你打开 App 才收到。按下面三步设置一次就好。',
+          Text('不开保活，关掉 App 后系统可能杀后台，Ta 的消息要等你打开 App 才收到。按下面三步设置一次就好。',
               style: TextStyle(color: subInk, height: 1.5, fontSize: 12)),
           const SizedBox(height: 12),
           _row('① 关闭电池优化', '允许 Aimely 后台运行，不被系统省电杀掉。点这里会弹系统确认，选「允许」。', _batt, () async {
@@ -5962,7 +5969,7 @@ class _BannedPageState extends State<BannedPage> {
                   const SizedBox(height: 36),
                   const Center(child: StickerIcon('shield', size: 84)),
                   const SizedBox(height: 16),
-                  const Text('账号已被封禁',
+                  Text('账号已被封禁',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                           fontSize: 27,
@@ -5974,21 +5981,21 @@ class _BannedPageState extends State<BannedPage> {
                     '${s.banReason.isEmpty ? '' : '\n封禁原因：${s.banReason}'}'
                     '${s.bannedAt.isEmpty ? '' : '\n封禁时间：${s.bannedAt.replaceAll('T', ' ').split('.').first}'}',
                     textAlign: TextAlign.center,
-                    style: const TextStyle(color: subInk, height: 1.6),
+                    style: TextStyle(color: subInk, height: 1.6),
                   ),
                   const SizedBox(height: 24),
                   clayCard(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('提交申诉',
+                        Text('提交申诉',
                             style: TextStyle(
                                 fontSize: 17,
                                 fontWeight: FontWeight.w900,
                                 color: ink)),
                         const SizedBox(height: 6),
                         Text(_appealLabel,
-                            style: const TextStyle(
+                            style: TextStyle(
                                 color: subInk, height: 1.5, fontSize: 13)),
                         const SizedBox(height: 12),
                         TextField(
@@ -6063,7 +6070,7 @@ class _BannedPageState extends State<BannedPage> {
                     ),
                   ]),
                   const SizedBox(height: 16),
-                  const Text(
+                  Text(
                     '也可以联系客服：官方 QQ 群 1109731425 · 客服邮箱 2991792152@qq.com',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: subInk, fontSize: 12, height: 1.5),
@@ -6270,12 +6277,12 @@ class _AccountPageState extends State<AccountPage> {
                 const SizedBox(height: 24),
                 Center(child: Image.asset('assets/icon.png', width: 84, height: 84)),
                 const SizedBox(height: 14),
-                const Text('欢迎来到 Aimely',
+                Text('欢迎来到 Aimely',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                         fontSize: 27, fontWeight: FontWeight.w900, color: ink)),
                 const SizedBox(height: 8),
-                const Text('先登录或注册账号，\n登录后再登记你的名字和身份。',
+                Text('先登录或注册账号，\n登录后再登记你的名字和身份。',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: subInk, height: 1.6)),
                 const SizedBox(height: 24),
@@ -6296,11 +6303,11 @@ class _AccountPageState extends State<AccountPage> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(s.displayMe,
-                            style: const TextStyle(
+                            style: TextStyle(
                                 fontSize: 17,
                                 fontWeight: FontWeight.w900,
                                 color: ink)),
-                        const Text('点头像更换，下方只改你自己的资料',
+                        Text('点头像更换，下方只改你自己的资料',
                             style: TextStyle(color: subInk, fontSize: 12)),
                       ],
                     ),
@@ -6317,7 +6324,7 @@ class _AccountPageState extends State<AccountPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('我的资料',
+                    Text('我的资料',
                         style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w900,
@@ -6328,7 +6335,7 @@ class _AccountPageState extends State<AccountPage> {
                         maxLength: 12,
                         decoration: cuteInput('我的昵称')),
                     const SizedBox(height: 6),
-                    const Text('我的身份',
+                    Text('我的身份',
                         style: TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w800,
@@ -6357,7 +6364,7 @@ class _AccountPageState extends State<AccountPage> {
                           final now = DateTime.now(); var a = now.year - b.year;
                           if (now.month < b.month || (now.month == b.month && now.day < b.day)) a--;
                           return '年龄：$a 岁'; }(),
-                        style: const TextStyle(color: subInk, fontWeight: FontWeight.w800))),
+                        style: TextStyle(color: subInk, fontWeight: FontWeight.w800))),
                     ]),
                     const SizedBox(height: 10),
                     TextField(controller: _cityCtrl, maxLength: 20,
@@ -6405,7 +6412,7 @@ class _AccountPageState extends State<AccountPage> {
                       const StickerIcon('key', size: 72),
                       const SizedBox(height: 8),
                       Text(s.accountEmail,
-                          style: const TextStyle(
+                          style: TextStyle(
                               fontSize: 18,
                               fontWeight: FontWeight.w900,
                               color: ink)),
@@ -6413,9 +6420,9 @@ class _AccountPageState extends State<AccountPage> {
                       Text(
                           '情侣码 ${s.coupleCode.isEmpty ? '未绑定' : s.coupleCode} · 我是${s.myGenderLabel}${s.myAge != null ? ' · ${s.myAge}岁' : ''}${s.myCity.isNotEmpty ? ' · ${s.myCity}' : ''}',
                           textAlign: TextAlign.center,
-                          style: const TextStyle(color: subInk)),
+                          style: TextStyle(color: subInk)),
                       const SizedBox(height: 6),
-                      const Text('这些资料已跟账号绑定，换手机登录自动恢复',
+                      Text('这些资料已跟账号绑定，换手机登录自动恢复',
                           style: TextStyle(color: subInk, fontSize: 12)),
                       const SizedBox(height: 14),
                       if (widget.firstFlow) ...[
@@ -6466,7 +6473,7 @@ class _AccountPageState extends State<AccountPage> {
                               : _mode == 'register'
                                   ? '邮箱收验证码，验证后设置密码完成注册。'
                                   : '邮箱收验证码，验证后设置新密码。',
-                          style: const TextStyle(color: subInk, fontSize: 12, height: 1.5)),
+                          style: TextStyle(color: subInk, fontSize: 12, height: 1.5)),
                       const SizedBox(height: 14),
                       TextField(
                         controller: _emailCtrl,
@@ -6531,7 +6538,7 @@ class _AccountPageState extends State<AccountPage> {
                               _mode = 'reset';
                               _codeSent = false;
                             }),
-                            child: const Text('忘记密码',
+                            child: Text('忘记密码',
                                 style: TextStyle(color: subInk)),
                           ),
                         ),
@@ -6541,7 +6548,7 @@ class _AccountPageState extends State<AccountPage> {
                           child: TextButton(
                             onPressed: widget.onSkip ??
                                 () => Navigator.of(context).pop(),
-                            child: const Text('暂不登录，先逛逛',
+                            child: Text('暂不登录，先逛逛',
                                 style: TextStyle(color: subInk)),
                           ),
                         ),
@@ -6600,7 +6607,7 @@ class MinePage extends StatelessWidget {
                                 s.bound
                                     ? '${s.displayMe} 和 ${s.displayTa}'
                                     : s.displayMe,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 17,
                                   fontWeight: FontWeight.w800,
                                   color: ink,
@@ -6610,7 +6617,7 @@ class MinePage extends StatelessWidget {
                                 s.bound
                                     ? '${s.showDays ? '在一起 ${s.days} 天 · ' : ''}情侣码 ${s.coupleCode}'
                                     : '未绑定 · 去双人绑定另一半',
-                                style: const TextStyle(color: subInk, fontSize: 12),
+                                style: TextStyle(color: subInk, fontSize: 12),
                               ),
                             ],
                           ),
@@ -6686,7 +6693,7 @@ class MinePage extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 14),
-                  const Text(
+                  Text(
                     'Aimely 由小方块信息技术工作室出品。',
                     style: TextStyle(color: subInk, fontSize: 12, height: 1.5),
                   ),
@@ -6771,7 +6778,7 @@ class _AvatarCropPageState extends State<AvatarCropPage> {
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          const Text('拖动和双指缩放，把脸放到圆圈里',
+          Text('拖动和双指缩放，把脸放到圆圈里',
               textAlign: TextAlign.center,
               style: TextStyle(color: subInk)),
           const SizedBox(height: 16),
@@ -6866,7 +6873,7 @@ class _AlbumPageState extends State<AlbumPage> {
             backgroundColor: const Color(0xFFFFF9FB),
             shape:
                 RoundedRectangleBorder(borderRadius: BorderRadius.circular(32)),
-            title: const Text('给照片写句话',
+            title: Text('给照片写句话',
                 style: TextStyle(fontWeight: FontWeight.w900, color: ink)),
             content: TextField(
               controller: ctrl,
@@ -6925,11 +6932,11 @@ class _AlbumPageState extends State<AlbumPage> {
                               s.bound
                                   ? '我们的相册 · ${s.album.length} 张'
                                   : '绑定后双人可见',
-                              style: const TextStyle(
+                              style: TextStyle(
                                   fontSize: 17,
                                   fontWeight: FontWeight.w900,
                                   color: ink)),
-                          const Text(
+                          Text(
                               '原图存自己手机，缩略图同步给对方；对方点开看的是缩略图。',
                               style:
                                   TextStyle(color: subInk, fontSize: 12)),
@@ -6947,7 +6954,7 @@ class _AlbumPageState extends State<AlbumPage> {
               const SizedBox(height: 14),
               if (s.album.isEmpty)
                 clayCard(
-                  child: const Column(
+                  child: Column(
                     children: [
                       StickerIcon('photo', size: 84),
                       SizedBox(height: 12),
@@ -7080,13 +7087,13 @@ class _AlbumViewerPageState extends State<AlbumViewerPage> {
           const SizedBox(height: 14),
           if (photo.caption.isNotEmpty)
             Text(photo.caption,
-                style: const TextStyle(
+                style: TextStyle(
                     fontSize: 17, fontWeight: FontWeight.w800, color: ink)),
           const SizedBox(height: 6),
           Text(
               '${photo.mine ? '我' : photo.owner} 上传 · ${date.year}-${date.month}-${date.day}'
               '${_full == null ? ' · 缩略图（原图在对方手机）' : ''}',
-              style: const TextStyle(color: subInk, fontSize: 12)),
+              style: TextStyle(color: subInk, fontSize: 12)),
           const SizedBox(height: 18),
           CuteButton(
             secondary: true,
@@ -7156,7 +7163,7 @@ class _TodoPageState extends State<TodoPage> {
                       children: [
                         Expanded(
                           child: Text('100件小事 · 已完成 $doneCount/$total',
-                              style: const TextStyle(
+                              style: TextStyle(
                                   fontSize: 17,
                                   fontWeight: FontWeight.w900,
                                   color: ink)),
@@ -7176,7 +7183,7 @@ class _TodoPageState extends State<TodoPage> {
                             ? '打卡和增删都会同步给对方，两个人一起完成。'
                             : '未绑定时先自己记，绑定后同步给对方。',
                         style:
-                            const TextStyle(color: subInk, fontSize: 12)),
+                            TextStyle(color: subInk, fontSize: 12)),
                   ],
                 ),
               ),
@@ -7233,7 +7240,7 @@ class _TodoPageState extends State<TodoPage> {
               ),
               const SizedBox(height: 12),
               if (items.isEmpty)
-                const Padding(
+                Padding(
                   padding: EdgeInsets.only(top: 24),
                   child: Text('这里空空的，换个筛选看看',
                       textAlign: TextAlign.center,
@@ -7268,7 +7275,7 @@ class _TodoPageState extends State<TodoPage> {
                               onChanged: (v) => s.toggleTodo(e.$1, v),
                             ),
                             IconButton(
-                              icon: const Icon(Icons.delete_outline,
+                              icon: Icon(Icons.delete_outline,
                                   color: subInk, size: 20),
                               onPressed: () {
                                 s.deleteTodo(e.$1);
@@ -7409,13 +7416,13 @@ class _LotteryPageState extends State<LotteryPage> {
                 child: Column(
                   children: [
                     Text('当前 ${s.points} 积分 · 抽奖次数 ${s.lotteryTickets} 次',
-                        style: const TextStyle(
+                        style: TextStyle(
                             fontSize: 17,
                             height: 1.3,
                             fontWeight: FontWeight.w900,
                             color: ink)),
                     const SizedBox(height: 6),
-                    const Text(
+                    Text(
                         '每次抽奖消耗 $lotteryCostPoints 积分；有抽奖次数时优先使用。',
                         textAlign: TextAlign.center,
                         style: TextStyle(
@@ -7467,7 +7474,7 @@ class _LotteryPageState extends State<LotteryPage> {
                   color: yellowSoft,
                   child: Text(_result,
                       textAlign: TextAlign.center,
-                      style: const TextStyle(
+                      style: TextStyle(
                           fontSize: 16,
                           height: 1.4,
                           fontWeight: FontWeight.w900,
@@ -7475,7 +7482,7 @@ class _LotteryPageState extends State<LotteryPage> {
                 ),
               ],
               const SizedBox(height: 16),
-              const Text(
+              Text(
                 '规则：奖品为Aimely Plus 天数、补签卡或积分，抽中立即到账；Aimely Plus 天数两个人一起生效并同步给对方。'
                 '积分可通过每日双人打卡获得，抽奖次数可用200积分在打卡页兑换。'
                 '积分仅限 Aimely 内使用。',
@@ -7546,7 +7553,7 @@ class AboutPage extends StatelessWidget {
           const SizedBox(height: 14),
           clayCard(
             color: greenSoft,
-            child: const Column(
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text('小方块信息技术工作室',
@@ -7616,7 +7623,7 @@ class AboutPage extends StatelessWidget {
             color: yellowSoft,
             onTap: () => launchUrl(Uri.parse(aimelyHomeUrl),
                 mode: LaunchMode.externalApplication),
-            child: const Row(
+            child: Row(
               children: [
                 StickerIcon('globe', size: 54),
                 SizedBox(width: 12),
@@ -7650,7 +7657,7 @@ class AboutPage extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           const SizedBox(height: 14),
-          const Text(
+          Text(
             '各组件完整许可文本随其官方仓库与 pub.dev 页面分发；字体许可为 SIL Open Font License 1.1，可免费商用与再分发（不可单独出售字体本身）。',
             style: TextStyle(color: subInk, fontSize: 12, height: 1.6),
           ),
@@ -7673,13 +7680,13 @@ class _CheckinHomeCard extends StatelessWidget {
         const SizedBox(width: 12),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('365天双人打卡',
+            Text('365天双人打卡',
                 style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
             Text(
               s.bound
                   ? '连续 ${s.coupleStreak} 天 · 我${s.checkedToday ? '已签' : '未签'} / Ta${s.partnerCheckedToday ? '已签' : '未签'} · ${s.points}积分'
                   : '绑定另一半后双方签到，满365天兑520积分',
-              style: const TextStyle(color: subInk, fontSize: 12, height: 1.4),
+              style: TextStyle(color: subInk, fontSize: 12, height: 1.4),
             ),
           ]),
         ),
@@ -7710,7 +7717,7 @@ class _MemberHomeCard extends StatelessWidget {
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(s.isMember ? 'Aimely Plus 生效中' : '开通 Aimely Plus',
-                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
             Text(
                 s.memberExpiringSoon
                     ? '还剩 ${s.memberDaysLeft} 天到期，点这里续费'
@@ -7761,7 +7768,7 @@ class CheckinPage extends StatelessWidget {
                 CuteProgressBar(value: s.streakInCycle / 365),
                 const SizedBox(height: 8),
                 Text('第${s.checkinCycle + 1}年 · 本轮 ${s.streakInCycle}/365 天 · 距下一个里程碑 ${s.nextMilestoneDay} 天还差 ${s.nextMilestoneDay - s.streakInCycle} 天 · 补签卡 ${s.makeupCards} 张',
-                    style: const TextStyle(color: subInk, fontSize: 12)),
+                    style: TextStyle(color: subInk, fontSize: 12)),
                 const SizedBox(height: 14),
                 Row(children: [
                   Expanded(child: Column(children: [
@@ -7771,7 +7778,7 @@ class CheckinPage extends StatelessWidget {
                         imageBytes: s.myAvatarBytes),
                     const SizedBox(height: 6),
                     Text(s.checkedToday ? '我已签到' : '我未签到',
-                        style: const TextStyle(fontWeight: FontWeight.w800, color: ink)),
+                        style: TextStyle(fontWeight: FontWeight.w800, color: ink)),
                   ])),
                   const StickerIcon('heart', size: 40, bare: true),
                   Expanded(child: Column(children: [
@@ -7780,7 +7787,7 @@ class CheckinPage extends StatelessWidget {
                         imageBytes: s.partnerAvatarBytes),
                     const SizedBox(height: 6),
                     Text(!s.bound ? '未绑定' : (s.partnerCheckedToday ? 'Ta已签到' : 'Ta未签到'),
-                        style: const TextStyle(fontWeight: FontWeight.w800, color: ink)),
+                        style: TextStyle(fontWeight: FontWeight.w800, color: ink)),
                   ])),
                 ]),
                 const SizedBox(height: 16),
@@ -7812,9 +7819,9 @@ class CheckinPage extends StatelessWidget {
             const SizedBox(height: 14),
             clayCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('${now.year}年${now.month}月打卡日历',
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
               const SizedBox(height: 6),
-              const Text('粉=双方都签 · 黄=只有一方签', style: TextStyle(color: subInk, fontSize: 12)),
+              Text('粉=双方都签 · 黄=只有一方签', style: TextStyle(color: subInk, fontSize: 12)),
               const SizedBox(height: 12),
               GridView.count(
                 crossAxisCount: 7, shrinkWrap: true,
@@ -7846,7 +7853,7 @@ class CheckinPage extends StatelessWidget {
             const SizedBox(height: 14),
             clayCard(color: yellowSoft, child: Column(
               crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('里程碑奖励',
+              Text('里程碑奖励',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
               const SizedBox(height: 8),
               for (final e in Store.milestones.entries)
@@ -7857,22 +7864,22 @@ class CheckinPage extends StatelessWidget {
                         size: 30, bare: true),
                     const SizedBox(width: 8),
                     Expanded(child: Text('连续${e.key}天 +${e.value}积分',
-                        style: const TextStyle(color: ink))),
+                        style: TextStyle(color: ink))),
                     CuteTag(Text(s.milestoneClaimed(e.key) ? '本轮已发放' : '未达成')),
                   ]),
                 ),
               const SizedBox(height: 8),
-              const Text('365天不是终点：满365天自动发放 +520 积分，第366天自动开启第2年新一轮，7/30/100/365天里程碑每轮重新发放，累计天数不清零。卸载重装后登录同一账号，积分和会员在服务端，不会丢。',
+              Text('365天不是终点：满365天自动发放 +520 积分，第366天自动开启第2年新一轮，7/30/100/365天里程碑每轮重新发放，累计天数不清零。卸载重装后登录同一账号，积分和会员在服务端，不会丢。',
                   style: TextStyle(color: subInk, fontSize: 12)),
             ])),
             const SizedBox(height: 14),
             clayCard(color: purpleSoft, child: Column(
               crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('积分能换什么',
+              Text('积分能换什么',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
               const SizedBox(height: 4),
               Text('当前 ${s.points} 积分 · 补签卡 ${s.makeupCards} 张 · 抽奖次数 ${s.lotteryTickets} 次',
-                  style: const TextStyle(color: subInk, fontSize: 12)),
+                  style: TextStyle(color: subInk, fontSize: 12)),
               const SizedBox(height: 12),
               _exchangeRow(context, '补签卡 ×1', '50 积分 · 立即到账，断签时补昨天',
                   () => s.exchangeServer('makeup').then((m) { if (context.mounted) toast(context, m); })),
@@ -7881,7 +7888,7 @@ class CheckinPage extends StatelessWidget {
               _exchangeRow(context, 'Aimely Plus 30天', '520 积分 · 兑换后立即开通，两个人一起生效',
                   () => s.exchangeServer('month').then((m) { if (context.mounted) toast(context, m); })),
               const SizedBox(height: 4),
-              const Text('积分来源：每日签到 +5（Aimely Plus +10），双方齐签 +10（Aimely Plus +20），里程碑 7/30/100/365 天分别 +70/+150/+300/+520，每365天一轮循环发放。积分仅限 Aimely 内使用。',
+              Text('积分来源：每日签到 +5（Aimely Plus +10），双方齐签 +10（Aimely Plus +20），里程碑 7/30/100/365 天分别 +70/+150/+300/+520，每365天一轮循环发放。积分仅限 Aimely 内使用。',
                   style: TextStyle(color: subInk, fontSize: 12, height: 1.6)),
               const SizedBox(height: 12),
               SizedBox(width: double.infinity, child: CuteButton(
@@ -7891,7 +7898,7 @@ class CheckinPage extends StatelessWidget {
               )),
             ])),
             const SizedBox(height: 14),
-            const Text(
+            Text(
               '双方每天都签到才计连续天数；断签可用补签卡、50积分或 Aimely Plus 免费补昨天。'
               '积分可兑换补签卡、抽奖次数和 Aimely Plus。积分仅限 Aimely 内使用。',
               style: TextStyle(color: subInk, fontSize: 12, height: 1.6),
@@ -7910,18 +7917,18 @@ class CheckinPage extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(title,
-                  style: const TextStyle(
+                  style: TextStyle(
                       fontWeight: FontWeight.w900, color: ink)),
               Text(sub,
-                  style: const TextStyle(color: subInk, fontSize: 12)),
+                  style: TextStyle(color: subInk, fontSize: 12)),
             ],
           )),
           CuteButton(onPressed: onTap, child: const Text('兑换')),
         ]),
       );
   Widget _bigNum(String v, String label) => Column(children: [
-        Text(v, style: const TextStyle(fontSize: 30, height: 1.3, fontWeight: FontWeight.w900, color: ink)),
-        Text(label, style: const TextStyle(color: subInk, fontSize: 12)),
+        Text(v, style: TextStyle(fontSize: 30, height: 1.3, fontWeight: FontWeight.w900, color: ink)),
+        Text(label, style: TextStyle(color: subInk, fontSize: 12)),
       ]);
 }
 
@@ -8158,9 +8165,9 @@ class _MemberPageState extends State<MemberPage> {
         backgroundColor: const Color(0xFFFFF9FB),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(32)),
         title: Text(title,
-            style: const TextStyle(fontWeight: FontWeight.w900, color: ink)),
+            style: TextStyle(fontWeight: FontWeight.w900, color: ink)),
         content: Text(body,
-            style: const TextStyle(color: subInk, height: 1.55)),
+            style: TextStyle(color: subInk, height: 1.55)),
         actions: [
           CuteButton(
               secondary: true,
@@ -8185,13 +8192,13 @@ class _MemberPageState extends State<MemberPage> {
               const SizedBox(width: 12),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(s.isMember ? 'Aimely Plus 生效中' : '普通用户',
-                    style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: ink)),
-                Text(s.memberLabel, style: const TextStyle(color: subInk)),
+                    style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: ink)),
+                Text(s.memberLabel, style: TextStyle(color: subInk)),
                 Text('积分 ${s.points} · 补签卡 ${s.makeupCards}',
-                    style: const TextStyle(color: subInk, fontSize: 12)),
+                    style: TextStyle(color: subInk, fontSize: 12)),
                 if (s.assetsSyncState.isNotEmpty)
                   Text(s.assetsSyncState,
-                      style: const TextStyle(color: subInk, fontSize: 11)),
+                      style: TextStyle(color: subInk, fontSize: 11)),
                 TextButton(
                   onPressed: () => Store.I.syncServerAssets(force: true),
                   child: const Text('刷新会员状态'),
@@ -8219,7 +8226,7 @@ class _MemberPageState extends State<MemberPage> {
             ],
             const SizedBox(height: 14),
             clayCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('普通用户 vs Aimely Plus',
+              Text('普通用户 vs Aimely Plus',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
               const SizedBox(height: 10),
               for (final r in const [
@@ -8234,14 +8241,14 @@ class _MemberPageState extends State<MemberPage> {
                   padding: const EdgeInsets.only(bottom: 10),
                   child: Row(children: [
                     Expanded(flex: 2, child: Text(r.$1,
-                        style: const TextStyle(fontWeight: FontWeight.w800, color: ink))),
+                        style: TextStyle(fontWeight: FontWeight.w800, color: ink))),
                     Expanded(flex: 3, child: Text(r.$2,
-                        style: const TextStyle(color: subInk, fontSize: 12))),
+                        style: TextStyle(color: subInk, fontSize: 12))),
                     Expanded(flex: 3, child: Text(r.$3,
-                        style: const TextStyle(color: pink, fontSize: 12, fontWeight: FontWeight.w800))),
+                        style: TextStyle(color: pink, fontSize: 12, fontWeight: FontWeight.w800))),
                   ]),
                 ),
-              const Text('Aimely Plus 两个人一起生效，一人开通、双人享受。',
+              Text('Aimely Plus 两个人一起生效，一人开通、双人享受。',
                   style: TextStyle(color: subInk, fontSize: 12)),
             ])),
             const SizedBox(height: 14),
@@ -8263,7 +8270,7 @@ class _MemberPageState extends State<MemberPage> {
                         child: Text(e.value.$1,
                             maxLines: 1,
                             softWrap: false,
-                            style: const TextStyle(
+                            style: TextStyle(
                                 fontWeight: FontWeight.w900, color: ink)),
                       ),
                       FittedBox(
@@ -8271,7 +8278,7 @@ class _MemberPageState extends State<MemberPage> {
                         child: Text(e.value.$2,
                             maxLines: 1,
                             softWrap: false,
-                            style: const TextStyle(
+                            style: TextStyle(
                                 fontSize: 22,
                                 height: 1.3,
                                 fontWeight: FontWeight.w900,
@@ -8283,7 +8290,7 @@ class _MemberPageState extends State<MemberPage> {
                             maxLines: 1,
                             softWrap: false,
                             textAlign: TextAlign.center,
-                            style: const TextStyle(
+                            style: TextStyle(
                                 color: subInk, fontSize: 11, height: 1.3)),
                       ),
                     ]),
@@ -8296,12 +8303,12 @@ class _MemberPageState extends State<MemberPage> {
             clayCard(color: yellowSoft, child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('微信 / 支付宝支付开通',
+                Text('微信 / 支付宝支付开通',
                     style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
                 const SizedBox(height: 4),
                 Text(
                   '选好上方套餐：微信会打开收款小程序，支付宝会直接拉起支付宝付款，情侣码和套餐会自动带过去。支付成功后回到 Aimely，稍等片刻会员会自动同步，两个人一起生效。两种支付都打不开时，也可以进官方 QQ 群 1109731425 购买兑换码。',
-                  style: const TextStyle(color: subInk, fontSize: 12, height: 1.6),
+                  style: TextStyle(color: subInk, fontSize: 12, height: 1.6),
                 ),
               ],
             )),
@@ -8328,10 +8335,10 @@ class _MemberPageState extends State<MemberPage> {
             )),
             const SizedBox(height: 14),
 clayCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('兑换码开通',
+              Text('兑换码开通',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
               const SizedBox(height: 4),
-              const Text('有兑换码？输进来直接开通Aimely Plus，两个人一起生效。',
+              Text('有兑换码？输进来直接开通Aimely Plus，两个人一起生效。',
                   style: TextStyle(color: subInk, fontSize: 12)),
               const SizedBox(height: 10),
               Row(children: [
@@ -8361,15 +8368,15 @@ clayCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('积分兑换 · 当前 ${s.points} 积分',
-                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
-                    const Text('50分换补签卡 · 200分换抽奖次数 · 520分换 Aimely Plus 30天',
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
+                    Text('50分换补签卡 · 200分换抽奖次数 · 520分换 Aimely Plus 30天',
                         style: TextStyle(color: subInk, fontSize: 12)),
                   ],
                 )),
                 const StickerIcon('chevron', size: 26, bare: true),
               ])),
             const SizedBox(height: 14),
-            const Text(
+            Text(
               'Aimely Plus 开通后两个人一起生效。进群购买兑换码后，回到本页下方输入兑换码即可开通；积分兑换和抽奖开通不受影响。\n退款说明：付了没到账、重复支付不用退钱重买，联系客服核对后直接补对应天数；想退款按剩余天数比例退（应退 = 实付 × 剩余天数 ÷ 套餐总天数），退款后剩余天数同步回收。申请请到「我的 → 联系客服」回复转人工，提供注册邮箱和订单号 / 付款截图，核对后原路退回。',
               style: TextStyle(color: subInk, fontSize: 12, height: 1.6),
             ),
@@ -8414,7 +8421,7 @@ class _DiaryPageState extends State<DiaryPage> {
           ])),
           const SizedBox(height: 14),
           if (s.diary.isEmpty)
-            clayCard(child: const Text('还没有日记，写下第一篇吧',
+            clayCard(child: Text('还没有日记，写下第一篇吧',
                 style: TextStyle(fontWeight: FontWeight.w800, color: ink)))
           else
             for (final e in s.diary.reversed)
@@ -8422,10 +8429,10 @@ class _DiaryPageState extends State<DiaryPage> {
                 child: clayCard(child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text('${e['author']} · ${e['day']}',
-                        style: const TextStyle(color: subInk, fontSize: 12)),
+                        style: TextStyle(color: subInk, fontSize: 12)),
                     const SizedBox(height: 6),
                     Text('${e['text']}',
-                        style: const TextStyle(color: ink, height: 1.6)),
+                        style: TextStyle(color: ink, height: 1.6)),
                   ]))),
         ]);
       },
@@ -8462,7 +8469,7 @@ class _WishPageState extends State<WishPage> {
           ])),
           const SizedBox(height: 14),
           if (s.wishes.isEmpty)
-            clayCard(child: const Text('还没有愿望，许第一个吧',
+            clayCard(child: Text('还没有愿望，许第一个吧',
                 style: TextStyle(fontWeight: FontWeight.w800, color: ink)))
           else
             for (final w in s.wishes)
@@ -8495,10 +8502,10 @@ class ReconcilePage extends StatelessWidget {
         clayCard(color: pinkSoft, child: Column(children: [
           const StickerIcon('hug', size: 90),
           const SizedBox(height: 12),
-          const Text('吵架了？先抱抱',
+          Text('吵架了？先抱抱',
               style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: ink)),
           const SizedBox(height: 8),
-          const Text('点一下，把「对不起，我们和好吧」发给 Ta。\n先低头的人最勇敢。',
+          Text('点一下，把「对不起，我们和好吧」发给 Ta。\n先低头的人最勇敢。',
               textAlign: TextAlign.center,
               style: TextStyle(color: subInk, height: 1.6)),
           const SizedBox(height: 18),
@@ -8534,10 +8541,10 @@ class WeatherPage extends StatelessWidget {
                 StickerIcon(title.contains('我') ? 'weather' : 'sun', size: 64),
                 const SizedBox(height: 8),
                 Text(title,
-                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
                 const SizedBox(height: 4),
                 Text(weather.isEmpty ? '暂无数据，开启定位后刷新' : weather,
-                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: ink)),
+                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: ink)),
               ]),
             );
         return ListView(padding: const EdgeInsets.all(16), children: [
@@ -8546,7 +8553,7 @@ class WeatherPage extends StatelessWidget {
           card(s.bound ? '${s.displayTa} 那边' : 'Ta 那边',
               s.bound ? s.partnerWeather : '', pinkSoft),
           const SizedBox(height: 14),
-          const Text('天气按各自位置查询，双方开启自动报备后同步。异地也要记得提醒 Ta 加衣服。',
+          Text('天气按各自位置查询，双方开启自动报备后同步。异地也要记得提醒 Ta 加衣服。',
               style: TextStyle(color: subInk, fontSize: 12, height: 1.6)),
           const SizedBox(height: 12),
           CuteButton(secondary: true,
@@ -8583,17 +8590,17 @@ class _JarPageState extends State<JarPage> {
             const StickerIcon('jar', size: 84),
             const SizedBox(height: 10),
             Text(s.jarGoalName,
-                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: ink)),
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: ink)),
             const SizedBox(height: 6),
             Text('已存 ¥${s.jarSaved} / 目标 ¥${s.jarTarget}',
-                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
             const SizedBox(height: 12),
             CuteProgressBar(value: ratio.clamp(0, 1).toDouble()),
             const SizedBox(height: 8),
             Text('完成 ${(ratio * 100).clamp(0, 100).toStringAsFixed(0)}% · 已打卡存入 ${s.jarDays.length} 天${s.jarDays.contains(s.todayKey) ? ' · 今天已存' : ''}',
-                style: const TextStyle(color: subInk, fontSize: 12)),
+                style: TextStyle(color: subInk, fontSize: 12)),
             const SizedBox(height: 8),
-            const Text('只记账，不碰真钱。钱还是放在你们自己的账户里，这里一起看着目标慢慢变满。',
+            Text('只记账，不碰真钱。钱还是放在你们自己的账户里，这里一起看着目标慢慢变满。',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: subInk, fontSize: 12, height: 1.6)),
           ])),
@@ -8630,7 +8637,7 @@ class _JarPageState extends State<JarPage> {
               builder: (dctx) => AlertDialog(
                 backgroundColor: const Color(0xFFFFF9FB),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(32)),
-                title: const Text('设置存钱目标',
+                title: Text('设置存钱目标',
                     style: TextStyle(fontWeight: FontWeight.w900, color: ink)),
                 content: Column(mainAxisSize: MainAxisSize.min, children: [
                   TextField(controller: nameCtrl, maxLength: 20,
@@ -8688,11 +8695,11 @@ class _GamesPageState extends State<GamesPage> {
       final sameQ = s.quizMyQ == q.$1 && s.quizTaQ == q.$1;
       return ListView(padding: const EdgeInsets.all(16), children: [
         clayCard(color: blueSoft, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Row(children: [StickerIcon('quiz', size: 44), SizedBox(width: 10), Text('默契问答', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink))]),
+          Row(children: [StickerIcon('quiz', size: 44), SizedBox(width: 10), Text('默契问答', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink))]),
           const SizedBox(height: 4),
-          const Text('两个人各选一个，选完自动同步对方答案，一样就是默契满分', style: TextStyle(color: subInk, fontSize: 12)),
+          Text('两个人各选一个，选完自动同步对方答案，一样就是默契满分', style: TextStyle(color: subInk, fontSize: 12)),
           const SizedBox(height: 8),
-          Text(q.$1, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: ink)),
+          Text(q.$1, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: ink)),
           const SizedBox(height: 10),
           Wrap(spacing: 8, runSpacing: 8, children: [
             for (final o in q.$2) CuteButton(secondary: !(s.quizMyQ == q.$1 && s.quizMyA == o), onPressed: () {
@@ -8702,9 +8709,9 @@ class _GamesPageState extends State<GamesPage> {
             }, child: Text(o)),
           ]),
           const SizedBox(height: 10),
-          if (s.quizMyQ == q.$1) Text('我选了：${s.quizMyA}', style: const TextStyle(color: ink, fontWeight: FontWeight.w700)),
-          if (s.quizTaQ == q.$1) Text('${s.displayTa} 选了：${s.quizTaA}', style: const TextStyle(color: ink, fontWeight: FontWeight.w700))
-          else if (s.bound) const Text('Ta 还没选这题', style: TextStyle(color: subInk, fontSize: 12)),
+          if (s.quizMyQ == q.$1) Text('我选了：${s.quizMyA}', style: TextStyle(color: ink, fontWeight: FontWeight.w700)),
+          if (s.quizTaQ == q.$1) Text('${s.displayTa} 选了：${s.quizTaA}', style: TextStyle(color: ink, fontWeight: FontWeight.w700))
+          else if (s.bound) Text('Ta 还没选这题', style: TextStyle(color: subInk, fontSize: 12)),
           if (sameQ) Padding(padding: const EdgeInsets.only(top: 6),
             child: CuteTag(Text(s.quizMyA == s.quizTaA ? '默契满分，选得一样！' : '选得不一样，聊聊为什么吧'))),
           const SizedBox(height: 10),
@@ -8714,11 +8721,11 @@ class _GamesPageState extends State<GamesPage> {
         clayCard(color: pinkSoft, child: Column(children: [
           const StickerIcon('truth', size: 64),
           const SizedBox(height: 8),
-          const Text('真心话', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
+          Text('真心话', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
           const SizedBox(height: 4),
-          const Text('把问题发给 Ta，Ta 在自己手机上回答，答案自动同步回来', style: TextStyle(color: subInk, fontSize: 12), textAlign: TextAlign.center),
+          Text('把问题发给 Ta，Ta 在自己手机上回答，答案自动同步回来', style: TextStyle(color: subInk, fontSize: 12), textAlign: TextAlign.center),
           const SizedBox(height: 8),
-          Text(_truthQ, textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: ink, height: 1.5)),
+          Text(_truthQ, textAlign: TextAlign.center, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: ink, height: 1.5)),
           const SizedBox(height: 12),
           Row(children: [
             Expanded(child: CuteButton(secondary: true, onPressed: () => setState(() => _truthQ = _truth[Random().nextInt(_truth.length)]), child: const Text('换一题'))),
@@ -8731,16 +8738,16 @@ class _GamesPageState extends State<GamesPage> {
             }, child: const Text('发给 Ta'))),
           ]),
           if (s.truthTaA.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12),
-            child: Text('${s.displayTa} 回答「${s.truthMyQ}」：${s.truthTaA}', style: const TextStyle(color: ink, height: 1.5, fontWeight: FontWeight.w700))),
+            child: Text('${s.displayTa} 回答「${s.truthMyQ}」：${s.truthTaA}', style: TextStyle(color: ink, height: 1.5, fontWeight: FontWeight.w700))),
         ])),
         if (s.truthTaQ.isNotEmpty) ...[
           const SizedBox(height: 14),
           clayCard(color: yellowSoft, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('${s.displayTa} 问你', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
+            Text('${s.displayTa} 问你', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
             const SizedBox(height: 8),
-            Text(s.truthTaQ, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: ink, height: 1.5)),
+            Text(s.truthTaQ, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: ink, height: 1.5)),
             const SizedBox(height: 10),
-            if (s.truthMyA.isNotEmpty) Text('我回答了：${s.truthMyA}', style: const TextStyle(color: ink, fontWeight: FontWeight.w700))
+            if (s.truthMyA.isNotEmpty) Text('我回答了：${s.truthMyA}', style: TextStyle(color: ink, fontWeight: FontWeight.w700))
             else ...[
               TextField(controller: _answerCtrl, maxLength: 120, decoration: cuteInput('写下你的真心话')),
               const SizedBox(height: 10),
@@ -8790,12 +8797,12 @@ class _MoodPageState extends State<MoodPage> {
                 key: ValueKey(moodKindFor(moodToday)))),
           const SizedBox(height: 8),
           Text(moodToday.isNotEmpty ? '我今天：$moodToday' : '今天心情怎么样？',
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: ink)),
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: ink)),
           if (s.partnerMood.isNotEmpty) ...[const SizedBox(height: 6),
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
               StickerIcon(moodKindFor(s.partnerMood), size: 34, bare: true),
               const SizedBox(width: 6),
-              Text('${s.displayTa} 今天：${s.partnerMood}', style: const TextStyle(color: subInk)),
+              Text('${s.displayTa} 今天：${s.partnerMood}', style: TextStyle(color: subInk)),
             ])],
           const SizedBox(height: 12),
           Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
@@ -8809,9 +8816,9 @@ class _MoodPageState extends State<MoodPage> {
         ]))),
         const SizedBox(height: 14),
         clayCard(color: pinkSoft, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('今日一句话', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
-          if (s.dailyLine.isNotEmpty) ...[const SizedBox(height: 6), Text('我：${s.dailyLine}', style: const TextStyle(color: ink, height: 1.5))],
-          if (s.partnerDailyLine.isNotEmpty) ...[const SizedBox(height: 4), Text('${s.displayTa}：${s.partnerDailyLine}', style: const TextStyle(color: subInk, height: 1.5))],
+          Text('今日一句话', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
+          if (s.dailyLine.isNotEmpty) ...[const SizedBox(height: 6), Text('我：${s.dailyLine}', style: TextStyle(color: ink, height: 1.5))],
+          if (s.partnerDailyLine.isNotEmpty) ...[const SizedBox(height: 4), Text('${s.displayTa}：${s.partnerDailyLine}', style: TextStyle(color: subInk, height: 1.5))],
           const SizedBox(height: 10),
           TextField(controller: _lineCtrl, maxLength: 60, decoration: cuteInput('写给 Ta 的一句话')),
           const SizedBox(height: 10),
@@ -8828,8 +8835,8 @@ class _MoodPageState extends State<MoodPage> {
           const StickerIcon('meet', size: 68),
           const SizedBox(height: 8),
           Text(meetLeft == null ? '下次见面是哪天？' : meetLeft > 0 ? '还有 $meetLeft 天见面' : meetLeft == 0 ? '就是今天见面！' : '见面日已过，定下一个吧',
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: ink)),
-          if (s.meetDay.isNotEmpty) ...[const SizedBox(height: 4), Text('见面日 ${s.meetDay}', style: const TextStyle(color: subInk))],
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: ink)),
+          if (s.meetDay.isNotEmpty) ...[const SizedBox(height: 4), Text('见面日 ${s.meetDay}', style: TextStyle(color: subInk))],
           const SizedBox(height: 12),
           CuteButton(onPressed: () async {
             final now = DateTime.now();
@@ -8875,9 +8882,9 @@ class DouyinTaskPage extends StatelessWidget {
         clayCard(color: pinkSoft, child: Column(children: [
           const StickerIcon('movie', size: 76),
           const SizedBox(height: 8),
-          const Text('发一条抖音，播放量换会员', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: ink)),
+          Text('发一条抖音，播放量换会员', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: ink)),
           const SizedBox(height: 6),
-          const Text('截图或录屏 Aimely 发抖音，必须 @Aimely 官方账号（抖音号 Aimely_）并关注官方账号，保留 24 小时不删除。\n播放量到哪一档，就送哪一档会员，最高永久。没 @ 或没关注，不算参加。',
+          Text('截图或录屏 Aimely 发抖音，必须 @Aimely 官方账号（抖音号 Aimely_）并关注官方账号，保留 24 小时不删除。\n播放量到哪一档，就送哪一档会员，最高永久。没 @ 或没关注，不算参加。',
               textAlign: TextAlign.center, style: TextStyle(color: subInk, height: 1.6)),
           const SizedBox(height: 12),
           SizedBox(width: double.infinity, child: CuteButton(
@@ -8898,7 +8905,7 @@ class DouyinTaskPage extends StatelessWidget {
         ])),
         const SizedBox(height: 14),
         clayCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Row(children: [StickerIcon('trophy', size: 42), SizedBox(width: 8),
+          Row(children: [StickerIcon('trophy', size: 42), SizedBox(width: 8),
             Text('流量奖励档位', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink))]),
           const SizedBox(height: 10),
           for (var i = 0; i < _tiers.length; i++)
@@ -8906,38 +8913,38 @@ class DouyinTaskPage extends StatelessWidget {
               StickerIcon(i == _tiers.length - 1 ? 'crown' : (i >= 3 ? 'gift' : 'coin'), size: 38, bare: true),
               const SizedBox(width: 10),
               Expanded(child: Text('播放量 ${_tiers[i].$1} 起',
-                  style: const TextStyle(fontWeight: FontWeight.w900, color: ink))),
-              Text(_tiers[i].$2, style: const TextStyle(color: pink, fontWeight: FontWeight.w800, fontSize: 13)),
+                  style: TextStyle(fontWeight: FontWeight.w900, color: ink))),
+              Text(_tiers[i].$2, style: TextStyle(color: pink, fontWeight: FontWeight.w800, fontSize: 13)),
             ])),
-          const Text('就高档发放、不叠加：同一条作品只按最高达到的档位发一次。奖励以会员兑换码发放，审核通过后客服把兑换码发给你，在 App 会员中心输入兑换码开通，两个人一起生效。',
+          Text('就高档发放、不叠加：同一条作品只按最高达到的档位发一次。奖励以会员兑换码发放，审核通过后客服把兑换码发给你，在 App 会员中心输入兑换码开通，两个人一起生效。',
               style: TextStyle(color: subInk, fontSize: 12, height: 1.6)),
         ])),
         const SizedBox(height: 14),
         clayCard(color: yellowSoft, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Row(children: [StickerIcon('shield', size: 42), SizedBox(width: 8),
+          Row(children: [StickerIcon('shield', size: 42), SizedBox(width: 8),
             Text('怎么参加', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink))]),
           const SizedBox(height: 8),
-          const Text('1. 先关注 Aimely 官方账号，再发抖音：截图或录屏 Aimely，带上你真实的使用感受，作品里必须 @Aimely 官方账号，保留 24 小时不删除。\n'
+          Text('1. 先关注 Aimely 官方账号，再发抖音：截图或录屏 Aimely，带上你真实的使用感受，作品里必须 @Aimely 官方账号，保留 24 小时不删除。\n'
               '2. 播放量达档后，联系客服（下方加群或发邮件），提供：作品链接、能看到 @Aimely 官方账号的作品截图、已关注官方账号的截图、你的抖音主页截图、播放量/点赞/评论/收藏数据截图。\n'
               '3. 审核通过后客服发会员兑换码，你在 App 里兑换开通。审核前取关官方账号或删掉 @ 的，不发放奖励。',
               style: TextStyle(color: ink, height: 1.7)),
         ])),
         const SizedBox(height: 14),
         clayCard(color: blueSoft, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Row(children: [StickerIcon('target', size: 42), SizedBox(width: 8),
+          Row(children: [StickerIcon('target', size: 42), SizedBox(width: 8),
             Text('防刷审核', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink))]),
           const SizedBox(height: 8),
-          const Text('审核不只看播放量，还看点赞、评论、收藏占播放量的比例：真实作品一般点赞+评论+收藏合计不低于播放量的 1% 左右，评论也应是真实留言。\n'
+          Text('审核不只看播放量，还看点赞、评论、收藏占播放量的比例：真实作品一般点赞+评论+收藏合计不低于播放量的 1% 左右，评论也应是真实留言。\n'
               '播放量很高但点赞评论收藏极低、数据短时间异常突增、评论灌水、买量刷量、搬运他人作品、发了又删重发的，视为刷量，不发放奖励，已发的兑换码作废。\n'
               '没 @Aimely 官方账号、没关注官方账号、审核前取关的，一律不发放奖励。一个抖音账号同一条作品只领一次；最终以人工审核为准。',
               style: TextStyle(color: ink, height: 1.7)),
         ])),
         const SizedBox(height: 14),
         clayCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Row(children: [StickerIcon('support', size: 42), SizedBox(width: 8),
+          Row(children: [StickerIcon('support', size: 42), SizedBox(width: 8),
             Text('联系方式', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink))]),
           const SizedBox(height: 6),
-          const Text('达档后加官方群找管理员，或发客服邮箱，把作品链接和数据截图发过来审核。',
+          Text('达档后加官方群找管理员，或发客服邮箱，把作品链接和数据截图发过来审核。',
               style: TextStyle(color: subInk, fontSize: 12, height: 1.6)),
           const SizedBox(height: 12),
           SizedBox(width: double.infinity, child: CuteButton(
@@ -8982,11 +8989,11 @@ class BenefitsPage extends StatelessWidget {
         return ListView(padding: const EdgeInsets.all(16), children: [
           clayCard(color: purpleSoft, child: Column(
             crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('专属主题',
+              Text('专属主题',
                   style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
               const SizedBox(height: 4),
               Text(s.isMember ? 'Aimely Plus 已解锁全部主题' : '奶油粉免费，其余主题 Aimely Plus 专属',
-                  style: const TextStyle(color: subInk, fontSize: 12)),
+                  style: TextStyle(color: subInk, fontSize: 12)),
               const SizedBox(height: 12),
               Wrap(spacing: 8, runSpacing: 8, children: [
                 for (final t in Store.themeNames)
@@ -8999,11 +9006,11 @@ class BenefitsPage extends StatelessWidget {
           const SizedBox(height: 14),
           clayCard(color: pinkSoft, child: Column(
             crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('专属相册贴纸相框',
+              Text('专属相册贴纸相框',
                   style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
               const SizedBox(height: 4),
               Text(s.isMember ? '选好后情侣相册照片自动带上' : '贴纸相框为 Aimely Plus 专属',
-                  style: const TextStyle(color: subInk, fontSize: 12)),
+                  style: TextStyle(color: subInk, fontSize: 12)),
               const SizedBox(height: 12),
               Wrap(spacing: 8, runSpacing: 8, children: [
                 for (final f in ['无相框', '爱心贴纸', '星星贴纸', '彩虹相框'])
@@ -9020,11 +9027,11 @@ class BenefitsPage extends StatelessWidget {
           const SizedBox(height: 14),
           clayCard(color: blueSoft, child: Column(
             crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('近 7 天轨迹回放',
+              Text('近 7 天轨迹回放',
                   style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
               const SizedBox(height: 4),
               Text(s.isMember ? '已解锁，去定位轨迹选日期回放' : '普通用户可看今天，Aimely Plus 解锁近 7 天',
-                  style: const TextStyle(color: subInk, fontSize: 12)),
+                  style: TextStyle(color: subInk, fontSize: 12)),
               const SizedBox(height: 12),
               CuteButton(secondary: true,
                   onPressed: () => push(context, const TrackPage()),

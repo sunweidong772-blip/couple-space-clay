@@ -36,3 +36,18 @@ create table if not exists public.feishu_discovered_chat (
 alter table public.feishu_discovered_chat enable row level security;
 revoke all on public.feishu_discovered_chat from anon, authenticated;
 grant all on public.feishu_discovered_chat to service_role;
+-- 人工客服: 工号/结束对话/评分 + 飞书回复去重(唯一索引防事件重试并发重复入库)
+alter table public.support_sessions add column if not exists human_status text not null default 'bot';
+alter table public.support_sessions add column if not exists agent_no text;
+alter table public.support_sessions add column if not exists closed_by text;
+alter table public.support_sessions add column if not exists closed_at timestamptz;
+alter table public.support_sessions add column if not exists rating int;
+alter table public.support_sessions add column if not exists rating_comment text not null default '';
+alter table public.support_sessions add column if not exists rated_at timestamptz;
+delete from public.support_messages a using public.support_messages b
+  where a.sender='agent' and b.sender='agent'
+    and a.feishu_message_id is not null
+    and a.feishu_message_id=b.feishu_message_id and a.id>b.id;
+create unique index if not exists support_messages_agent_feishu_uniq
+  on public.support_messages(feishu_message_id)
+  where sender='agent' and feishu_message_id is not null;

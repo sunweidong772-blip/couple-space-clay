@@ -4,11 +4,28 @@ import 'dart:math';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
-const cuteInk = Color(0xFF5B4350);
-const cuteSub = Color(0xFFB08D9C);
-const cutePink = Color(0xFFFF7D9C);
-const cutePink2 = Color(0xFFFF8FAB);
-const cutePinkSoft = Color(0xFFFFE3EC);
+// 全局主题调色板: Store 切换主题时写入, 全 App 组件读这里 (不再写死粉色)
+class AimelyPalette {
+  static Color accent = const Color(0xFFF06A93);
+  static Color accentLight = const Color(0xFFFF8FAB);
+  static Color accentSoft = const Color(0xFFFFE3EC);
+  static Color bg = const Color(0xFFFFF6F8);
+  static Color ink = const Color(0xFF5B4350);
+  static Color sub = const Color(0xFFB08D9C);
+  static void apply({required Color accent, required Color bg}) {
+    AimelyPalette.accent = accent;
+    AimelyPalette.bg = bg;
+    accentLight = Color.lerp(accent, Colors.white, 0.28)!;
+    accentSoft = Color.lerp(accent, Colors.white, 0.82)!;
+    ink = Color.lerp(const Color(0xFF3E2A33), accent, 0.22)!;
+    sub = Color.lerp(const Color(0xFF8A6B78), accent, 0.30)!;
+  }
+}
+Color get cuteInk => AimelyPalette.ink;
+Color get cuteSub => AimelyPalette.sub;
+Color get cutePink => AimelyPalette.accent;
+Color get cutePink2 => AimelyPalette.accentLight;
+Color get cutePinkSoft => AimelyPalette.accentSoft;
 const cuteYellow = Color(0xFFFFCF6B);
 const cuteYellowSoft = Color(0xFFFFF3D6);
 const cutePurple = Color(0xFFB8A7F5);
@@ -24,12 +41,16 @@ class CuteBackground extends StatelessWidget {
   final Widget child;
   @override
   Widget build(BuildContext context) => DecoratedBox(
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [Color(0xFFFFF3F6), Color(0xFFFFF9F1), Color(0xFFFFF6FB)],
-            stops: [0, 0.55, 1],
+            colors: [
+              AimelyPalette.bg,
+              Color.lerp(AimelyPalette.bg, Colors.white, 0.55)!,
+              AimelyPalette.accentSoft,
+            ],
+            stops: const [0, 0.55, 1],
           ),
         ),
         child: Stack(
@@ -47,7 +68,7 @@ class _DecoPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     void blob(Offset c, double r, Color col) =>
         canvas.drawCircle(c, r, Paint()..color = col.withValues(alpha: 0.5));
-    blob(Offset(size.width - 10, -30), 110, const Color(0xFFFFD9E6));
+    blob(Offset(size.width - 10, -30), 110, AimelyPalette.accentSoft);
     blob(Offset(-50, size.height * 0.38), 85, const Color(0xFFFFECC9));
     blob(Offset(size.width + 20, size.height * 0.85), 75, const Color(0xFFE4DCFF));
     void cloud(Offset c, double s, double a) {
@@ -74,13 +95,13 @@ class _DecoPainter extends CustomPainter {
       canvas.drawPath(path, Paint()..color = col.withValues(alpha: 0.55));
     }
 
-    heart(Offset(size.width - 34, 150), 0.8, cutePink2);
+    heart(Offset(size.width - 34, 150), 0.8, AimelyPalette.accentLight);
     heart(Offset(26, 210), 0.6, cuteYellow);
     heart(Offset(size.width - 26, size.height * 0.62), 0.65, cutePurple);
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter old) => false;
+  bool shouldRepaint(covariant CustomPainter old) => true;
 }
 
 /// 大圆角卡片: 白底/柔色渐变 + 白描边 + 粉色柔影
@@ -144,7 +165,7 @@ class CuteTag extends StatelessWidget {
         ),
         child: DefaultTextStyle.merge(
           style: TextStyle(
-              color: solid ? Colors.white : const Color(0xFFF06A93),
+              color: solid ? Colors.white : cutePink,
               fontSize: 11.5,
               height: 1.3,
               fontWeight: FontWeight.w800),
@@ -171,8 +192,8 @@ class CuteButton extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           decoration: BoxDecoration(
             gradient: secondary
-                ? const LinearGradient(colors: [Colors.white, Color(0xFFFFF3F6)])
-                : const LinearGradient(colors: [Color(0xFFFF9EB8), cutePink]),
+                ? LinearGradient(colors: [Colors.white, cutePinkSoft])
+                : LinearGradient(colors: [cutePink2, cutePink]),
             borderRadius: BorderRadius.circular(999),
             border: Border.all(color: Colors.white, width: 2),
             boxShadow: [
@@ -200,7 +221,7 @@ class CuteButton extends StatelessWidget {
               Flexible(
                 child: DefaultTextStyle.merge(
                   style: TextStyle(
-                      color: secondary ? const Color(0xFFF06A93) : Colors.white,
+                      color: secondary ? cutePink : Colors.white,
                       fontWeight: FontWeight.w900,
                       height: 1.3,
                       fontSize: 15),
@@ -236,8 +257,8 @@ class CuteSwitch extends StatelessWidget {
           padding: const EdgeInsets.all(4),
           decoration: BoxDecoration(
             gradient: value
-                ? const LinearGradient(colors: [Color(0xFFFF9EB8), cutePink])
-                : const LinearGradient(colors: [Color(0xFFFFD9E6), Color(0xFFFFE3EC)]),
+                ? LinearGradient(colors: [cutePink2, cutePink])
+                : LinearGradient(colors: [cutePinkSoft, Color.lerp(cutePinkSoft, Colors.white, 0.5)!]),
             borderRadius: BorderRadius.circular(999),
             border: Border.all(color: Colors.white, width: 2),
             boxShadow: [
@@ -266,21 +287,21 @@ class CuteSwitch extends StatelessWidget {
 }
 
 class CuteProgressBar extends StatelessWidget {
-  const CuteProgressBar({super.key, required this.value, this.color = cutePink});
+  const CuteProgressBar({super.key, required this.value, this.color});
   final double value;
-  final Color color;
+  final Color? color;
   @override
   Widget build(BuildContext context) => Container(
         height: 12,
         decoration: BoxDecoration(
-            color: const Color(0xFFFFE1EA),
+            color: cutePinkSoft,
             borderRadius: BorderRadius.circular(999)),
         child: FractionallySizedBox(
           alignment: Alignment.centerLeft,
           widthFactor: value.clamp(0, 1),
           child: Container(
             decoration: BoxDecoration(
-              gradient: LinearGradient(colors: [Color.lerp(color, Colors.white, 0.35)!, color]),
+              gradient: LinearGradient(colors: [Color.lerp(color ?? cutePink, Colors.white, 0.35)!, color ?? cutePink]),
               borderRadius: BorderRadius.circular(999),
             ),
           ),
@@ -361,7 +382,7 @@ class CuteAvatar extends StatelessWidget {
                 end: Alignment.bottomRight,
                 colors: blue
                     ? const [Color(0xFF9EC9F5), Color(0xFF5B9BD5)]
-                    : const [Color(0xFFFFC2D4), cutePink2],
+                    : [cutePinkSoft, cutePink2],
               ),
               shape: BoxShape.circle,
               border: Border.all(color: Colors.white, width: 2.5),
@@ -412,7 +433,7 @@ class CuteGroup extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(left: 8, bottom: 8),
               child: DefaultTextStyle.merge(
-                  style: const TextStyle(
+                  style: TextStyle(
                       fontSize: 16, fontWeight: FontWeight.w900, color: cuteInk),
                   child: header!),
             ),
@@ -422,8 +443,8 @@ class CuteGroup extends StatelessWidget {
               children: [
                 for (var i = 0; i < children.length; i++) ...[
                   if (i > 0)
-                    const Divider(
-                        height: 1, indent: 18, endIndent: 18, color: Color(0xFFFFE9F0)),
+                    Divider(
+                        height: 1, indent: 18, endIndent: 18, color: cutePinkSoft),
                   children[i],
                 ],
               ],
@@ -456,7 +477,7 @@ class CuteListTile extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       DefaultTextStyle.merge(
-                          style: const TextStyle(
+                          style: TextStyle(
                               fontSize: 15.5,
                               height: 1.3,
                               fontWeight: FontWeight.w800,
@@ -466,7 +487,7 @@ class CuteListTile extends StatelessWidget {
                         Padding(
                           padding: const EdgeInsets.only(top: 2),
                           child: DefaultTextStyle.merge(
-                              style: const TextStyle(
+                              style: TextStyle(
                                   fontSize: 12, height: 1.35, color: cuteSub),
                               child: subtitle!),
                         ),
@@ -485,7 +506,7 @@ InputDecoration cuteInput(String hint, {String? label, Widget? suffixIcon}) => I
       hintText: hint,
       labelText: label,
       suffixIcon: suffixIcon,
-      hintStyle: const TextStyle(color: Color(0xFFC4A3B1)),
+      hintStyle: TextStyle(color: cuteSub),
       filled: true,
       fillColor: Colors.white,
       border: OutlineInputBorder(
@@ -496,7 +517,7 @@ InputDecoration cuteInput(String hint, {String? label, Widget? suffixIcon}) => I
           borderSide: const BorderSide(color: Colors.white, width: 2)),
       focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(999),
-          borderSide: const BorderSide(color: cutePink2, width: 2)),
+          borderSide: BorderSide(color: cutePink2, width: 2)),
       contentPadding: const EdgeInsets.symmetric(horizontal: 19, vertical: 14),
     );
 

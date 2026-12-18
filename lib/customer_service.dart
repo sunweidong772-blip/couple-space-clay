@@ -1,12 +1,12 @@
 // Aimely 原生客服页（奶油粉贴纸风，站酷快乐体）
-// 问答走 Supabase Edge Function aimely-cs 代理微信对话开放平台开放 API，
-// 密钥只在服务端。转人工打开已通的承载页进客服面板。
+// 小me 问答走 aimely-cs；转人工走 studio-support 飞书通道:
+// 真人接入换官方客服头像+工号并自动发欢迎语, 人工期间小me离线,
+// 用户/客服都可结束对话, 结束后星级评分推送飞书客服群。
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -33,10 +33,14 @@ Future<String> _visitorId() async {
   return id;
 }
 
+enum _Kind { bot, human, system, mine }
+
 class _Msg {
-  _Msg(this.text, this.mine);
+  _Msg(this.text, this.kind, {this.id = 0});
   final String text;
-  final bool mine;
+  final _Kind kind;
+  final int id;
+  bool get mine => kind == _Kind.mine;
 }
 
 class CustomerServicePage extends StatefulWidget {
@@ -47,18 +51,46 @@ class CustomerServicePage extends StatefulWidget {
 
 class _State extends State<CustomerServicePage> {
   final _msgs = <_Msg>[
-    _Msg('嗨，我是 Aimely 客服小me，陪你把每一天都过成纪念日。绑定、打卡、会员、定位，哪里卡住都可以问我，回复转人工就能找到真人哦。', false),
+    _Msg('嗨，我是 Aimely 客服小me，陪你把每一天都过成纪念日。绑定、打卡、会员、定位，哪里卡住都可以问我，回复转人工就能找到真人哦。',
+        _Kind.bot),
   ];
   final _input = TextEditingController();
   final _scroll = ScrollController();
+  final _comment = TextEditingController();
   bool _sending = false;
-  bool _humanMode = false;
+  bool _humanMode = false; // 真人接待中
+  bool _ratingMode = false; // 已结束, 待评分
   bool _feishuReady = false;
+  String? _agentNo;
+  int _stars = 5;
   String? _sessionCode;
   String? _sessionSecret;
   int _lastMsgId = 0;
+  final _seenIds = <int>{};
   Timer? _poll;
   List<String> _options = ['会员怎么开通', '怎么绑定呀', '消息没互通', '权限怎么获取', '转人工'];
+
+  @override
+  void initState() {
+    super.initState();
+    _restoreHuman();
+  }
+
+  Future<void> _restoreHuman() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool('cs_human_mode') != true) return;
+    _sessionCode = prefs.getString('cs_human_code');
+    _sessionSecret = prefs.getString('cs_human_secret');
+    _lastMsgId = prefs.getInt('cs_human_last_id') ?? 0;
+    _agentNo = prefs.getString('cs_agent_no');
+    if (_sessionCode == null || _sessionSecret == null || !mounted) return;
+    setState(() {
+      _humanMode = true;
+      _options = [];
+    });
+    _startPoll();
+    _pollHuman();
+  }
 
   void _toBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -71,67 +103,6 @@ class _State extends State<CustomerServicePage> {
 
   bool _isHuman(String q) =>
       q == '人工' || q.contains('转人工') || q.contains('人工客服') || q.contains('真人客服');
-
-  Future<void> _send(String raw) async {
-    final q = raw.trim();
-    if (q.isEmpty || _sending) return;
-    if (_humanMode) {
-      await _sendHuman(q);
-      return;
-    }
-    if (_isHuman(q)) {
-      _input.clear();
-      setState(() => _msgs.add(_Msg(q, true)));
-      _toBottom();
-      // 开放API会话(channel 2)不进客服面板,人工接待走H5渠道(channel 7)
-      await Future<void>.delayed(const Duration(milliseconds: 350));
-      if (mounted) _human();
-      return;
-    }
-    _input.clear();
-    setState(() {
-      _msgs.add(_Msg(q, true));
-      _sending = true;
-    });
-    _toBottom();
-    try {
-      final uid = await _visitorId();
-      final r = await http
-          .post(Uri.parse(_csApi),
-              headers: {
-                'Content-Type': 'application/json',
-                'apikey': _anonKey,
-                'Authorization': 'Bearer $_anonKey',
-              },
-              body: jsonEncode({'query': q, 'userid': uid}))
-          .timeout(const Duration(seconds: 20));
-      final d = jsonDecode(r.body) as Map<String, dynamic>;
-      if (d['ok'] == true && d['needHuman'] == true) {
-        setState(() => _msgs.add(_Msg('好呀，正在带你去找真人小伙伴…', false)));
-        _toBottom();
-        await Future<void>.delayed(const Duration(milliseconds: 350));
-        if (mounted) _human();
-        return;
-      }
-      if (d['ok'] == true) {
-        final opts = (d['options'] as List?)?.cast<String>() ?? [];
-        setState(() {
-          _msgs.add(_Msg('${d['answer']}', false));
-          if (opts.isNotEmpty) _options = opts;
-        });
-      } else {
-        setState(() => _msgs.add(_Msg(
-            '小me暂时没接上，点右上角转人工，或者进官方 QQ 群 $aimelyOfficialGroup 找真人哦',
-            false)));
-      }
-    } catch (_) {
-      setState(() => _msgs.add(_Msg(
-          '网络好像卡住啦，稍后再试，或者点转人工找真人小伙伴哦', false)));
-    } finally {
-      if (mounted) setState(() => _sending = false);
-      _toBottom();
-    }
-  }
 
   Future<Map<String, dynamic>?> _supportPost(
       String path, Map<String, dynamic> body) async {
@@ -158,8 +129,7 @@ class _State extends State<CustomerServicePage> {
     _sessionSecret = prefs.getString('cs_human_secret');
     _lastMsgId = prefs.getInt('cs_human_last_id') ?? 0;
     if (_sessionCode != null && _sessionSecret != null) return true;
-    final d = await _supportPost(
-        '/session', {'nickname': 'Aimely用户', 'contact': ''});
+    final d = await _supportPost('/session', {'nickname': 'Aimely用户', 'contact': ''});
     if (d == null || d['ok'] != true) return false;
     _sessionCode = '${d['sessionCode']}';
     _sessionSecret = '${d['visitorSecret']}';
@@ -169,8 +139,13 @@ class _State extends State<CustomerServicePage> {
     return true;
   }
 
+  void _startPoll() {
+    _poll?.cancel();
+    _poll = Timer.periodic(const Duration(seconds: 4), (_) => _pollHuman());
+  }
+
   Future<void> _pollHuman() async {
-    if (!_humanMode || _sessionCode == null) return;
+    if ((!_humanMode && !_ratingMode) || _sessionCode == null) return;
     try {
       final uri = Uri.parse('$_supportApi/messages').replace(queryParameters: {
         'sessionCode': _sessionCode!,
@@ -184,18 +159,28 @@ class _State extends State<CustomerServicePage> {
       final d = jsonDecode(r.body) as Map<String, dynamic>;
       if (d['ok'] != true) return;
       _feishuReady = d['feishuConfigured'] == true;
-      final list = (d['messages'] as List?) ?? [];
+      if (d['agentNo'] != null) _agentNo = '${d['agentNo']}';
       var changed = false;
-      for (final m in list) {
+      for (final m in (d['messages'] as List?) ?? []) {
         final id = (m['id'] as num?)?.toInt() ?? 0;
         if (id > _lastMsgId) _lastMsgId = id;
+        if (id > 0 && !_seenIds.add(id)) continue; // 客户端再去重一层
         if (m['sender'] == 'agent') {
-          _msgs.add(_Msg('${m['content']}', false));
+          _msgs.add(_Msg('${m['content']}', _Kind.human, id: id));
+          changed = true;
+        } else if (m['sender'] == 'system') {
+          _msgs.add(_Msg('${m['content']}', _Kind.system, id: id));
           changed = true;
         }
       }
       final prefs = await SharedPreferences.getInstance();
       await prefs.setInt('cs_human_last_id', _lastMsgId);
+      if (_agentNo != null) await prefs.setString('cs_agent_no', _agentNo!);
+      // 客服在飞书结束了对话 -> 交回小me前先评分
+      if (d['humanStatus'] == 'closed' && _humanMode) {
+        _enterRating();
+        changed = true;
+      }
       if (changed && mounted) {
         setState(() {});
         _toBottom();
@@ -203,10 +188,123 @@ class _State extends State<CustomerServicePage> {
     } catch (_) {}
   }
 
+  Future<void> _human() async {
+    if (_humanMode) return;
+    setState(() {
+      _humanMode = true;
+      _ratingMode = false;
+      _options = [];
+      _sending = true;
+    });
+    _toBottom();
+    final ok = await _ensureSession();
+    Map<String, dynamic>? d;
+    if (ok) {
+      d = await _supportPost('/human/start', {
+        'sessionCode': _sessionCode,
+        'visitorSecret': _sessionSecret,
+      });
+    }
+    if (!mounted) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('cs_human_mode', true);
+    setState(() {
+      _sending = false;
+      if (d == null || d['ok'] != true) {
+        _msgs.add(_Msg('真人通道暂时没接上，留言会先保存；急事进官方 QQ 群 $aimelyOfficialGroup 哦',
+            _Kind.system));
+      } else {
+        _agentNo = '${d['agentNo']}';
+        _feishuReady = d['feishuConfigured'] == true;
+        if (!_feishuReady) {
+          _msgs.add(_Msg('真人通道开通中，你的留言会保存下来，看到后就在这里回复你哦', _Kind.system));
+        }
+      }
+    });
+    if (_agentNo != null) await prefs.setString('cs_agent_no', _agentNo!);
+    _startPoll();
+    _pollHuman(); // 欢迎语(工号)由服务端发, 拉回来显示
+    _toBottom();
+  }
+
+  void _enterRating() {
+    _humanMode = false;
+    _ratingMode = true;
+    _stars = 5;
+  }
+
+  Future<void> _endHuman() async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('结束人工对话？'),
+        content: const Text('结束后会交回客服小me，并邀请你为本次服务评分。'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('继续聊')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('结束对话')),
+        ],
+      ),
+    );
+    if (yes != true || !mounted) return;
+    setState(() => _sending = true);
+    await _supportPost('/human/end', {
+      'sessionCode': _sessionCode,
+      'visitorSecret': _sessionSecret,
+    });
+    if (!mounted) return;
+    setState(() {
+      _sending = false;
+      _enterRating();
+    });
+    _pollHuman();
+    _toBottom();
+  }
+
+  Future<void> _submitRating({bool skip = false}) async {
+    if (!skip) {
+      setState(() => _sending = true);
+      await _supportPost('/rating', {
+        'sessionCode': _sessionCode,
+        'visitorSecret': _sessionSecret,
+        'score': _stars,
+        'comment': _comment.text.trim(),
+      });
+    }
+    // 交回小me: 清人工会话, 下次转人工是新会话新工号
+    _poll?.cancel();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('cs_human_code');
+    await prefs.remove('cs_human_secret');
+    await prefs.remove('cs_human_last_id');
+    await prefs.remove('cs_agent_no');
+    await prefs.setBool('cs_human_mode', false);
+    _sessionCode = null;
+    _sessionSecret = null;
+    _lastMsgId = 0;
+    _seenIds.clear();
+    _agentNo = null;
+    _comment.clear();
+    if (!mounted) return;
+    setState(() {
+      _sending = false;
+      _ratingMode = false;
+      _humanMode = false;
+      _options = ['会员怎么开通', '怎么绑定呀', '消息没互通', '权限怎么获取', '转人工'];
+      _msgs.add(_Msg(
+          skip ? '好啦，已经交回小me啦，还有什么可以帮你的吗？' : '谢谢你的评价，已经交回小me啦，还有什么可以帮你的吗？',
+          _Kind.bot));
+    });
+    _toBottom();
+  }
+
   Future<void> _sendHuman(String q) async {
     _input.clear();
     setState(() {
-      _msgs.add(_Msg(q, true));
+      _msgs.add(_Msg(q, _Kind.mine));
       _sending = true;
     });
     _toBottom();
@@ -218,30 +316,15 @@ class _State extends State<CustomerServicePage> {
         'visitorSecret': _sessionSecret,
         'content': q,
       });
-      // 会话失效(服务端清理)则重建再发一次
-      if (d == null || d['ok'] != true) {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.remove('cs_human_code');
-        await prefs.remove('cs_human_secret');
-        _sessionCode = null;
-        _sessionSecret = null;
-        _lastMsgId = 0;
-        if (await _ensureSession()) {
-          d = await _supportPost('/message', {
-            'sessionCode': _sessionCode,
-            'visitorSecret': _sessionSecret,
-            'content': q,
-          });
-        }
-      }
     }
     if (mounted) {
       setState(() {
         _sending = false;
-        if (d == null || d['ok'] != true) {
-          _msgs.add(_Msg(
-              '消息没发出去，检查网络再试，或者进官方 QQ 群 $aimelyOfficialGroup 找真人哦',
-              false));
+        if (d != null && d['closed'] == true) {
+          _enterRating();
+        } else if (d == null || d['ok'] != true) {
+          _msgs.add(_Msg('消息没发出去，检查网络再试，或者进官方 QQ 群 $aimelyOfficialGroup 找真人哦',
+              _Kind.system));
         } else {
           _feishuReady = d['feishuConfigured'] == true;
         }
@@ -251,42 +334,115 @@ class _State extends State<CustomerServicePage> {
     _pollHuman();
   }
 
-  void _human() {
-    if (_humanMode) return;
+  Future<void> _send(String raw) async {
+    final q = raw.trim();
+    if (q.isEmpty || _sending) return;
+    if (_humanMode) {
+      await _sendHuman(q);
+      return;
+    }
+    if (_ratingMode) return;
+    if (_isHuman(q)) {
+      _input.clear();
+      setState(() => _msgs.add(_Msg(q, _Kind.mine)));
+      _toBottom();
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      if (mounted) _human();
+      return;
+    }
+    _input.clear();
     setState(() {
-      _humanMode = true;
-      _options = [];
-      _msgs.add(_Msg('好呀，已经帮你转到真人小伙伴啦。直接在下面打字发消息，真人回复会回到这里哦。', false));
+      _msgs.add(_Msg(q, _Kind.mine));
+      _sending = true;
     });
     _toBottom();
-    _ensureSession().then((ok) {
-      if (!mounted) return;
-      if (!ok) {
-        setState(() => _msgs.add(_Msg(
-            '真人通道暂时没接上，留言会先保存；急事进官方 QQ 群 $aimelyOfficialGroup 哦',
-            false)));
-      } else if (!_feishuReady) {
-        setState(() => _msgs.add(_Msg(
-            '真人通道开通中，你的留言会保存下来，看到后就在这里回复你哦', false)));
+    try {
+      final uid = await _visitorId();
+      final r = await http
+          .post(Uri.parse(_csApi),
+              headers: {
+                'Content-Type': 'application/json',
+                'apikey': _anonKey,
+                'Authorization': 'Bearer $_anonKey',
+              },
+              body: jsonEncode({'query': q, 'userid': uid}))
+          .timeout(const Duration(seconds: 20));
+      final d = jsonDecode(r.body) as Map<String, dynamic>;
+      if (d['ok'] == true && d['needHuman'] == true) {
+        setState(() => _msgs.add(_Msg('好呀，正在带你去找真人小伙伴…', _Kind.bot)));
+        _toBottom();
+        await Future<void>.delayed(const Duration(milliseconds: 350));
+        if (mounted) _human();
+        return;
       }
+      if (d['ok'] == true) {
+        final opts = (d['options'] as List?)?.cast<String>() ?? [];
+        setState(() {
+          _msgs.add(_Msg('${d['answer']}', _Kind.bot));
+          if (opts.isNotEmpty) _options = opts;
+        });
+      } else {
+        setState(() => _msgs.add(_Msg(
+            '小me暂时没接上，点右上角转人工，或者进官方 QQ 群 $aimelyOfficialGroup 找真人哦',
+            _Kind.bot)));
+      }
+    } catch (_) {
+      setState(() => _msgs.add(_Msg('网络好像卡住啦，稍后再试，或者点转人工找真人小伙伴哦', _Kind.bot)));
+    } finally {
+      if (mounted) setState(() => _sending = false);
       _toBottom();
-      _pollHuman();
-    });
-    _poll?.cancel();
-    _poll = Timer.periodic(
-        const Duration(seconds: 4), (_) => _pollHuman());
+    }
   }
 
   @override
   void dispose() {
     _poll?.cancel();
     _input.dispose();
+    _comment.dispose();
     _scroll.dispose();
     super.dispose();
   }
 
+  Widget _avatar(_Kind kind, double size) {
+    if (kind == _Kind.human) {
+      // 真人官方客服头像: 主题渐变 + 耳机客服图标, 与小me区分
+      return Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+              colors: [cutePink2, cutePink],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight),
+          shape: BoxShape.circle,
+          border: Border.all(color: cuteInk, width: 2),
+        ),
+        child: Icon(Icons.support_agent, size: size * 0.62, color: Colors.white),
+      );
+    }
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+          shape: BoxShape.circle, border: Border.all(color: cuteInk, width: 2)),
+      child: ClipOval(
+          child: Image.asset('assets/cs_xiaome_avatar.png', fit: BoxFit.cover)),
+    );
+  }
+
+  Widget _statusDot(bool online) => Container(
+        width: 10,
+        height: 10,
+        decoration: BoxDecoration(
+          color: online ? const Color(0xFF2ECC71) : const Color(0xFFB9B9B9),
+          shape: BoxShape.circle,
+          border: Border.all(color: Colors.white, width: 1.5),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
+    final human = _humanMode;
     return Scaffold(
       body: CuteBackground(
         child: SafeArea(
@@ -296,14 +452,11 @@ class _State extends State<CustomerServicePage> {
               child: Row(children: [
                 GestureDetector(
                   onTap: () => Navigator.of(context).maybePop(),
-                  child: const Icon(Icons.chevron_left,
-                      size: 34, color: cutePink),
+                  child: Icon(Icons.chevron_left, size: 34, color: cutePink),
                 ),
-                const Text('联系客服',
+                Text('联系客服',
                     style: TextStyle(
-                        fontFamily: 'ZCOOLKuaiLe',
-                        fontSize: 24,
-                        color: cuteInk)),
+                        fontFamily: 'ZCOOLKuaiLe', fontSize: 24, color: cuteInk)),
                 const SizedBox(width: 8),
                 Container(
                   padding:
@@ -312,26 +465,26 @@ class _State extends State<CustomerServicePage> {
                       color: cuteBlueSoft,
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: cuteInk, width: 2)),
-                  child: const Icon(Icons.favorite,
-                      size: 16, color: cutePink),
+                  child: Icon(Icons.favorite, size: 16, color: cutePink),
                 ),
                 const Spacer(),
-                GestureDetector(
-                  onTap: _human,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 20, vertical: 9),
-                    decoration: BoxDecoration(
-                        color: cutePink,
-                        borderRadius: BorderRadius.circular(24),
-                        border: Border.all(color: cuteInk, width: 2.2)),
-                    child: Text(_humanMode ? '真人接待中' : '转人工',
-                        style: TextStyle(
-                            fontFamily: 'ZCOOLKuaiLe',
-                            fontSize: 17,
-                            color: Colors.white)),
+                if (!_ratingMode)
+                  GestureDetector(
+                    onTap: human ? _endHuman : _human,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 20, vertical: 9),
+                      decoration: BoxDecoration(
+                          color: human ? Colors.white : cutePink,
+                          borderRadius: BorderRadius.circular(24),
+                          border: Border.all(color: cuteInk, width: 2.2)),
+                      child: Text(human ? '结束对话' : '转人工',
+                          style: TextStyle(
+                              fontFamily: 'ZCOOLKuaiLe',
+                              fontSize: 17,
+                              color: human ? cutePink : Colors.white)),
+                    ),
                   ),
-                ),
               ]),
             ),
             Container(
@@ -342,37 +495,42 @@ class _State extends State<CustomerServicePage> {
                   borderRadius: BorderRadius.circular(24),
                   border: Border.all(color: cuteInk, width: 2.2)),
               child: Row(children: [
-                Container(
-                  width: 58,
-                  height: 58,
-                  decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(color: cuteInk, width: 2.2)),
-                  child: ClipOval(
-                      child: Image.asset('assets/cs_xiaome_avatar.png',
-                          fit: BoxFit.cover)),
-                ),
+                _avatar(human ? _Kind.human : _Kind.bot, 58),
                 const SizedBox(width: 14),
-                const Expanded(
+                Expanded(
                   child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Aimely 客服小me',
+                        Text(
+                            human
+                                ? 'Aimely 官方客服${_agentNo == null ? '' : ' · 工号 $_agentNo'}'
+                                : 'Aimely 客服小me',
                             style: TextStyle(
                                 fontFamily: 'ZCOOLKuaiLe',
                                 fontSize: 21,
                                 color: cuteInk)),
-                        Text('● 在线 · 秒回哦',
-                            style: TextStyle(
-                                fontFamily: 'ZCOOLKuaiLe',
-                                fontSize: 14,
-                                color: cuteSub)),
-                        SizedBox(height: 4),
-                        Text('陪你把每一天都过成纪念日',
-                            style: TextStyle(
-                                fontFamily: 'ZCOOLKuaiLe',
-                                fontSize: 14,
-                                color: cuteSub)),
+                        Row(children: [
+                          _statusDot(true),
+                          const SizedBox(width: 6),
+                          Text(human ? '真人接待中' : '在线 · 秒回哦',
+                              style: TextStyle(
+                                  fontFamily: 'ZCOOLKuaiLe',
+                                  fontSize: 14,
+                                  color: const Color(0xFF1E9E57))),
+                        ]),
+                        const SizedBox(height: 4),
+                        Row(children: [
+                          _statusDot(!human),
+                          const SizedBox(width: 6),
+                          Text(
+                              human
+                                  ? '客服小me 已离线 · 结束对话后回来'
+                                  : '陪你把每一天都过成纪念日',
+                              style: TextStyle(
+                                  fontFamily: 'ZCOOLKuaiLe',
+                                  fontSize: 14,
+                                  color: cuteSub)),
+                        ]),
                       ]),
                 ),
               ]),
@@ -384,9 +542,10 @@ class _State extends State<CustomerServicePage> {
                 itemCount: _msgs.length + (_sending ? 1 : 0),
                 itemBuilder: (_, i) {
                   if (i == _msgs.length) {
-                    return const Padding(
-                      padding: EdgeInsets.only(top: 6),
-                      child: Text('叮咚，正在转接 Aimely 客服小me…',
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                          human ? '叮咚，正在转接 Aimely 官方客服…' : '叮咚，正在转接 Aimely 客服小me…',
                           style: TextStyle(
                               fontFamily: 'ZCOOLKuaiLe',
                               fontSize: 14,
@@ -394,6 +553,24 @@ class _State extends State<CustomerServicePage> {
                     );
                   }
                   final m = _msgs[i];
+                  if (m.kind == _Kind.system) {
+                    return Center(
+                      child: Container(
+                        margin: const EdgeInsets.only(bottom: 14),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 7),
+                        decoration: BoxDecoration(
+                            color: cutePinkSoft,
+                            borderRadius: BorderRadius.circular(999)),
+                        child: Text(m.text,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                                fontFamily: 'ZCOOLKuaiLe',
+                                fontSize: 13,
+                                color: cuteSub)),
+                      ),
+                    );
+                  }
                   return Align(
                     alignment:
                         m.mine ? Alignment.centerRight : Alignment.centerLeft,
@@ -402,47 +579,41 @@ class _State extends State<CustomerServicePage> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         if (!m.mine) ...[
-                          Container(
-                            width: 38,
-                            height: 38,
-                            margin: const EdgeInsets.only(right: 8, top: 2),
-                            decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                border:
-                                    Border.all(color: cuteInk, width: 2)),
-                            child: ClipOval(
-                                child: Image.asset(
-                                    'assets/cs_xiaome_avatar.png',
-                                    fit: BoxFit.cover)),
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8, top: 2),
+                            child: _avatar(m.kind, 38),
                           ),
                         ],
                         Flexible(
                           child: Container(
-                      margin: const EdgeInsets.only(bottom: 14),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 12),
-                      constraints: BoxConstraints(
-                          maxWidth: MediaQuery.of(context).size.width * 0.78),
-                      decoration: BoxDecoration(
-                          color: m.mine ? cutePink : Colors.white,
-                          borderRadius: BorderRadius.only(
-                            topLeft: const Radius.circular(20),
-                            topRight: const Radius.circular(20),
-                            bottomLeft: Radius.circular(m.mine ? 20 : 4),
-                            bottomRight: Radius.circular(m.mine ? 4 : 20),
-                          ),
-                          border: Border.all(color: cuteInk, width: 2.2),
-                          boxShadow: const [
-                            BoxShadow(
-                                color: Color(0xFFFFC7D6),
-                                offset: Offset(3, 3))
-                          ]),
-                      child: Text(m.text,
-                          style: TextStyle(
-                              fontFamily: 'ZCOOLKuaiLe',
-                              fontSize: 17,
-                              height: 1.45,
-                              color: m.mine ? Colors.white : cuteInk)),
+                            margin: const EdgeInsets.only(bottom: 14),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 16, vertical: 12),
+                            constraints: BoxConstraints(
+                                maxWidth:
+                                    MediaQuery.of(context).size.width * 0.78),
+                            decoration: BoxDecoration(
+                                color: m.mine ? cutePink : Colors.white,
+                                borderRadius: BorderRadius.only(
+                                  topLeft: const Radius.circular(20),
+                                  topRight: const Radius.circular(20),
+                                  bottomLeft: Radius.circular(m.mine ? 20 : 4),
+                                  bottomRight:
+                                      Radius.circular(m.mine ? 4 : 20),
+                                ),
+                                border:
+                                    Border.all(color: cuteInk, width: 2.2),
+                                boxShadow: [
+                                  BoxShadow(
+                                      color: cutePinkSoft,
+                                      offset: const Offset(3, 3))
+                                ]),
+                            child: Text(m.text,
+                                style: TextStyle(
+                                    fontFamily: 'ZCOOLKuaiLe',
+                                    fontSize: 17,
+                                    height: 1.45,
+                                    color: m.mine ? Colors.white : cuteInk)),
                           ),
                         ),
                       ],
@@ -451,73 +622,162 @@ class _State extends State<CustomerServicePage> {
                 },
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 0, 18, 6),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Wrap(spacing: 10, runSpacing: 10, children: [
-                  for (final o in _options)
-                    GestureDetector(
-                      onTap: () => _send(o),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 8),
-                        decoration: BoxDecoration(
-                            color: cutePinkSoft,
-                            borderRadius: BorderRadius.circular(24),
-                            border: Border.all(color: cuteInk, width: 2)),
-                        child: Text(o,
-                            style: const TextStyle(
-                                fontFamily: 'ZCOOLKuaiLe',
-                                fontSize: 16,
-                                color: cutePink)),
+            if (_ratingMode)
+              Container(
+                margin: const EdgeInsets.fromLTRB(18, 0, 18, 14),
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(color: cuteInk, width: 2.2)),
+                child: Column(children: [
+                  Text('为本次人工服务打个分吧',
+                      style: TextStyle(
+                          fontFamily: 'ZCOOLKuaiLe',
+                          fontSize: 18,
+                          color: cuteInk)),
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      for (var n = 1; n <= 5; n++)
+                        GestureDetector(
+                          onTap: () => setState(() => _stars = n),
+                          child: Icon(
+                            n <= _stars ? Icons.star : Icons.star_border,
+                            size: 40,
+                            color: const Color(0xFFFFB020),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _comment,
+                    maxLength: 100,
+                    style: TextStyle(
+                        fontFamily: 'ZCOOLKuaiLe', fontSize: 15, color: cuteInk),
+                    decoration: InputDecoration(
+                      hintText: '想对客服说的话（可选）',
+                      hintStyle: TextStyle(
+                          fontFamily: 'ZCOOLKuaiLe', color: cuteSub),
+                      counterText: '',
+                      border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(16)),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(children: [
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: _sending ? null : () => _submitRating(skip: true),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(vertical: 11),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(24),
+                              border: Border.all(color: cuteInk, width: 2)),
+                          child: Text('跳过',
+                              style: TextStyle(
+                                  fontFamily: 'ZCOOLKuaiLe',
+                                  fontSize: 16,
+                                  color: cuteSub)),
+                        ),
                       ),
                     ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 2,
+                      child: GestureDetector(
+                        onTap: _sending ? null : () => _submitRating(),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(vertical: 11),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                              color: cutePink,
+                              borderRadius: BorderRadius.circular(24),
+                              border: Border.all(color: cuteInk, width: 2)),
+                          child: const Text('提交评价',
+                              style: TextStyle(
+                                  fontFamily: 'ZCOOLKuaiLe',
+                                  fontSize: 16,
+                                  color: Colors.white)),
+                        ),
+                      ),
+                    ),
+                  ]),
+                ]),
+              )
+            else ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 0, 18, 6),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Wrap(spacing: 10, runSpacing: 10, children: [
+                    for (final o in _options)
+                      GestureDetector(
+                        onTap: () => _send(o),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 16, vertical: 8),
+                          decoration: BoxDecoration(
+                              color: cutePinkSoft,
+                              borderRadius: BorderRadius.circular(24),
+                              border: Border.all(color: cuteInk, width: 2)),
+                          child: Text(o,
+                              style: TextStyle(
+                                  fontFamily: 'ZCOOLKuaiLe',
+                                  fontSize: 16,
+                                  color: cutePink)),
+                        ),
+                      ),
+                  ]),
+                ),
+              ),
+              Container(
+                margin: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+                padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+                decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(32),
+                    border: Border.all(color: cuteInk, width: 2.2)),
+                child: Row(children: [
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: TextField(
+                      controller: _input,
+                      style: TextStyle(
+                          fontFamily: 'ZCOOLKuaiLe',
+                          fontSize: 17,
+                          color: cuteInk),
+                      decoration: InputDecoration(
+                          hintText: human ? '给真人客服留言…' : '问问小me…',
+                          hintStyle: TextStyle(
+                              fontFamily: 'ZCOOLKuaiLe', color: cuteSub),
+                          border: InputBorder.none),
+                      onSubmitted: _send,
+                    ),
+                  ),
+                  GestureDetector(
+                    onTap: () => _send(_input.text),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 22, vertical: 10),
+                      decoration: BoxDecoration(
+                          color: cutePink,
+                          borderRadius: BorderRadius.circular(24),
+                          border: Border.all(color: cuteInk, width: 2)),
+                      child: const Text('发送',
+                          style: TextStyle(
+                              fontFamily: 'ZCOOLKuaiLe',
+                              fontSize: 17,
+                              color: Colors.white)),
+                    ),
+                  ),
                 ]),
               ),
-            ),
-            Container(
-              margin: const EdgeInsets.fromLTRB(16, 4, 16, 14),
-              padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
-              decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(32),
-                  border: Border.all(color: cuteInk, width: 2.2)),
-              child: Row(children: [
-                const SizedBox(width: 6),
-                Expanded(
-                  child: TextField(
-                    controller: _input,
-                    style: const TextStyle(
-                        fontFamily: 'ZCOOLKuaiLe',
-                        fontSize: 17,
-                        color: cuteInk),
-                    decoration: InputDecoration(
-                        hintText: _humanMode ? '给真人小伙伴留言…' : '问问小me…',
-                        hintStyle: const TextStyle(
-                            fontFamily: 'ZCOOLKuaiLe', color: cuteSub),
-                        border: InputBorder.none),
-                    onSubmitted: _send,
-                  ),
-                ),
-                GestureDetector(
-                  onTap: () => _send(_input.text),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 22, vertical: 10),
-                    decoration: BoxDecoration(
-                        color: cutePink,
-                        borderRadius: BorderRadius.circular(24),
-                        border: Border.all(color: cuteInk, width: 2)),
-                    child: const Text('发送',
-                        style: TextStyle(
-                            fontFamily: 'ZCOOLKuaiLe',
-                            fontSize: 17,
-                            color: Colors.white)),
-                  ),
-                ),
-              ]),
-            ),
+            ],
           ]),
         ),
       ),

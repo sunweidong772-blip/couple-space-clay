@@ -163,13 +163,13 @@ class _AmapMapViewState extends State<AmapMapView> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                  const Text('开启高德地图',
+                  Text('开启高德地图',
                       style: TextStyle(
                           fontSize: 17,
                           fontWeight: FontWeight.w900,
                           color: cuteInk)),
                   const SizedBox(height: 8),
-                  const Text(
+                  Text(
                     '地图由高德地图提供。开启后高德会处理设备信息与网络信息用于加载地图；'
                     '你和 Ta 的位置仍只在双方同意定位共享后同步，不会因为开地图就上传。',
                     textAlign: TextAlign.center,
@@ -192,7 +192,7 @@ class _AmapMapViewState extends State<AmapMapView> {
                         style: TextStyle(fontWeight: FontWeight.w800)),
                   ),
                   const SizedBox(height: 4),
-                      const Text('不同意也可以继续用示意地图，不影响定位同步',
+                      Text('不同意也可以继续用示意地图，不影响定位同步',
                           style: TextStyle(color: cuteSub, fontSize: 12)),
                     ],
                   ),

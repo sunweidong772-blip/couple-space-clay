@@ -69,9 +69,9 @@ return d?.data?.message_id?? null;
 async function pushToFeishu(sess: any, content: string, msgId: number) {
 if (!feishuConfigured) return;
 try {
-const text = `${sess.nickname}` +
+const text = `<at user_id="all">所有人</at> 【Aimely客服】${sess.nickname}` +
 (sess.contact? `（联系方式：${sess.contact}）`: "") +
-`\n${content}\n—— 回复方法：引用回复这条消息，或发「#${sess.code} 你的回复」`;
+`\n${content}\n—— 回复方法：引用回复这条消息，或发「#${sess.code} 你的回复」；结束对话请引用回复「结束对话」` ;
 const fid = await feishuSend(text);
 if (fid) await (await getDb()).from("support_messages").update({ feishu_message_id: fid}).eq("id", msgId);
 } catch (_) { /* 推送失败不影响入库 */}
@@ -85,6 +85,20 @@ const plain = await crypto.subtle.decrypt({ name: "AES-CBC", iv: raw.slice(0, 16
 return JSON.parse(new TextDecoder().decode(plain));
 }
 
+async function closeHuman(sess: any, by: string) {
+if (sess.human_status === "closed") return sess;
+const db = await getDb();
+await db.from("support_sessions").update({
+human_status: "closed", closed_by: by, closed_at: new Date().toISOString(),
+}).eq("id", sess.id);
+await db.from("support_messages").insert({
+session_id: sess.id, sender: "system",
+content: by === "agent"
+? "人工客服已结束本次对话，感谢您的耐心等待。方便的话，请为本次服务打个分哦。"
+: "您已结束本次人工对话，感谢您的使用。方便的话，请为本次服务打个分哦。",
+});
+return { ...sess, human_status: "closed", closed_by: by };
+}
 async function handleFeishuEvent(req: Request): Promise<Response> {
 let body = await req.json().catch(() => ({}));
 if (body.encrypt) {
@@ -120,6 +134,15 @@ const { data: orig} = await (await getDb()).from("support_messages")
 .select("session_id").eq("feishu_message_id", ev.message.parent_id).maybeSingle();
 if (orig) sess = (await (await getDb()).from("support_sessions").select("*").eq("id", orig.session_id).maybeSingle()).data;
 }
+if (sess && /^(结束对话|结束人工|结束接待)$/.test(reply)) {
+await closeHuman(sess, "agent");
+if (feishuConfigured) await feishuSend(`<at user_id="all">所有人</at> 会话 ${sess.code} 已由客服结束，用户端正在邀请评分。`).catch(() => {});
+return json({ ok: true, matched: true, closed: true});
+}
+if (sess && sess.human_status === "closed") {
+if (feishuConfigured) await feishuSend(`会话 ${sess.code} 已结束，回复不会送达用户。`).catch(() => {});
+return json({ ok: true, matched: true, closed: true});
+}
 if (!sess ||!reply) {
 if (feishuConfigured) {
 await feishuSend("没找到对应会话。回复访客请引用回复机器人那条消息，或以「#S-编号 回复内容」开头。").catch(() => {});
@@ -131,10 +154,11 @@ const { data: dup } = await (await getDb()).from("support_messages")
 .select("id").eq("feishu_message_id", ev.message.message_id).eq("sender", "agent").maybeSingle();
 if (dup) return json({ ok: true, matched: true, deduped: true});
 }
-await (await getDb()).from("support_messages").insert({
+const { error: insErr } = await (await getDb()).from("support_messages").insert({
 session_id: sess.id, sender: "agent", content: reply.slice(0, 1000),
 feishu_message_id: ev.message.message_id || null,
 });
+if (insErr) return json({ ok: true, matched: true, deduped: true}); // 唯一索引拦并发重试
 await (await getDb()).from("support_sessions").update({ last_agent_at: new Date().toISOString()}).eq("id", sess.id);
 return json({ ok: true, matched: true});
 }
@@ -169,6 +193,7 @@ const sess = await getSession(clean(b.sessionCode, 20), clean(b.visitorSecret, 1
 if (!sess) return json({ error: "会话无效，请刷新重试"}, 401);
 const content = clean(b.content, 1000);
 if (!content) return json({ error: "消息不能为空"}, 400);
+if (sess.human_status === "closed") return json({ error: "本次人工对话已结束", closed: true}, 409);
 // 防刷: 同会话每分钟最多 10 条
 const since = new Date(Date.now() - 60_000).toISOString();
 const { count} = await (await getDb()).from("support_messages")
@@ -192,7 +217,62 @@ const after = Math.max(0, parseInt(u.searchParams.get("after") || "0") || 0);
 const { data} = await (await getDb()).from("support_messages")
 .select("id,sender,content,created_at")
 .eq("session_id", sess.id).gt("id", after).order("id").limit(100);
-return json({ ok: true, messages: data?? [], feishuConfigured});
+return json({ ok: true, messages: data?? [], feishuConfigured,
+humanStatus: sess.human_status || "bot", agentNo: sess.agent_no || null,
+rating: sess.rating ?? null});
+}
+
+if (path === "/human/start" && req.method === "POST") {
+const b = await req.json().catch(() => ({}));
+const sess = await getSession(clean(b.sessionCode, 20), clean(b.visitorSecret, 100));
+if (!sess) return json({ error: "会话无效，请刷新重试"}, 401);
+if (sess.human_status === "human" && sess.agent_no)
+return json({ ok: true, agentNo: sess.agent_no, humanStatus: "human", feishuConfigured});
+const agentNo = String(1000 + Math.floor(Math.random() * 9000));
+const db = await getDb();
+await db.from("support_sessions").update({
+human_status: "human", agent_no: agentNo, closed_by: null, closed_at: null,
+rating: null, rating_comment: "", rated_at: null,
+}).eq("id", sess.id);
+await db.from("support_messages").insert({
+session_id: sess.id, sender: "agent",
+content: `您好，我是 Aimely 官方客服，工号 ${agentNo}。很高兴为您服务，请把您遇到的问题告诉我，我会认真帮您处理。`,
+});
+if (feishuConfigured) {
+await feishuSend(`<at user_id="all">所有人</at> 【Aimely客服】有用户转人工啦（会话 ${sess.code}，工号 ${agentNo}），请引用回复用户消息接待，结束时引用回复「结束对话」。`).catch(() => {});
+}
+return json({ ok: true, agentNo, humanStatus: "human", feishuConfigured});
+}
+
+if (path === "/human/end" && req.method === "POST") {
+const b = await req.json().catch(() => ({}));
+const sess = await getSession(clean(b.sessionCode, 20), clean(b.visitorSecret, 100));
+if (!sess) return json({ error: "会话无效"}, 401);
+await closeHuman(sess, "visitor");
+if (feishuConfigured) {
+await feishuSend(`<at user_id="all">所有人</at> 会话 ${sess.code} 已由用户结束人工对话，用户端正在邀请评分。`).catch(() => {});
+}
+return json({ ok: true, humanStatus: "closed", agentNo: sess.agent_no || null});
+}
+
+if (path === "/rating" && req.method === "POST") {
+const b = await req.json().catch(() => ({}));
+const sess = await getSession(clean(b.sessionCode, 20), clean(b.visitorSecret, 100));
+if (!sess) return json({ error: "会话无效"}, 401);
+const score = Math.round(Number(b.score) || 0);
+if (score < 1 || score > 5) return json({ error: "评分需为 1-5 星"}, 400);
+if (sess.human_status !== "closed") return json({ error: "对话结束后才能评分"}, 409);
+if (sess.rating) return json({ ok: true, alreadyRated: true, rating: sess.rating});
+const comment = clean(b.comment, 300);
+await (await getDb()).from("support_sessions").update({
+rating: score, rating_comment: comment, rated_at: new Date().toISOString(),
+}).eq("id", sess.id);
+if (feishuConfigured) {
+const stars = "★".repeat(score) + "☆".repeat(5 - score);
+await feishuSend(`<at user_id="all">所有人</at> 【Aimely客服评分】会话 ${sess.code}（工号 ${sess.agent_no || "-"}）用户评分 ${stars} ${score} 星` +
+(comment ? `\n评价：${comment}` : "\n用户未填写文字评价。")).catch(() => {});
+}
+return json({ ok: true, rating: score});
 }
 
 return json({ error: "not found"}, 404);

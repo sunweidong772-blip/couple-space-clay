@@ -19,8 +19,8 @@ import 'sticker.dart';
 const _cream = Color(0xFFFFF6F8);
 const _ink = cuteInk;
 const _subInk = cuteSub;
-const _pink = cutePink;
-const _pinkSoft = cutePinkSoft;
+Color get _pink => cutePink;
+Color get _pinkSoft => cutePinkSoft;
 const _green = Color(0xFF2F9E63);
 const _yellowSoft = Color(0xFFFFF7E3);
 
@@ -660,7 +660,7 @@ class _WatchPageState extends State<WatchPage> {
                       ),
                       if (ready) VideoPlayer(vc),
                       if (_loading)
-                        const Center(
+                        Center(
                             child: CircularProgressIndicator(color: _pink)),
                       if (_loadError != null)
                         Center(
@@ -926,7 +926,7 @@ class _WatchPageState extends State<WatchPage> {
                                         const BoxConstraints(maxWidth: 280),
                                     decoration: BoxDecoration(
                                       gradient: c.mine
-                                          ? const LinearGradient(colors: [Color(0xFFFF9EB8), _pink])
+                                          ? LinearGradient(colors: [Color(0xFFFF9EB8), _pink])
                                           : null,
                                       color: c.mine ? null : _yellowSoft,
                                       borderRadius: BorderRadius.only(
