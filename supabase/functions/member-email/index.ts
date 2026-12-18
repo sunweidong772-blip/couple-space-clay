@@ -222,7 +222,14 @@ Deno.serve(async (req: Request) => {
 
   // 权限范围: service_role / 管理员 = 全部; 普通用户 = 只发自己情侣码的
   let scopeCodes: string[] | null = null; // null = 全部
-  if (token !== serviceRoleKey) {
+  let isService = token === serviceRoleKey;
+  if (!isService && token.split(".").length === 3) {
+    try {
+      const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+      isService = payload.role === "service_role";
+    } catch (_) {}
+  }
+  if (!isService) {
     const userClient = createClient(supabaseUrl, anonKey, {
       global: { headers: { Authorization: authHeader } },
     });

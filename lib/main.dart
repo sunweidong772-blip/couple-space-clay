@@ -89,7 +89,7 @@ class CoupleApp extends StatelessWidget {
         scaffoldBackgroundColor: Store.I.appBg,
         fontFamily: 'ZCOOLKuaiLe',
         fontFamilyFallback: const ['NotoSansSC'],
-        colorScheme: ColorScheme.fromSeed(seedColor: pink, surface: Store.I.appBg),
+        colorScheme: ColorScheme.fromSeed(seedColor: Store.I.themeAccent, surface: Store.I.appBg),
         textTheme: const TextTheme(
           bodyMedium: TextStyle(color: ink, fontSize: 15, height: 1.3),
           bodyLarge: TextStyle(color: ink, height: 1.3),
@@ -97,8 +97,8 @@ class CoupleApp extends StatelessWidget {
           titleMedium: TextStyle(color: ink, height: 1.3),
           labelLarge: TextStyle(height: 1.3),
         ),
-        sliderTheme: const SliderThemeData(
-          activeTrackColor: cutePink, thumbColor: Colors.white,
+        sliderTheme: SliderThemeData(
+          activeTrackColor: Store.I.themeAccent, thumbColor: Colors.white,
           inactiveTrackColor: Color(0xFFFFE1EA), trackHeight: 9),
         snackBarTheme: SnackBarThemeData(
           backgroundColor: ink, behavior: SnackBarBehavior.floating,
@@ -527,18 +527,26 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   ];
   Color get appBg => const {
         '奶油粉': Color(0xFFFFF6F8),
-        '蜜桃橙': Color(0xFFFFF3EA),
-        '柠檬黄': Color(0xFFFFFBEB),
-        '樱花粉': Color(0xFFFFEFF5),
-        '玫瑰红': Color(0xFFFFEEF1),
-        '薰衣草': Color(0xFFF4EFFF),
-        '葡萄紫': Color(0xFFF7F2FF),
-        '天空蓝': Color(0xFFF0F7FF),
-        '海盐蓝': Color(0xFFEDFAFC),
-        '薄荷绿': Color(0xFFF2FBF4),
-        '抹茶绿': Color(0xFFF3F8E9),
-        '可可棕': Color(0xFFF8F1EA),
+        '蜜桃橙': Color(0xFFFFE8D6),
+        '柠檬黄': Color(0xFFFFF3C4),
+        '樱花粉': Color(0xFFFFE0EC),
+        '玫瑰红': Color(0xFFFFDCE4),
+        '薰衣草': Color(0xFFE6DEFF),
+        '葡萄紫': Color(0xFFEBDFFF),
+        '天空蓝': Color(0xFFDCEEFF),
+        '海盐蓝': Color(0xFFD2F2F7),
+        '薄荷绿': Color(0xFFDDF5E4),
+        '抹茶绿': Color(0xFFE4F0CE),
+        '可可棕': Color(0xFFF0DFCE),
       }[themeName] ?? cream;
+  Color get themeAccent => const {
+        '奶油粉': Color(0xFFF06A93), '蜜桃橙': Color(0xFFF08A4B),
+        '柠檬黄': Color(0xFFE0A81C), '樱花粉': Color(0xFFF28BB4),
+        '玫瑰红': Color(0xFFE5486C), '薰衣草': Color(0xFF9B8CF2),
+        '葡萄紫': Color(0xFF8B5CF6), '天空蓝': Color(0xFF4A90D9),
+        '海盐蓝': Color(0xFF2AA8B5), '薄荷绿': Color(0xFF3FA97C),
+        '抹茶绿': Color(0xFF7BA23F), '可可棕': Color(0xFFA9744F),
+      }[themeName] ?? const Color(0xFFF06A93);
   static String dayKey(DateTime d) =>
       '${d.year.toString().padLeft(4,'0')}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
   String get todayKey => dayKey(DateTime.now());
@@ -3967,7 +3975,7 @@ class _ReportPageState extends State<ReportPage> {
         constraints: const BoxConstraints(maxWidth: 300),
         decoration: BoxDecoration(
           gradient: b.mine
-              ? const LinearGradient(colors: [Color(0xFFFF9EB8), cutePink])
+              ? LinearGradient(colors: [Store.I.themeAccent.withValues(alpha:0.55), Store.I.themeAccent])
               : null,
           color: b.mine
               ? null
@@ -7345,14 +7353,14 @@ class _LotteryPageState extends State<LotteryPage> {
     return AnimatedContainer(
       duration: const Duration(milliseconds: 120),
       decoration: BoxDecoration(
-        color: active ? cutePink : colors[index % colors.length],
+        color: active ? Store.I.themeAccent : colors[index % colors.length],
         borderRadius: BorderRadius.circular(24),
         border: Border.all(
             color: active ? Colors.white : Colors.white, width: 3),
         boxShadow: active
             ? [
                 BoxShadow(
-                    color: cutePink.withValues(alpha: 0.55),
+                    color: Store.I.themeAccent.withValues(alpha: 0.55),
                     blurRadius: 22,
                     offset: const Offset(0, 8))
               ]
@@ -7430,12 +7438,12 @@ class _LotteryPageState extends State<LotteryPage> {
                         child: Container(
                           decoration: BoxDecoration(
                             gradient: const LinearGradient(
-                                colors: [Color(0xFFFF9EB8), cutePink]),
+                                colors: [Store.I.themeAccent.withValues(alpha:0.55), Store.I.themeAccent]),
                             borderRadius: BorderRadius.circular(24),
                             border: Border.all(color: Colors.white, width: 3),
                             boxShadow: [
                               BoxShadow(
-                                  color: cutePink.withValues(alpha: 0.45),
+                                  color: Store.I.themeAccent.withValues(alpha: 0.45),
                                   blurRadius: 20,
                                   offset: const Offset(0, 8))
                             ],
@@ -7818,7 +7826,7 @@ class CheckinPage extends StatelessWidget {
                       final k = Store.dayKey(DateTime(first.year, first.month, d));
                       final mine = s.myCheckins.contains(k);
                       final ta = s.partnerCheckins.contains(k);
-                      final bg = mine && ta ? cutePink : (mine || ta ? yellowSoft : Colors.white);
+                      final bg = mine && ta ? Store.I.themeAccent : (mine || ta ? yellowSoft : Colors.white);
                       return Container(
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
@@ -8226,7 +8234,7 @@ class _MemberPageState extends State<MemberPage> {
                       color: _plan == e.key ? pinkSoft : Colors.white,
                       borderRadius: BorderRadius.circular(28),
                       border: Border.all(
-                          color: _plan == e.key ? cutePink : pinkSoft, width: 2.5),
+                          color: _plan == e.key ? Store.I.themeAccent : pinkSoft, width: 2.5),
                     ),
                     child: Column(children: [
                       FittedBox(
