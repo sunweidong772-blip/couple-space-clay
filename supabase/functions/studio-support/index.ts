@@ -130,7 +130,7 @@ const agents = await listAgents();
 let bound = agents.filter((a: any) => a.feishu_open_id && a.accepting && roleOf(a) !== "founder" && (a.presence || "online") === "online");
 if (!bound.length) {
   // 现在只有创始人一个客服时创始人兜底接待(绑定前也算, 通知 @所有人, 引用回复可接起), 不误报不在线
-  bound = agents.filter((a: any) => a.accepting && roleOf(a) === "founder" && (a.presence || "online") === "online");
+  bound = agents.filter((a: any) => roleOf(a) === "founder" && (a.presence || "online") === "online"); // 创始人 accepting=false 是日常不分配标记, 兜底时忽略
 }
 if (!bound.length) return null; // 无在线客服 -> 排队/离线留言, 不假分配
 const db = await getDb();
@@ -184,8 +184,8 @@ return idx >= 0 ? idx + 1 : null;
 }
 async function anyOnlineAgent() {
 const agents = await listAgents();
-return agents.some((a: any) => a.accepting && (a.presence || "online") === "online"
-  && (a.feishu_open_id || roleOf(a) === "founder"));
+return agents.some((a: any) => (a.presence || "online") === "online"
+  && ((a.accepting && a.feishu_open_id) || roleOf(a) === "founder"));
 }
 async function assignNextQueued(agent: any) {
 if (!agent || !agent.accepting || !agent.feishu_open_id || (agent.presence || "online") !== "online") return;

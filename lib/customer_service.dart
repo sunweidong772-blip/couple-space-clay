@@ -693,17 +693,27 @@ class _State extends State<CustomerServicePage> {
                           fit: BoxFit.scaleDown,
                           alignment: Alignment.centerLeft,
                           child: Text(
-                            human
-                                ? (_agentNo == null
-                                    ? '正在为您接通官方人工客服'
-                                    : '$_roleLabel · 工号$_agentNo 正在为您服务')
-                                : 'Aimely 客服小me',
+                            human ? 'Aimely 官方客服' : 'Aimely 客服小me',
                             maxLines: 1, softWrap: false,
                             style: TextStyle(
                                 fontFamily: 'ZCOOLKuaiLe',
-                                fontSize: human ? 17 : 21,
+                                fontSize: 20,
                                 color: cuteInk)),
                         ),
+                        if (human)
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              _agentNo == null
+                                  ? '正在为您接通人工客服'
+                                  : '$_roleLabel · 工号$_agentNo 正在为您服务',
+                              maxLines: 1, softWrap: false,
+                              style: TextStyle(
+                                  fontFamily: 'ZCOOLKuaiLe',
+                                  fontSize: 14,
+                                  color: cutePink)),
+                          ),
                         Row(children: [
                           _statusDot(true),
                           const SizedBox(width: 6),
