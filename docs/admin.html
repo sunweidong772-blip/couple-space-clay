@@ -30,6 +30,21 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px;borde
 <label>天数 <input id="grantDays" type="number" value="30" min="1" max="36500" style="width:90px;display:inline-block"></label>
 <input id="grantNote" placeholder="备注（可选，如：群里已付款/发抖音奖励）">
 <button onclick="grantMember()">直接送会员</button> <span id="grantMsg"></span></div>
+<div class="card"><h3>退款回收会员</h3>
+<p class="dim" style="margin:4px 0">先在支付渠道退钱（支付宝商家后台按交易号退款 / 微信虚拟支付后台退款 / 兑换码线下转账），再在这里回收对应天数并记台账。扣天数从到期日往前扣，扣满立即失效，两个人一起失效。兑换码还没被使用时，先在下面作废码再退钱。</p>
+<input id="refundEmail" placeholder="用户邮箱（已注册账号）">
+<label>渠道 <select id="refundChannel" style="width:auto;display:inline-block">
+<option value="alipay">支付宝</option><option value="wechat_vpay">微信虚拟支付</option>
+<option value="redeem_code">兑换码</option><option value="points">积分兑换</option>
+<option value="other">其他</option></select></label>
+<label>回收天数 <input id="refundDays" type="number" value="30" min="0" max="36500" style="width:90px;display:inline-block"></label>
+<label>退款金额(元) <input id="refundYuan" type="number" min="0" step="0.01" style="width:90px;display:inline-block"></label>
+<input id="refundOrder" placeholder="订单号（可选，填了会把订单标为已退款）">
+<input id="refundReason" placeholder="退款原因（如：误购/重复支付/未到账）">
+<button onclick="refundMember()" style="background:#d81b60">确认已退钱，回收天数</button> <span id="refundMsg"></span>
+<p style="margin:10px 0 0"><input id="voidCode" placeholder="未使用的兑换码（退款前作废）" style="width:60%;display:inline-block">
+<button onclick="voidCode()" style="background:#b08d9c">作废兑换码</button> <span id="voidMsg"></span></p>
+<div style="overflow:auto"><table id="refunds"></table></div></div>
 <div class="card"><h3>兑换码批量生成</h3>
 <label>数量 <input id="genCount" type="number" value="10" min="1" max="500" style="width:90px;display:inline-block"></label>
 <label>套餐 <select id="genPlan" style="width:auto;display:inline-block" onchange="genPlanDays()">
@@ -96,7 +111,7 @@ async function loadAll(){try{
    <button onclick="editTask(${i})">编辑</button>
    <button onclick="toggleTask(${i})" style="background:#b08d9c">${t.active?'下线':'上线'}</button>
    <button onclick="deleteTask(${i})" style="background:#d81b60">删除</button></p>`).join(''):'暂无官方任务';
-await loadCodes(); await loadMembers(); await loadAppeals();
+await loadCodes(); await loadMembers(); await loadAppeals(); await loadRefunds();
 }catch(e){alert('加载失败：'+e.message+'（确认已执行 admin_dashboard.sql 且邮箱在 admins 表）');}}
 async function saveAnn(){await rpc('admin_save_announcement',{p_id:null,p_title:$('annTitle').value,p_body:$('annBody').value,p_pinned:$('annPin').checked,p_active:true});loadAll();}
 async function toggleAnn(id,active){const a=window._anns.find(x=>x.id===id);
@@ -216,4 +231,32 @@ async function loadMembers(){try{
    <td class="${x.days_left>0&&x.days_left<=7?'warn':x.days_left<=0?'dim':''}">${x.days_left<=0?'已过期':x.days_left<=7?'快到期，提醒续费':'生效中'}</td></tr>`).join('')
   ||'<tr><td>暂无会员</td></tr>';
 }catch(e){$('memberWarn').textContent='会员列表加载失败：'+e.message+'（确认已执行 admin_redeem.sql）';}}
+async function refundMember(){const email=$('refundEmail').value.trim();
+ if(!email){alert('先填用户邮箱');return;}
+ const days=+$('refundDays').value, yuan=$('refundYuan').value;
+ if(!confirm('确认钱已经退给 '+email+' 了？\n将回收 '+days+' 天会员（两个人一起），并记入退款台账。'))return;
+ try{const r=await rpc('admin_refund_member',{p_email:email,p_days:days,
+   p_channel:$('refundChannel').value,p_order_no:$('refundOrder').value.trim(),
+   p_amount_fen:yuan===''?null:Math.round(+yuan*100),p_reason:$('refundReason').value.trim()});
+  $('refundMsg').textContent='已回收 '+r.daysRevoked+' 天，到期日 '+(r.memberUntilBefore||'无').slice(0,10)
+   +' → '+(r.memberUntilAfter||'无').slice(0,10)+(r.orderMarkedRefunded?'，订单已标退款':'');
+  loadAll();
+ }catch(e){alert('退款回收失败：'+e.message+'（确认已执行 admin_refund.sql）');}}
+async function voidCode(){const code=$('voidCode').value.trim();
+ if(!code){alert('先填兑换码');return;}
+ if(!confirm('作废兑换码 '+code+'？作废后不能再兑换。'))return;
+ try{const r=await rpc('admin_void_redeem_code',{p_code:code});
+  $('voidMsg').textContent=r.ok?'已作废，可以退钱了':'码已使用（情侣码 '+(r.coupleCode||'')+'），请用上面回收天数';
+  loadAll();
+ }catch(e){alert('作废失败：'+e.message);}}
+async function loadRefunds(){try{
+ const rs=await rpc('admin_list_refunds',{p_limit:50});
+ const ch={alipay:'支付宝',wechat_vpay:'微信虚拟支付',redeem_code:'兑换码',points:'积分',other:'其他'};
+ $('refunds').innerHTML='<tr><th>时间</th><th>邮箱</th><th>渠道</th><th>金额</th><th>回收天数</th><th>到期变化</th><th>原因</th></tr>'+
+  rs.map(x=>`<tr><td>${(x.created_at||'').slice(0,16).replace('T',' ')}</td><td>${esc(x.email)}</td>
+   <td>${ch[x.channel]||x.channel}</td><td>${x.amount_fen==null?'—':'¥'+(x.amount_fen/100)}</td>
+   <td>${x.days_revoked} 天</td>
+   <td>${(x.member_until_before||'—').slice(0,10)} → ${(x.member_until_after||'—').slice(0,10)}</td>
+   <td>${esc(x.reason)}</td></tr>`).join('')||'<tr><td>暂无退款记录</td></tr>';
+}catch(e){$('refunds').innerHTML='<tr><td>退款台账加载失败：'+e.message+'</td></tr>';}}
 </script></body></html>

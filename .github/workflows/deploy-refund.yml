@@ -1,0 +1,117 @@
+name: Deploy refund SQL + E2E test
+on:
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: jduouhfpbcocthcgrvhd
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply admin_refund.sql and run refund E2E with disposable user
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, urllib.request, urllib.error, time
+
+          def query(sql):
+              req = urllib.request.Request(
+                  f"https://api.supabase.com/v1/projects/{os.environ['PROJECT_REF']}/database/query",
+                  data=json.dumps({'query': sql}).encode(),
+                  headers={'Authorization': f"Bearer {os.environ['SUPABASE_ACCESS_TOKEN']}",
+                           'Content-Type': 'application/json'},
+                  method='POST')
+              try:
+                  with urllib.request.urlopen(req, timeout=60) as r:
+                      return json.loads(r.read() or b'[]')
+              except urllib.error.HTTPError as e:
+                  print('HTTP', e.code, e.read().decode()[:2000]); raise
+
+          query(open('supabase/admin_refund.sql').read())
+          print('applied supabase/admin_refund.sql')
+
+          # E2E: 一次性测试账号+情侣码+60天会员, 管理员回收30天验到期提前约30天,
+          # 再回收999天验扣到立即失效, 兑换码未用可作废/已用不可作废, 最后清理
+          ts = int(time.time())
+          email = f"refund-e2e-{ts}@example.com"
+          code = str(900000 + ts % 99999)
+          query("create table if not exists public._refund_e2e_result(v jsonb);"
+                "truncate public._refund_e2e_result;")
+          do_sql = f"""
+          do $e2e$
+          declare
+            admin_id uuid; test_id uuid; r jsonb; out jsonb := '{{}}'::jsonb; err text;
+          begin
+            select u.id into admin_id from public.admins a
+              join auth.users u on lower(u.email) = lower(a.email) limit 1;
+            if admin_id is null then raise exception 'NO_ADMIN_USER'; end if;
+            test_id := gen_random_uuid();
+            insert into auth.users (id, instance_id, aud, role, email,
+              encrypted_password, email_confirmed_at, created_at, updated_at,
+              raw_app_meta_data, raw_user_meta_data)
+            values (test_id, '00000000-0000-0000-0000-000000000000',
+              'authenticated', 'authenticated', '{email}', '',
+              now(), now(), now(), '{{}}'::jsonb, '{{}}'::jsonb);
+            insert into public.pair_codes(code, user_id, bound_user_id)
+              values ('{code}', test_id, test_id);
+            insert into public.couple_members(couple_code, plan, member_until)
+              values ('{code}', 'quarter', now() + interval '60 days')
+              on conflict (couple_code) do update
+                set member_until = now() + interval '60 days';
+            insert into public.redeem_codes(code, days, plan)
+              values ('REFUND-E2E-{ts}', 30, 'month')
+              on conflict (code) do update set used_at = null, expires_at = null;
+            begin
+              perform set_config('request.jwt.claims',
+                jsonb_build_object('sub', admin_id, 'role', 'authenticated')::text, false);
+              r := public.admin_refund_member('{email}', 30, 'alipay', '', 1200, 'E2E退款测试');
+              out := out || jsonb_build_object('refund30', r);
+              out := out || jsonb_build_object('days_left_after30',
+                round(extract(epoch from ((r->>'memberUntilAfter')::timestamptz - now())) / 86400));
+              r := public.admin_refund_member('{email}', 999, 'alipay', '', null, 'E2E全额回收');
+              out := out || jsonb_build_object('refund_all', r);
+              out := out || jsonb_build_object('expired_now',
+                (r->>'memberUntilAfter')::timestamptz <= now() + interval '1 minute');
+              r := public.admin_void_redeem_code('REFUND-E2E-{ts}');
+              out := out || jsonb_build_object('void_unused', r);
+              update public.redeem_codes set used_at = now(), used_couple_code = '{code}'
+                where code = 'REFUND-E2E-{ts}';
+              r := public.admin_void_redeem_code('REFUND-E2E-{ts}');
+              out := out || jsonb_build_object('void_used', r);
+              r := public.admin_list_refunds(5);
+              out := out || jsonb_build_object('ledger_has_e2e',
+                exists (select 1 from jsonb_array_elements(r) e
+                        where e->>'email' = '{email}'));
+            exception when others then
+              err := SQLERRM;
+              delete from public.refund_records where email = '{email}';
+              delete from public.redeem_codes where code = 'REFUND-E2E-{ts}';
+              delete from public.couple_members where couple_code = '{code}';
+              delete from auth.users where id = test_id;
+              raise exception 'E2E_FAILED: %', err;
+            end;
+            delete from public.refund_records where email = '{email}';
+            delete from public.redeem_codes where code = 'REFUND-E2E-{ts}';
+            delete from public.couple_members where couple_code = '{code}';
+            delete from auth.users where id = test_id;
+            out := out || jsonb_build_object('cleanup_deleted',
+              not exists (select 1 from auth.users where id = test_id));
+            insert into public._refund_e2e_result values (out);
+          end $e2e$;
+          """
+          try:
+              query(do_sql)
+              rows = query("select v::text as v from public._refund_e2e_result;")
+              print('E2E_RESULT', rows[0]['v'] if rows else 'EMPTY')
+              v = json.loads(rows[0]['v'])
+              assert v['refund30']['ok'] is True and v['refund30']['daysRevoked'] == 30, v
+              assert 29 <= v['days_left_after30'] <= 31, v
+              assert v['expired_now'] is True, v
+              assert v['void_unused']['ok'] is True, v
+              assert v['void_used']['ok'] is False, v
+              assert v['ledger_has_e2e'] is True, v
+              assert v['cleanup_deleted'] is True, v
+              print('E2E_ALL_PASS')
+          finally:
+              query("drop table if exists public._refund_e2e_result;")
+          PYEOF
