@@ -1,0 +1,30 @@
+name: Diag feishu support session (temp)
+on:
+  workflow_dispatch:
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: jduouhfpbcocthcgrvhd
+    steps:
+      - name: Query test session messages
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, urllib.request
+          sql = """
+          select s.code, s.nickname, s.created_at, s.last_visitor_at, s.last_agent_at,
+                 m.id, m.sender, m.content, m.feishu_message_id is not null as has_feishu_id, m.created_at as msg_at
+          from public.support_sessions s
+          left join public.support_messages m on m.session_id = s.id
+          where s.code = 'S-AW2F9Y'
+          order by m.id;
+          """
+          req = urllib.request.Request(
+              f"https://api.supabase.com/v1/projects/{os.environ['PROJECT_REF']}/database/query",
+              data=json.dumps({'query': sql}).encode(),
+              headers={'Authorization': f"Bearer {os.environ['SUPABASE_ACCESS_TOKEN']}",
+                       'Content-Type': 'application/json'}, method='POST')
+          with urllib.request.urlopen(req, timeout=30) as r:
+              print(r.read().decode())
+          PYEOF
