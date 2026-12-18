@@ -48,7 +48,6 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px;borde
 <div style="overflow:auto"><table id="codes"></table></div></div>
 <div class="card"><h3>会员到期列表（快到期在前）</h3><div id="memberWarn"></div>
 <div style="overflow:auto"><table id="members"></table></div></div>
-<div class="card"><h3>照片审核（待审）</h3><div id="photos"></div></div>
 <div class="card"><h3>发布公告（发现页官方通知）</h3>
 <input id="annTitle" placeholder="标题"><textarea id="annBody" placeholder="内容"></textarea>
 <label><input type="checkbox" id="annPin" style="width:auto"> 置顶</label>
@@ -75,7 +74,7 @@ async function login(){const {error}=await sb.auth.signInWithPassword({email:$('
 async function rpc(n,p){const {data,error}=await sb.rpc(n,p||{});if(error)throw error;return data;}
 async function loadAll(){try{
  const s=await rpc('admin_stats');
- const labels={users:'注册用户',todayUsers:'今日注册',profiles:'已填资料',boundPairs:'已绑定对数',downloads:'下载记录',members:'会员(对)',expiring7:'7天内到期',codesUnused:'兑换码未用',codesUsed:'兑换码已用',pendingPhotos:'待审照片',invitesUsed:'邀请已生效',banned:'封禁账号',pendingAppeals:'待处理申诉'};
+ const labels={users:'注册用户',todayUsers:'今日注册',profiles:'已填资料',boundPairs:'已绑定对数',downloads:'下载记录',members:'会员(对)',expiring7:'7天内到期',codesUnused:'兑换码未用',codesUsed:'兑换码已用',invitesUsed:'邀请已生效',banned:'封禁账号',pendingAppeals:'待处理申诉'};
  $('stats').innerHTML=Object.entries(labels).map(([k,v])=>`<div class="stat"><b>${s[k]??0}</b>${v}</div>`).join('');
  const u=await rpc('admin_users',{p_limit:100});
  window._users=u;
@@ -87,11 +86,6 @@ async function loadAll(){try{
    <td style="white-space:nowrap"><button onclick="fillGrant(${i})">送会员</button>
    ${x.banned?`<button onclick="unbanUser(${i})" style="background:#3fa97c">解封</button>`
              :`<button onclick="banUser(${i})" style="background:#d81b60">封禁</button>`}</td></tr>`).join('');
- const ph=await rpc('admin_photo_queue');
- $('photos').innerHTML=ph.length?ph.map(x=>`<div style="display:inline-block;margin:8px;text-align:center">
-   <img src="data:image/jpeg;base64,${x.thumb_b64}"><br>${x.caption||''}<br>
-   <button onclick="review('${x.id}','approved')">通过</button>
-   <button onclick="review('${x.id}','rejected')" style="background:#b08d9c">驳回</button></div>`).join(''):'没有待审照片';
  const c=await rpc('admin_list_content');
  $('anns').innerHTML=c.announcements.map(a=>`<p>${a.active?'✅':'⏸'} ${a.pinned?'📌':''}<b>${a.title}</b> ${a.body}
    <button onclick="toggleAnn('${a.id}',${!a.active})">${a.active?'下线':'上线'}</button></p>`).join('');
@@ -104,7 +98,6 @@ async function loadAll(){try{
    <button onclick="deleteTask(${i})" style="background:#d81b60">删除</button></p>`).join(''):'暂无官方任务';
 await loadCodes(); await loadMembers(); await loadAppeals();
 }catch(e){alert('加载失败：'+e.message+'（确认已执行 admin_dashboard.sql 且邮箱在 admins 表）');}}
-async function review(id,st){await rpc('admin_review_photo',{p_id:id,p_status:st});loadAll();}
 async function saveAnn(){await rpc('admin_save_announcement',{p_id:null,p_title:$('annTitle').value,p_body:$('annBody').value,p_pinned:$('annPin').checked,p_active:true});loadAll();}
 async function toggleAnn(id,active){const a=window._anns.find(x=>x.id===id);
  await rpc('admin_save_announcement',{p_id:id,p_title:a.title,p_body:a.body,p_pinned:a.pinned,p_active:active});loadAll();}

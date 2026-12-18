@@ -2641,7 +2641,6 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
     await _saveAlbum();
     SyncService.I.publish({'type': 'photo', 'photo': photo.toJson()});
-    try { await _sb?.rpc('submit_photo_review', params: {'p_id': id, 'p_thumb': thumbB64, 'p_caption': caption.trim()}); } catch (_) {}
     return '照片已上传，对方打开 App 就能看到';
   }
 
