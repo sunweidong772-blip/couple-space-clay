@@ -208,6 +208,7 @@ class _State extends State<CustomerServicePage> {
 
   Future<void> _human() async {
     if (_humanMode) return;
+    _msgs.add(_Msg('正在为您接通官方人工客服，请您耐心等待喔~', _Kind.bot));
     setState(() {
       _humanMode = true;
       _ratingMode = false;
@@ -497,7 +498,7 @@ class _State extends State<CustomerServicePage> {
           .timeout(const Duration(seconds: 20));
       final d = jsonDecode(r.body) as Map<String, dynamic>;
       if (d['ok'] == true && d['needHuman'] == true) {
-        setState(() => _msgs.add(_Msg('好呀，正在带你去找真人小伙伴…', _Kind.bot)));
+        // 转人工提示由 _human 统一发
         _toBottom();
         await Future<void>.delayed(const Duration(milliseconds: 350));
         if (mounted) _human();
