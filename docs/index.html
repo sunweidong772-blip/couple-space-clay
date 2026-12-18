@@ -460,6 +460,7 @@ footer a{color:var(--butter);font-weight:800}
     <p style="color:#6d4c5e;margin-top:14px;position:relative">我们做贴近日常的小产品：Aimely 情侣空间、小方块云集、小方块浏览器。Aimely 的每一次更新，都来自用户在官方群里的真实反馈——想加什么功能、哪里不好用，直接来群里告诉我们。</p>
     <div class="cta" style="position:relative">
       <a class="btn btn-main" href="mqqapi://card/show_pslcard?src_type=internal&amp;version=1&amp;uin=1109731425&amp;card_type=group&amp;source=qrcode">一键加官方 QQ 群 1109731425</a>
+      <a class="btn btn-ghost" href="#faq" data-open-aimely-cs>联系 Aimely 小客服</a>
     </div>
   </div>
 
@@ -482,6 +483,36 @@ footer a{color:var(--butter);font-weight:800}
 fetch('https://jduouhfpbcocthcgrvhd.supabase.co/rest/v1/rpc/record_download',{method:'POST',
 headers:{'apikey':'sb_publishable_8Bfuno5NA5yiZwVbQBU6Hw_3uJ10yg6','Content-Type':'application/json'},
 body:JSON.stringify({p_version:'1.5.28'})}).catch(()=>{})}));</script>
-<!-- Aimely 专版智能客服待接入：等 Aimely客服 机器人网页代码，不与官网共用小方块客服 -->
+<!-- Aimely客服：自有右下角入口打开全屏会话，避免官方 SDK 白圆气泡 -->
+<style>
+#aimely-cs-launcher{position:fixed;right:18px;bottom:18px;z-index:2147483000;display:flex;align-items:center;gap:8px;background:#FF7A9E;color:#fff;border:2px solid #4A2C2A;border-radius:999px;padding:12px 18px;font-size:15px;font-weight:800;cursor:pointer;box-shadow:0 6px 0 #4A2C2A;font-family:inherit}
+#aimely-cs-launcher svg{width:20px;height:20px;flex:none}
+#aimely-cs-overlay{position:fixed;inset:0;z-index:2147483001;background:transparent;display:none;align-items:flex-end;justify-content:flex-end;padding:12px;pointer-events:none;box-sizing:border-box}
+#aimely-cs-overlay.open{display:flex}
+#aimely-cs-box{width:min(400px,calc(100vw - 24px));height:min(620px,82vh);background:#FFF8F0;border:2px solid #4A2C2A;border-radius:24px;pointer-events:auto;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 18px 50px rgba(74,44,42,.35)}
+#aimely-cs-head{display:flex;align-items:center;justify-content:space-between;background:#FF7A9E;color:#fff;padding:13px 16px;font-weight:800}
+#aimely-cs-close{background:none;border:none;color:#fff;font-size:24px;line-height:1;cursor:pointer;padding:2px 6px}
+#aimely-cs-frame{flex:1;width:100%;border:0;background:#FFF8F0}
+</style>
+<button id="aimely-cs-launcher" type="button" aria-label="打开 Aimely 小客服"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>Aimely小客服</button>
+<div id="aimely-cs-overlay" role="dialog" aria-label="Aimely客服"><div id="aimely-cs-box">
+<div id="aimely-cs-head"><span>Aimely客服</span><button id="aimely-cs-close" type="button" aria-label="关闭客服">×</button></div>
+<iframe id="aimely-cs-frame" title="Aimely客服" sandbox="allow-same-origin allow-scripts allow-popups allow-forms"></iframe>
+</div></div>
+<script>
+(function(){
+var overlay=document.getElementById("aimely-cs-overlay"),frame=document.getElementById("aimely-cs-frame"),loaded=false;
+function visitorId(){try{var id=localStorage.getItem("aimely_cs_visitor_id");if(!id){id="aimely-web-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,10);localStorage.setItem("aimely_cs_visitor_id",id);}return id;}catch(e){return "aimely-web-"+Date.now().toString(36);}}
+function openAimelyCs(e){if(e)e.preventDefault();overlay.classList.add("open");
+ if(!loaded){loaded=true;var q=new URLSearchParams({openid:visitorId(),robotName:"Aimely客服",mode:"fullscreen",position:"bottom-right",offset:"24",defaultOpen:"false"});
+ frame.src="https://chatbot.weixin.qq.com/sdk_webapp/auth/kC10DLdpKRRtSg8qKsCS8qa10dmo1D?"+q.toString();}}
+function closeAimelyCs(){overlay.classList.remove("open");}
+document.getElementById("aimely-cs-launcher").addEventListener("click",openAimelyCs);
+document.getElementById("aimely-cs-close").addEventListener("click",closeAimelyCs);
+overlay.addEventListener("click",function(e){if(e.target===overlay)closeAimelyCs();});
+document.querySelectorAll("[data-open-aimely-cs]").forEach(function(el){el.addEventListener("click",openAimelyCs);});
+window.openAimelyCs=openAimelyCs;
+})();
+</script>
 </body>
 </html>
