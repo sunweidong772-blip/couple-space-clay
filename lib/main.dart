@@ -35,6 +35,7 @@ import 'sync.dart';
 import 'update.dart';
 import 'keep_alive.dart';
 import 'watch.dart';
+import 'customer_service.dart';
 
 final navKey = GlobalKey<NavigatorState>();
 
@@ -6443,6 +6444,15 @@ class MinePage extends StatelessWidget {
                         subtitle: const Text('当前版本 v$appVersion · 未上架，安装提示风险点继续安装'),
                         trailing: const StickerIcon('chevron', size: 26, bare: true),
                         onTap: () => checkUpdate(context, manual: true),
+                      ),
+                      CuteListTile(
+                        leading: const StickerIcon('chat', size: 52),
+                        title: const Text('联系客服'),
+                        subtitle: Text(aimelyCsReady
+                            ? 'Aimely 小客服陪你聊，回复转人工找真人'
+                            : '客服即将开通 · 先进官方 QQ 群'),
+                        trailing: const StickerIcon('chevron', size: 26, bare: true),
+                        onTap: () => push(context, const CustomerServicePage()),
                       ),
                       CuteListTile(
                         leading: const StickerIcon('support', size: 52),
