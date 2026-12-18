@@ -1,0 +1,55 @@
+name: Deploy studio support (官网客服)
+# 建表 + 同步飞书 Secret(有才同步) + 部署 Edge Function。
+# 飞书凭证填 GitHub Secrets: FEISHU_APP_ID/FEISHU_APP_SECRET/
+# FEISHU_VERIFICATION_TOKEN/FEISHU_ENCRYPT_KEY/FEISHU_CHAT_ID, 填完重跑本 workflow。
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'supabase/studio_support.sql'
+      - 'supabase/functions/studio-support/**'
+      - '.github/workflows/deploy-studio-support.yml'
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: jduouhfpbcocthcgrvhd
+      FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+      FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+      FEISHU_VERIFICATION_TOKEN: ${{ secrets.FEISHU_VERIFICATION_TOKEN }}
+      FEISHU_ENCRYPT_KEY: ${{ secrets.FEISHU_ENCRYPT_KEY }}
+      FEISHU_CHAT_ID: ${{ secrets.FEISHU_CHAT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Run studio_support.sql via Management API
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, urllib.request
+          sql = open('supabase/studio_support.sql').read()
+          req = urllib.request.Request(
+              f"https://api.supabase.com/v1/projects/{os.environ['PROJECT_REF']}/database/query",
+              data=json.dumps({'query': sql}).encode(),
+              headers={'Authorization': f"Bearer {os.environ['SUPABASE_ACCESS_TOKEN']}",
+                       'Content-Type': 'application/json'},
+              method='POST')
+          with urllib.request.urlopen(req, timeout=60) as r:
+              print(r.status, r.read()[:300])
+          PYEOF
+      - name: Sync Feishu secrets if present (names only in log)
+        run: |
+          args=""
+          for n in FEISHU_APP_ID FEISHU_APP_SECRET FEISHU_VERIFICATION_TOKEN FEISHU_ENCRYPT_KEY FEISHU_CHAT_ID; do
+            if [ -n "${!n}" ]; then args="$args $n=${!n}"; echo "present: $n"; else echo "missing: $n"; fi
+          done
+          if [ -n "$args" ]; then supabase secrets set --yes --project-ref "$PROJECT_REF" $args; fi
+      - name: Deploy studio-support function (no JWT, visitor + Feishu callbacks have none)
+        run: supabase functions deploy studio-support --yes --no-verify-jwt --project-ref "$PROJECT_REF"
+      - name: Health check
+        run: |
+          sleep 3
+          curl -sS -m 20 "https://${PROJECT_REF}.supabase.co/functions/v1/studio-support/health"
+          echo
