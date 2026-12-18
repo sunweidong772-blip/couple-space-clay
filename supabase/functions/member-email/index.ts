@@ -285,11 +285,11 @@ Deno.serve(async (req: Request) => {
     if (!claimed) continue;
 
     try {
-      const { data: recips } = await admin.rpc("member_recipients", {
+      const { data: recips, error: recipErr } = await admin.rpc("member_recipients", {
         p_code: row.couple_code,
       });
       const emails: string[] = Array.isArray(recips) ? recips : [];
-      if (!emails.length) throw new Error("no recipient");
+      if (!emails.length) throw new Error("no recipient: " + (recipErr?.message ?? JSON.stringify(recips)));
       const content = mailContent(
         row.plan as string,
         row.days_added as number,
