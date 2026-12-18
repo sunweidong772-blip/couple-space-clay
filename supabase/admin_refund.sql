@@ -2,6 +2,10 @@
 -- 东东定版政策(2026-12-18): 没到账/重复支付不退钱, 后台自动补对应天数;
 -- 想退款按剩余天数比例退(应退=实付*剩余/套餐总天数), 退后回收全部剩余天数。
 -- 钱的退回走各支付渠道(支付宝商家后台、微信虚拟支付后台、兑换码线下转账)。
+-- pay_orders 状态约束补 refunded(旧约束不允许, 标退款会报错)
+alter table public.pay_orders drop constraint if exists pay_orders_status_check;
+alter table public.pay_orders add constraint pay_orders_status_check
+  check (status in ('pending','paid','refunded','closed','failed','cancelled'));
 create table if not exists public.refund_records (
   id uuid primary key default gen_random_uuid(),
   email text,

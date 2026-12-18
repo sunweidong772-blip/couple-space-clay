@@ -1,3 +1,7 @@
+-- pay_orders 状态约束补 refunded(旧约束不允许, 标退款会报错)
+alter table public.pay_orders drop constraint if exists pay_orders_status_check;
+alter table public.pay_orders add constraint pay_orders_status_check
+  check (status in ('pending','paid','refunded','closed','failed','cancelled'));
 -- 自动核实回收: 渠道退款经查单核实后(aimely-reconcile), 按退款金额占实付比例
 -- 自动扣天数(全额退扣套餐全部天数, 部分退按比例), 幂等: 订单只处理一次。
 -- 仅 service_role 可调, 客户端/普通登录用户调不了。
