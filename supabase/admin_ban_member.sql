@@ -404,17 +404,20 @@ end $$;
 
 create or replace function public.get_my_assets()
 returns jsonb language plpgsql security definer set search_path = public as $$
-declare uid uuid := auth.uid(); a public.user_assets; m record; code text;
+declare uid uuid := auth.uid(); a public.user_assets; m record; bound_code text;
 begin
   if uid is null then raise exception 'NOT_LOGGED_IN'; end if;
   perform public._assert_not_banned();
   a := public._assets(uid);
   -- 已绑定但有待生效直送会员 (如赠送时还没绑、之后绑的): 顺手开通
-  code := public._bound_couple_code(uid);
-  if code is not null then perform public._apply_pending_grants(uid, code); end if;
+  -- 变量不能叫 code: 与 pair_codes.code 列名冲突会报 ambiguous, 资产同步全挂
+  bound_code := public._bound_couple_code(uid);
+  if bound_code is not null then
+    perform public._apply_pending_grants(uid, bound_code);
+  end if;
   select plan, member_until into m from public.couple_members
-    where couple_code in (select code from public.pair_codes
-                          where user_id = uid or bound_user_id = uid)
+    where couple_code in (select pc.code from public.pair_codes pc
+                          where pc.user_id = uid or pc.bound_user_id = uid)
     order by member_until desc limit 1;
   return jsonb_build_object('points', a.points, 'makeupCards', a.makeup_cards,
     'lotteryTickets', a.lottery_tickets,

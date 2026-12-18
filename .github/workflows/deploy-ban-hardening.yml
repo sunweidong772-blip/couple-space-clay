@@ -27,7 +27,7 @@ jobs:
               except urllib.error.HTTPError as e:
                   print('HTTP', e.code, e.read().decode()[:2000]); raise
 
-          for f in ['supabase/couple_sync.sql', 'supabase/consent.sql',
+          for f in ['supabase/admin_ban_member.sql', 'supabase/couple_sync.sql', 'supabase/consent.sql',
                     'supabase/bind_status.sql', 'supabase/checkin_partner.sql']:
               query(open(f).read())
               print('applied', f)
