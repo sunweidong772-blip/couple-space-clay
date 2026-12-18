@@ -174,6 +174,7 @@ const QUICK_REPLIES: Record<string,string> = {
 "3": "会员开通后两个人一起生效，请回到会员页下拉刷新看天数；还没到账请把支付截图和情侣码发给我，我马上核实补上。",
 "4": "绑定方法：一人在绑定页生成配对码，另一人输入配对码即可，配对码24小时有效；乱填会报错，请核对后再试。",
 "5": "非常感谢您的理解和耐心，还有其他需要我帮忙的吗？",
+"6": "您的工单已收到，客服正在跟进处理，处理结果会在客服页「我的工单」里同步，也会通过您留的联系方式通知您，请放心。",
 };
 async function queueInfo(sess: any) {
 if (!sess || sess.human_status !== "human" || sess.assigned_agent_id) return null;
@@ -402,7 +403,7 @@ if (presence === "online") await assignNextQueued({ ...senderAgent, presence }).
 return json({ ok: true, matched: true, presence });
 }
 if (/^快捷回复$/.test(text) && senderAgent) {
-if (feishuConfigured) await feishuSend("快捷回复：引用用户消息回复「快捷1」到「快捷5」自动发送对应话术。\n" +
+if (feishuConfigured) await feishuSend("快捷回复：引用用户消息回复「快捷1」到「快捷6」自动发送对应话术。\n" +
 Object.entries(QUICK_REPLIES).map(([k,v]) => `快捷${k}：${v}`).join("\n")).catch(() => {});
 return json({ ok: true, matched: true, quickList: true});
 }
@@ -627,7 +628,7 @@ session_id: sess.id, sender: "system",
 content: transferCopy(senderAgent),
 });
 }
-const quickM = reply.match(/^\/?快捷([1-5])$/);
+const quickM = reply.match(/^\/?快捷([1-6])$/);
 if (quickM) reply = QUICK_REPLIES[quickM[1]];
 reply = maskSensitive(reply).text;
 const { error: insErr } = await (await getDb()).from("support_messages").insert({
@@ -998,10 +999,19 @@ const u = new URL(req.url);
 let sess = await getSession(clean(u.searchParams.get("sessionCode"), 20), clean(u.searchParams.get("visitorSecret"), 100));
 if (!sess) return json({ error: "会话无效"}, 401);
 sess = await checkHumanTimeout(sess);
-const { data } = await (await getDb()).from("support_tickets")
+const nos = clean(u.searchParams.get("nos"), 500).split(",")
+.map((x) => x.trim()).filter((x) => /^T-[0-9]{8}-[A-Z0-9]{4}$/.test(x)).slice(0, 20);
+const dbT = await getDb();
+const bySession = (await dbT.from("support_tickets")
 .select("ticket_no,type,title,status,resolution,created_at,updated_at")
-.eq("session_id", sess.id).order("created_at", { ascending: false}).limit(20);
-return json({ ok: true, tickets: data ?? []});
+.eq("session_id", sess.id).order("created_at", { ascending: false}).limit(20)).data ?? [];
+let byNos: any[] = [];
+if (nos.length) byNos = (await dbT.from("support_tickets")
+.select("ticket_no,type,title,status,resolution,created_at,updated_at")
+.in("ticket_no", nos).order("created_at", { ascending: false}).limit(20)).data ?? [];
+const seen = new Set<string>(); const tickets: any[] = [];
+for (const t of [...bySession, ...byNos]) if (!seen.has(t.ticket_no)) { seen.add(t.ticket_no); tickets.push(t); }
+return json({ ok: true, tickets });
 }
 
 if (path === "/tickets/escalate-check" && req.method === "POST") {

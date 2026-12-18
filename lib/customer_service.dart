@@ -331,17 +331,92 @@ class _State extends State<CustomerServicePage> {
       'contactValue': contactCtl.text.trim(),
     });
     if (!mounted) return;
+    if (d != null && d['ok'] == true && d['ticketNo'] != null) {
+      final prefs = await SharedPreferences.getInstance();
+      final nos = prefs.getStringList('cs_my_tickets') ?? [];
+      if (!nos.contains('${d['ticketNo']}')) nos.insert(0, '${d['ticketNo']}');
+      await prefs.setStringList('cs_my_tickets', nos.take(20).toList());
+    }
+    if (!mounted) return;
     setState(() {
       _sending = false;
       _msgs.add(_Msg(
           d != null && d['ok'] == true
-              ? '工单已提交 · ${d['ticketNo']}，客服处理后会在这里通知你'
+              ? '工单已提交 · ${d['ticketNo']}，点上方「我的工单」可查处理进度'
               : '工单提交失败，请稍后再试或转人工',
           _Kind.system));
     });
     _startPoll();
     _pollHuman();
     _toBottom();
+  }
+
+  /// 我的工单: 查自己提交工单的去向/状态/处理说明
+  Future<void> _myTickets() async {
+    await _ensureSession();
+    final prefs = await SharedPreferences.getInstance();
+    final nos = prefs.getStringList('cs_my_tickets') ?? [];
+    List<dynamic> tickets = [];
+    try {
+      final uri = Uri.parse('$_supportApi/tickets').replace(queryParameters: {
+        'sessionCode': _sessionCode ?? '',
+        'visitorSecret': _sessionSecret ?? '',
+        if (nos.isNotEmpty) 'nos': nos.join(','),
+      });
+      final r = await http.get(uri, headers: {
+        'apikey': _anonKey, 'Authorization': 'Bearer $_anonKey',
+      }).timeout(const Duration(seconds: 15));
+      final d = jsonDecode(r.body) as Map<String, dynamic>;
+      tickets = (d['tickets'] as List?) ?? [];
+    } catch (_) {}
+    if (!mounted) return;
+    const statusLabel = {
+      'open': '待处理', 'processing': '处理中',
+      'resolved': '已解决', 'closed': '已关闭',
+    };
+    const typeLabel = {
+      'complaint': '投诉', 'refund': '退款', 'bug': '故障',
+      'account': '账号', 'payment': '支付', 'other': '其他',
+    };
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('我的工单'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: tickets.isEmpty
+              ? const Text('还没有工单。点「提交工单」把问题发给客服，处理进度会在这里显示。')
+              : ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: tickets.length,
+                  separatorBuilder: (_, _) => const Divider(height: 18),
+                  itemBuilder: (_, i) {
+                    final t = tickets[i] as Map<String, dynamic>;
+                    final res = '${t['resolution'] ?? ''}'.trim();
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('${t['ticket_no']} · ${typeLabel[t['type']] ?? t['type']} · ${statusLabel[t['status']] ?? t['status']}',
+                            style: const TextStyle(fontWeight: FontWeight.w900)),
+                        const SizedBox(height: 4),
+                        Text('${t['title'] ?? ''}'),
+                        if (res.isNotEmpty && res != 'null') ...[
+                          const SizedBox(height: 4),
+                          Text('处理说明：$res'),
+                        ],
+                        const SizedBox(height: 4),
+                        Text('提交 ${(t['created_at'] ?? '').toString().substring(0, 16).replaceAll('T', ' ')} · 更新 ${(t['updated_at'] ?? '').toString().substring(0, 16).replaceAll('T', ' ')}',
+                            style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                      ],
+                    );
+                  },
+                ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('知道了')),
+        ],
+      ),
+    );
   }
 
   void _enterRating() {
@@ -738,6 +813,24 @@ class _State extends State<CustomerServicePage> {
                                   color: cuteSub))),
                         ]),
                       ]),
+                ),
+              ]),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 2, 18, 0),
+              child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                GestureDetector(
+                  onTap: _myTickets,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                    decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: cuteInk, width: 2)),
+                    child: Text('我的工单 · 查进度',
+                        style: TextStyle(
+                            fontFamily: 'ZCOOLKuaiLe', fontSize: 14, color: cutePink)),
+                  ),
                 ),
               ]),
             ),
