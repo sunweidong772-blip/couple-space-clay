@@ -338,7 +338,19 @@ begin
   if coalesce(p_status,'active') not in ('active','disabled') then raise exception 'BAD_STATUS'; end if;
   if coalesce(p_role,'agent') not in ('gm','supervisor','agent') then raise exception 'BAD_ROLE'; end if;
   if p_id is null then
-    if coalesce(trim(p_agent_no),'') !~ '^[0-9]{4,6}$' then raise exception 'BAD_AGENT_NO'; end if;
+    -- 普通客服工号按顺序自动生成(1001起顺延, 跳过已占用含总经理1314), 不用填;
+    -- 主管/总经理专属工号必须手动填
+    if coalesce(p_role,'agent')='agent' and coalesce(trim(p_agent_no),'')='' then
+      perform pg_advisory_xact_lock(1314001);
+      select (coalesce(max(agent_no::int),1000)+1)::text into p_agent_no
+        from public.support_agents
+       where role='agent' and agent_no ~ '^[0-9]{4}$'
+         and agent_no::int between 1001 and 9998;
+      while exists (select 1 from public.support_agents where agent_no=p_agent_no) loop
+        p_agent_no := (p_agent_no::int+1)::text;
+      end loop;
+    end if;
+    if coalesce(trim(p_agent_no),'') !~ '^[0-9]{4,6}$' then raise exception 'BAD_AGENT_NO_MANUAL_REQUIRED_FOR_SUPERVISOR_GM'; end if;
     insert into public.support_agents(agent_no, display_name, role, feishu_open_id, status, accepting, max_concurrent, note, bound_at)
     values (trim(p_agent_no), coalesce(nullif(trim(p_display_name),''),'Aimely官方客服'),
             coalesce(p_role,'agent'),
@@ -370,3 +382,5 @@ exception when unique_violation then
   raise exception 'AGENT_NO_OR_FEISHU_TAKEN_OR_GM_EXISTS';
 end $$;
 grant execute on function public.admin_save_agent(uuid,text,text,text,text,boolean,int,text,boolean,text) to authenticated;
+
+-- 普通客服自动工号: admin_save_agent role=agent 且工号为空时 1001 起顺延生成
