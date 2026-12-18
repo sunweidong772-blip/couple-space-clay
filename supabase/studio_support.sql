@@ -389,17 +389,17 @@ grant execute on function public.admin_save_agent(uuid,text,text,text,text,boole
 -- 好评自动升降(服务端评分时): 近累计>=10评均分>=4.8升一级(首席封顶),
 -- >=5评均分<=3.2降一级(普通保底), 7天冷却; 创始人永不升降/停用/改号。
 alter table public.support_agents drop constraint if exists support_agents_role_check;
-alter table public.support_agents add constraint support_agents_role_check
-  check (role in ('founder','chief','director','supervisor','senior','agent'));
 alter table public.support_agents add column if not exists last_role_change_at timestamptz;
 drop index if exists public.support_agents_one_gm;
-create unique index if not exists support_agents_one_founder
-  on public.support_agents(role) where role='founder';
 update public.support_agents
    set role='founder', display_name='Aimely创始人', accepting=false,
        max_concurrent=50, updated_at=now()
  where agent_no='1314';
 update public.support_agents set role='agent', updated_at=now() where role='gm';
+alter table public.support_agents add constraint support_agents_role_check
+  check (role in ('founder','chief','director','supervisor','senior','agent'));
+create unique index if not exists support_agents_one_founder
+  on public.support_agents(role) where role='founder';
 
 create or replace function public.admin_save_agent(
   p_id uuid, p_agent_no text, p_display_name text, p_feishu_open_id text,
