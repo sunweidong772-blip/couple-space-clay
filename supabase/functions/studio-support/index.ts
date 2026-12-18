@@ -343,7 +343,9 @@ if (feishuConfigured) await feishuSend(`会话 ${sess.code} 已结束，回复�
 return json({ ok: true, matched: true, closed: true});
 }
 if (!sess ||!reply) {
-if (feishuConfigured) {
+// 群里普通聊天不刷屏: 只有明确想回复访客(引用了消息/用了#S-编号)却没对上才提示
+const attempted = !!m || !!ev.message.parent_id;
+if (attempted && feishuConfigured) {
 await feishuSend("没找到对应会话。回复访客请引用回复机器人那条消息，或以「#S-编号 回复内容」开头。").catch(() => {});
 }
 return json({ ok: true, matched: false});

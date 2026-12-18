@@ -330,10 +330,11 @@ class _State extends State<CustomerServicePage> {
     );
     if (yes != true || !mounted) return;
     setState(() => _sending = true);
+    // 服务端失败/超时也必须能结束: 本地先交回评分, 不卡在人工模式
     await _supportPost('/human/end', {
       'sessionCode': _sessionCode,
       'visitorSecret': _sessionSecret,
-    });
+    }).timeout(const Duration(seconds: 8), onTimeout: () => null);
     if (!mounted) return;
     setState(() {
       _sending = false;
@@ -484,29 +485,18 @@ class _State extends State<CustomerServicePage> {
   }
 
   Widget _avatar(_Kind kind, double size) {
-    if (kind == _Kind.human) {
-      // 真人官方客服头像: 主题渐变 + 耳机客服图标, 与小me区分
-      return Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-              colors: [cutePink2, cutePink],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight),
-          shape: BoxShape.circle,
-          border: Border.all(color: cuteInk, width: 2),
-        ),
-        child: Icon(Icons.support_agent, size: size * 0.62, color: Colors.white),
-      );
-    }
+    // 真人官方客服: 耳机客服贴纸头像; 小me: 原头像, 两者一眼区分
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
           shape: BoxShape.circle, border: Border.all(color: cuteInk, width: 2)),
       child: ClipOval(
-          child: Image.asset('assets/cs_xiaome_avatar.png', fit: BoxFit.cover)),
+          child: Image.asset(
+              kind == _Kind.human
+                  ? 'assets/cs_human_avatar.png'
+                  : 'assets/cs_xiaome_avatar.png',
+              fit: BoxFit.cover)),
     );
   }
 

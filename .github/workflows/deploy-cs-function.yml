@@ -1,6 +1,10 @@
 name: Deploy Aimely CS Edge Function
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - 'supabase/functions/aimely-cs/**'
+      - '.github/workflows/deploy-cs-function.yml'
 jobs:
   deploy:
     runs-on: ubuntu-latest
