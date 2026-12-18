@@ -90,9 +90,9 @@ revoke all on public.support_agents from anon, authenticated;
 revoke all on public.support_agent_candidates from anon, authenticated;
 grant all on public.support_agents to service_role;
 grant all on public.support_agent_candidates to service_role;
--- 首位客服种子(仅空表): 总经理工号 0001(东东本人), 后台生成绑定码后在飞书群绑定
+-- 首位客服种子(仅空表): 总经理工号 1314(东东本人), 后台生成绑定码后在飞书群绑定
 insert into public.support_agents(agent_no, display_name, note)
-select '0001','Aimely总经理','总经理, 后台生成绑定码后在飞书群发「绑定客服 绑定码」完成绑定'
+select '1314','Aimely总经理','总经理, 后台生成绑定码后在飞书群发「绑定客服 绑定码」完成绑定'
 where not exists (select 1 from public.support_agents);
 
 create or replace function public.admin_list_agents()
@@ -266,7 +266,7 @@ begin
 end $$;
 
 -- ===== 客服权限分级: 总经理(gm) > 主管(supervisor) > 普通客服(agent) =====
--- 总经理工号 0001(东东): 可直接接入任意会话、转接、结束、处理全部工单,
+-- 总经理工号 1314(东东): 可直接接入任意会话、转接、结束、处理全部工单,
 -- 后台全权(admins 表); 不参与日常自动分配, 只在普通客服解决不了时接入。
 -- 主管: 可接入/转接/结束任意会话、处理全部工单; 不能改客服权限与后台全权项。
 -- 普通客服: 只能回复/结束/转接自己接待(或未分配待认领)的会话, 只能处理
@@ -276,24 +276,28 @@ alter table public.support_agents add column if not exists role text not null de
 -- 总经理只能有一位
 create unique index if not exists support_agents_one_gm
   on public.support_agents(role) where role='gm';
--- 旧种子工号 1001(东东) -> 总经理 0001(0001 未被占用时); 历史会话工号同步
+-- 旧工号 1001/0001(东东) -> 总经理 1314(1314 未被占用时); 历史会话工号同步
 do $$
 declare gm_id uuid;
 begin
-  if exists (select 1 from public.support_agents where agent_no='1001')
-     and not exists (select 1 from public.support_agents where agent_no='0001') then
+  if not exists (select 1 from public.support_agents where agent_no='1314')
+     and exists (select 1 from public.support_agents where agent_no in ('0001','1001')) then
     update public.support_agents
-       set agent_no='0001', role='gm', display_name='Aimely总经理',
+       set agent_no='1314', role='gm', display_name='Aimely总经理',
            accepting=false, max_concurrent=50,
            note='总经理, 后台生成绑定码后在飞书群发「绑定客服 绑定码」完成绑定',
            updated_at=now()
-     where agent_no='1001' returning id into gm_id;
-    update public.support_sessions set agent_no='0001' where assigned_agent_id=gm_id;
-  elsif exists (select 1 from public.support_agents where agent_no='0001') then
+     where id=(select id from public.support_agents where agent_no in ('0001','1001')
+               order by case agent_no when '0001' then 0 else 1 end limit 1)
+     returning id into gm_id;
+    update public.support_sessions set agent_no='1314' where assigned_agent_id=gm_id;
+  elsif exists (select 1 from public.support_agents where agent_no='1314') then
+    update public.support_agents set role='agent', updated_at=now()
+     where role='gm' and agent_no<>'1314';
     update public.support_agents
        set role='gm', display_name='Aimely总经理', accepting=false,
            max_concurrent=50, updated_at=now()
-     where agent_no='0001';
+     where agent_no='1314';
   end if;
 end $$;
 

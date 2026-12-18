@@ -89,7 +89,7 @@ const { data } = await (await getDb()).from("support_agents").select("*")
 .eq("feishu_open_id", openId).maybeSingle();
 return data;
 }
-// 权限分级: gm 总经理(0001, 全权, 可接入任意会话) > supervisor 主管(任意会话/工单)
+// 权限分级: gm 总经理(1314, 全权, 可接入任意会话) > supervisor 主管(任意会话/工单)
 // > agent 普通客服(仅自己接待或未分配的会话/工单)
 const ROLE_LABEL: Record<string,string> = { gm: "总经理", supervisor: "主管", agent: "客服" };
 const roleOf = (a: any) => a?.role || "agent";
@@ -307,7 +307,7 @@ if (bindErr) {
 if (feishuConfigured) await feishuSend("绑定失败：这个飞书账号可能已绑其他工号，请在后台检查。").catch(() => {});
 return json({ ok: true, matched: false, bind: false});
 }
-if (feishuConfigured) await feishuSend(`绑定成功：${target.display_name}，工号 ${target.agent_no}（${ROLE_LABEL[roleOf(target)]}）。${roleOf(target)==="gm" ? "你可引用任意用户消息发「接入」直接接管会话，发「转接 工号」转给其他客服。" : "以后转人工会按在接量分配并 @ 你，引用回复用户消息即可接待；解决不了引用回复「转接 0001」转总经理。"}`).catch(() => {});
+if (feishuConfigured) await feishuSend(`绑定成功：${target.display_name}，工号 ${target.agent_no}（${ROLE_LABEL[roleOf(target)]}）。${roleOf(target)==="gm" ? "你可引用任意用户消息发「接入」直接接管会话，发「转接 工号」转给其他客服。" : "以后转人工会按在接量分配并 @ 你，引用回复用户消息即可接待；解决不了引用回复「转接 1314」转总经理。"}`).catch(() => {});
 return json({ ok: true, matched: true, bind: true, agentNo: target.agent_no});
 }
 if (senderAgent) {
@@ -345,7 +345,7 @@ if (feishuConfigured) await feishuSend(`没找到工单 ${no}。`).catch(()=>{})
 return json({ ok: true, matched: false});
 }
 if (!canAccessTicket(senderAgent, t) && senderAgent) {
-if (feishuConfigured) await feishuSend(`工单 ${no} 由其他客服负责，普通客服不能查看/处理。请负责人处理，或请主管/总经理（工号 0001）介入。`).catch(()=>{});
+if (feishuConfigured) await feishuSend(`工单 ${no} 由其他客服负责，普通客服不能查看/处理。请负责人处理，或请主管/总经理（工号 1314）介入。`).catch(()=>{});
 return json({ ok: true, matched: false, forbidden: true});
 }
 if (ticketQuery) {
@@ -391,10 +391,12 @@ if (feishuConfigured) await feishuSend(`会话 ${sess.code} 已结束，不能�
 return json({ ok: true, matched: true, closed: true});
 }
 if (!canAccessSession(senderAgent, sess)) {
-if (feishuConfigured) await feishuSend(`会话 ${sess.code} 已由工号 ${sess.agent_no || "-"} 接待，普通客服不能接入他人会话。解决不了请负责人引用回复「转接 0001」转总经理。`).catch(() => {});
+if (feishuConfigured) await feishuSend(`会话 ${sess.code} 已由工号 ${sess.agent_no || "-"} 接待，普通客服不能接入他人会话。解决不了请负责人引用回复「转接 1314」转总经理。`).catch(() => {});
 return json({ ok: true, matched: false, forbidden: true});
 }
 const prevNo = sess.agent_no;
+const prevAgent = sess.assigned_agent_id && sess.assigned_agent_id !== senderAgent.id
+  ? await sessionAgent(sess) : null;
 const db2 = await getDb();
 await db2.from("support_sessions").update({
 human_status: "human", assigned_agent_id: senderAgent.id,
@@ -404,12 +406,13 @@ closed_by: null, closed_at: null,
 await db2.from("support_messages").insert([
 { session_id: sess.id, sender: "system",
   content: roleOf(senderAgent) === "gm"
-    ? `总经理已接入本次对话 · 工号 ${senderAgent.agent_no}`
+    ? `总经理已接入本次对话 · 工号 ${senderAgent.agent_no}，接下来由总经理亲自为您处理，原客服已退出本次接待。`
     : `已为您转接人工客服 · 工号 ${senderAgent.agent_no}` },
 { session_id: sess.id, sender: "agent", agent_id: senderAgent.id,
   content: welcomeOf(senderAgent) },
 ]);
 if (feishuConfigured) await feishuSend(`${atAgent(senderAgent)} 会话 ${sess.code} 已由${ROLE_LABEL[roleOf(senderAgent)]}工号 ${senderAgent.agent_no} 接入${prevNo && prevNo !== senderAgent.agent_no ? "（原工号 "+prevNo+"）" : ""}，引用回复用户消息即可接待。`).catch(() => {});
+if (feishuConfigured && prevAgent) await feishuSend(`${atAgent(prevAgent)} 会话 ${sess.code} 已被${ROLE_LABEL[roleOf(senderAgent)]}工号 ${senderAgent.agent_no} 接入，你已退出本次接待，请不要再回复该用户（回复会被系统拦截、不会送达）。`).catch(() => {});
 return json({ ok: true, matched: true, takenOver: true, agentNo: senderAgent.agent_no});
 }
 // 转接: 引用回复「转接 工号」; 普通客服只能转自己/未分配会话, 总经理/主管可转任意
@@ -446,7 +449,7 @@ return json({ ok: true, matched: true, transferred: true, agentNo: target.agent_
 }
 // 普通客服不能回复/结束他人会话(总经理/主管不限)
 if (sess && senderAgent && !canAccessSession(senderAgent, sess)) {
-if (feishuConfigured) await feishuSend(`会话 ${sess.code} 已由工号 ${sess.agent_no || "-"} 接待，你的回复不会送达用户。解决不了请负责人引用回复「转接 0001」，或请总经理引用回复「接入」。`).catch(() => {});
+if (feishuConfigured) await feishuSend(`会话 ${sess.code} 已由工号 ${sess.agent_no || "-"} 接待，你的回复不会送达用户。若已被总经理接入，请不要再回复；解决不了请负责人引用回复「转接 1314」，或请总经理引用回复「接入」。`).catch(() => {});
 return json({ ok: true, matched: false, forbidden: true});
 }
 if (sess && /^(结束对话|结束人工|结束接待)$/.test(reply)) {
