@@ -40,6 +40,10 @@ jobs:
             from public.redeem_codes where used_at is not null
             order by used_at desc limit 20) x
           union all
+          select 'redeem_stats', jsonb_build_object('total',count(*),'used',count(used_at),'unused',count(*)-count(used_at))::text from public.redeem_codes
+          union all
+          select 'get_my_assets_def', pg_get_functiondef('public.get_my_assets()'::regprocedure)
+          union all
           select 'member_email_outbox', jsonb_agg(row_to_json(x))::text from (
             select couple_code, plan, days_added, member_until, created_at, sent_at, attempts, last_error
             from public.member_email_outbox order by created_at desc limit 20) x;
