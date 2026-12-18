@@ -298,13 +298,14 @@ class SyncService {
     // 2026-12-18 实测: 测试123 入库且回执已发, 但接收端没显示。
     final seenBefore = !_seenKeys.add(key);
     final dup = seenBefore &&
-        !const {'member', 'chat', 'report'}.contains(m['type']);
+        !const {'member', 'chat', 'report', 'quiz', 'truth', 'truth_answer', 'mood'}.contains(m['type']);
     if (_seenKeys.length > 500) _seenKeys.remove(_seenKeys.first);
     if (!dup) onPartner?.call(m);
     // 处理完再回执: 旧版先回执后处理, 处理被吞发送方也停重试
     if (mid.isNotEmpty &&
         const {'chat', 'consent_request', 'consent_reply', 'checkin',
-          'consent_state'}.contains(m['type'])) {
+          'consent_state', 'quiz', 'truth', 'truth_answer',
+          'mood'}.contains(m['type'])) {
       publish({'type': 'ack', 'ackMid': mid});
     }
     if (dup) return;

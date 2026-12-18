@@ -174,6 +174,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   String myMood = ''; String myMoodDay = ''; String partnerMood = '';
   String dailyLine = ''; String dailyLineDay = '';
   String meetDay = ''; String partnerDailyLine = '';
+  String partnerMoodDay = ''; String partnerLineDay = '';
   String inviteCode = ''; bool inviteRedeemed = false;
   String quizMyQ=''; String quizMyA=''; String quizTaQ=''; String quizTaA='';
   String truthMyQ=''; String truthTaQ=''; String truthTaA=''; String truthMyA='';
@@ -954,9 +955,13 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     myCity = p.getString('myCity') ?? '';
     mySignature = p.getString('mySignature') ?? '';
     myMood = p.getString('myMood') ?? ''; myMoodDay = p.getString('myMoodDay') ?? '';
-    partnerMood = p.getString('partnerMood') ?? '';
+    partnerMood = p.getString('partnerMood') ?? ''; partnerMoodDay = p.getString('partnerMoodDay') ?? '';
     dailyLine = p.getString('dailyLine') ?? ''; dailyLineDay = p.getString('dailyLineDay') ?? '';
-    meetDay = p.getString('meetDay') ?? ''; partnerDailyLine = p.getString('partnerDailyLine') ?? '';
+    meetDay = p.getString('meetDay') ?? ''; partnerDailyLine = p.getString('partnerDailyLine') ?? ''; partnerLineDay = p.getString('partnerLineDay') ?? '';
+    quizMyQ = p.getString('quizMyQ') ?? ''; quizMyA = p.getString('quizMyA') ?? '';
+    quizTaQ = p.getString('quizTaQ') ?? ''; quizTaA = p.getString('quizTaA') ?? '';
+    truthMyQ = p.getString('truthMyQ') ?? ''; truthTaQ = p.getString('truthTaQ') ?? '';
+    truthTaA = p.getString('truthTaA') ?? ''; truthMyA = p.getString('truthMyA') ?? '';
     inviteCode = p.getString('inviteCode') ?? ''; inviteRedeemed = p.getBool('inviteRedeemed') ?? false;
     checked.addAll(p.getStringList('checked') ?? []);
     points = p.getInt('points') ?? 0;
@@ -1087,9 +1092,13 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     await p.setString('myCity', myCity);
     await p.setString('mySignature', mySignature);
     await p.setString('myMood', myMood); await p.setString('myMoodDay', myMoodDay);
-    await p.setString('partnerMood', partnerMood);
+    await p.setString('partnerMood', partnerMood); await p.setString('partnerMoodDay', partnerMoodDay);
     await p.setString('dailyLine', dailyLine); await p.setString('dailyLineDay', dailyLineDay);
-    await p.setString('meetDay', meetDay); await p.setString('partnerDailyLine', partnerDailyLine);
+    await p.setString('meetDay', meetDay); await p.setString('partnerDailyLine', partnerDailyLine); await p.setString('partnerLineDay', partnerLineDay);
+    await p.setString('quizMyQ', quizMyQ); await p.setString('quizMyA', quizMyA);
+    await p.setString('quizTaQ', quizTaQ); await p.setString('quizTaA', quizTaA);
+    await p.setString('truthMyQ', truthMyQ); await p.setString('truthTaQ', truthTaQ);
+    await p.setString('truthTaA', truthTaA); await p.setString('truthMyA', truthMyA);
     await p.setString('inviteCode', inviteCode); await p.setBool('inviteRedeemed', inviteRedeemed);
     await p.setStringList('checked', checked.toList());
     await p.setInt('points', points);
@@ -1168,8 +1177,8 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     me = ''; ta = ''; myGender = 'secret'; partnerGender = '';
     taCall = ''; myCall = ''; partnerCallMe = '';
     myBirthday = ''; myCity = ''; mySignature = '';
-    myMood = ''; myMoodDay = ''; partnerMood = '';
-    dailyLine = ''; dailyLineDay = ''; meetDay = ''; partnerDailyLine = '';
+    myMood = ''; myMoodDay = ''; partnerMood = ''; partnerMoodDay = '';
+    dailyLine = ''; dailyLineDay = ''; meetDay = ''; partnerDailyLine = ''; partnerLineDay = '';
     inviteCode = ''; inviteRedeemed = false;
     quizMyQ = ''; quizMyA = ''; quizTaQ = ''; quizTaA = '';
     truthMyQ = ''; truthTaQ = ''; truthTaA = ''; truthMyA = '';
@@ -2016,7 +2025,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         const stateTypes = {
           'status', 'hello', 'consent_state', 'checkin_state', 'profile',
           'avatar', 'todo_state', 'wish_state', 'member', 'album_ids',
-          'food_vote', 'mood', 'meet', 'jar',
+          'food_vote', 'mood', 'meet', 'jar', 'quiz', 'truth', 'truth_answer',
         };
         for (final e in msgs) {
           if (e is! Map) continue;
@@ -2082,6 +2091,15 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
           // 打卡随心跳同步: 对方签了这边最迟30秒看到 (旧版只靠一次性消息, 丢了永远未签)
           'checkins': myCheckins.toList(),
           'startDay': startDay?.toIso8601String() ?? '',
+          // 心情/今日一句话/默契真心话随心跳反复同步: 一次性消息丢了
+          // 对方最迟下轮心跳补齐, 不再发了对方永远没收到
+          'mood': myMoodDay == todayKey ? myMood : '',
+          'moodDay': myMoodDay == todayKey ? myMoodDay : '',
+          'line': dailyLineDay == todayKey ? dailyLine : '',
+          'lineDay': dailyLineDay == todayKey ? dailyLineDay : '',
+          'quizQ': quizMyQ, 'quizA': quizMyA,
+          'truthQ': truthMyQ, 'truthAnswerQ': truthTaQ,
+          'truthAnswer': truthMyA,
         };
     SyncService.I.onConn = (ok) {
       syncConnected = ok;
@@ -2137,6 +2155,47 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         notifyListeners();
       }
     } catch (_) {}
+  }
+
+  /// 心情/今日一句话: 只认今天的, 空值不许清掉对方已同步的
+  bool _applyMoodLine(Map<String, dynamic> m) {
+    var changed = false;
+    final mood = m['mood'] as String? ?? '';
+    final moodDay = m['moodDay'] as String? ?? '';
+    if (mood.isNotEmpty && (moodDay.isEmpty || moodDay == todayKey) &&
+        (partnerMood != mood || partnerMoodDay != todayKey)) {
+      partnerMood = mood; partnerMoodDay = todayKey; changed = true;
+    }
+    final line = m['line'] as String? ?? '';
+    final lineDay = m['lineDay'] as String? ?? '';
+    if (line.isNotEmpty && (lineDay.isEmpty || lineDay == todayKey) &&
+        (partnerDailyLine != line || partnerLineDay != todayKey)) {
+      partnerDailyLine = line; partnerLineDay = todayKey; changed = true;
+    }
+    if (changed) save();
+    return changed;
+  }
+
+  /// 默契/真心话状态(心跳携带): 对方答案/提问/回答补齐
+  void _applyGameState(Map<String, dynamic> m) {
+    var changed = false;
+    final qq = m['quizQ'] as String? ?? '';
+    final qa = m['quizA'] as String? ?? '';
+    if (qq.isNotEmpty && qa.isNotEmpty &&
+        (quizTaQ != qq || quizTaA != qa)) {
+      quizTaQ = qq; quizTaA = qa; changed = true;
+    }
+    final tq = m['truthQ'] as String? ?? '';
+    if (tq.isNotEmpty && truthTaQ != tq) {
+      truthTaQ = tq; truthMyA = ''; changed = true;
+    }
+    final taq = m['truthAnswerQ'] as String? ?? '';
+    final taa = m['truthAnswer'] as String? ?? '';
+    if (taq.isNotEmpty && taa.isNotEmpty &&
+        (truthMyQ != taq || truthTaA != taa)) {
+      truthMyQ = taq; truthTaA = taa; changed = true;
+    }
+    if (changed) save();
   }
 
   void _onPartner(Map<String, dynamic> m) {
@@ -2197,6 +2256,8 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
             save();
           }
         }
+        _applyMoodLine(m);
+        _applyGameState(m);
         final sdRaw = m['startDay'] as String? ?? '';
         if (sdRaw.isNotEmpty && startDay == null) {
           startDay = DateTime.tryParse(sdRaw);
@@ -2335,23 +2396,41 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         save();
         break;
       case 'quiz':
-        quizTaQ = m['q'] as String? ?? ''; quizTaA = m['answer'] as String? ?? '';
-        timeline.add(ChatItem('$displayName 回答了默契问答「$quizTaQ」：$quizTaA', mine: false, time: _hhmm(DateTime.now()), isReport: true));
-        save(); break;
+        final nq = m['q'] as String? ?? '';
+        final na = m['answer'] as String? ?? '';
+        if (nq.isNotEmpty && na.isNotEmpty &&
+            (quizTaQ != nq || quizTaA != na)) {
+          quizTaQ = nq; quizTaA = na;
+          timeline.add(ChatItem('$displayName 回答了默契问答「$quizTaQ」：$quizTaA', mine: false, time: _hhmm(DateTime.now()), isReport: true));
+          save();
+        }
+        break;
       case 'truth':
-        _notifyIfBackground('$displayName 发来真心话');
-        truthTaQ = m['q'] as String? ?? ''; truthMyA = '';
-        timeline.add(ChatItem('$displayName 发来真心话：$truthTaQ', mine: false, time: _hhmm(DateTime.now()), isReport: true));
-        save(); break;
+        final tq2 = m['q'] as String? ?? '';
+        if (tq2.isNotEmpty && truthTaQ != tq2) {
+          _notifyIfBackground('$displayName 发来真心话');
+          truthTaQ = tq2; truthMyA = '';
+          timeline.add(ChatItem('$displayName 发来真心话：$truthTaQ', mine: false, time: _hhmm(DateTime.now()), isReport: true));
+          save();
+        }
+        break;
       case 'truth_answer':
-        truthMyQ = m['q'] as String? ?? truthMyQ; truthTaA = m['answer'] as String? ?? '';
-        timeline.add(ChatItem('$displayName 回答真心话「$truthMyQ」：$truthTaA', mine: false, time: _hhmm(DateTime.now()), isReport: true));
-        save(); break;
+        final taq2 = m['q'] as String? ?? truthMyQ;
+        final taa2 = m['answer'] as String? ?? '';
+        if (taa2.isNotEmpty && (truthMyQ != taq2 || truthTaA != taa2)) {
+          truthMyQ = taq2; truthTaA = taa2;
+          timeline.add(ChatItem('$displayName 回答真心话「$truthMyQ」：$truthTaA', mine: false, time: _hhmm(DateTime.now()), isReport: true));
+          save();
+        }
+        break;
       case 'mood':
-        partnerMood = m['mood'] as String? ?? '';
-        partnerDailyLine = m['line'] as String? ?? '';
-        timeline.add(ChatItem('$displayName 今天心情：$partnerMood', mine: false, time: _hhmm(DateTime.now()), isReport: true));
-        save(); break;
+        final beforeMood = partnerMood;
+        if (_applyMoodLine(m) && partnerMood.isNotEmpty &&
+            partnerMood != beforeMood) {
+          timeline.add(ChatItem('$displayName 今天心情：$partnerMood', mine: false, time: _hhmm(DateTime.now()), isReport: true));
+          save();
+        }
+        break;
       case 'meet':
         meetDay = m['day'] as String? ?? meetDay; save(); break;
       case 'jar':
@@ -8756,7 +8835,7 @@ class _GamesPageState extends State<GamesPage> {
           Wrap(spacing: 8, runSpacing: 8, children: [
             for (final o in q.$2) CuteButton(secondary: !(s.quizMyQ == q.$1 && s.quizMyA == o), onPressed: () {
               s.update(() { s.quizMyQ = q.$1; s.quizMyA = o; });
-              if (s.bound) SyncService.I.publish({'type': 'quiz', 'q': q.$1, 'answer': o});
+              if (s.bound) { SyncService.I.publishReliable({'type': 'quiz', 'q': q.$1, 'answer': o}); SyncService.I.publishStatus(); }
               toast(context, s.bound ? '已同步给 Ta，等 Ta 也选' : '先绑定才能同步给 Ta');
             }, child: Text(o)),
           ]),
@@ -8785,7 +8864,7 @@ class _GamesPageState extends State<GamesPage> {
             Expanded(child: CuteButton(onPressed: () {
               if (!s.bound) { toast(context, '先绑定另一半'); return; }
               s.update(() { s.truthMyQ = _truthQ; s.truthTaA = ''; });
-              SyncService.I.publish({'type': 'truth', 'q': _truthQ});
+              SyncService.I.publishReliable({'type': 'truth', 'q': _truthQ}); SyncService.I.publishStatus();
               toast(context, '已发给 Ta，等 Ta 回答');
             }, child: const Text('发给 Ta'))),
           ]),
@@ -8806,7 +8885,7 @@ class _GamesPageState extends State<GamesPage> {
               SizedBox(width: double.infinity, child: CuteButton(onPressed: () {
                 final t = _answerCtrl.text.trim(); if (t.isEmpty) return;
                 s.update(() => s.truthMyA = t);
-                if (s.bound) SyncService.I.publish({'type': 'truth_answer', 'q': s.truthTaQ, 'answer': t});
+                if (s.bound) { SyncService.I.publishReliable({'type': 'truth_answer', 'q': s.truthTaQ, 'answer': t}); SyncService.I.publishStatus(); }
                 _answerCtrl.clear();
                 toast(context, '答案已同步给 Ta');
               }, child: const Text('回答 Ta'))),
@@ -8850,7 +8929,7 @@ class _MoodPageState extends State<MoodPage> {
           const SizedBox(height: 8),
           Text(moodToday.isNotEmpty ? '我今天：$moodToday' : '今天心情怎么样？',
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: ink)),
-          if (s.partnerMood.isNotEmpty) ...[const SizedBox(height: 6),
+          if (s.partnerMood.isNotEmpty && (s.partnerMoodDay.isEmpty || s.partnerMoodDay == s.todayKey)) ...[const SizedBox(height: 6),
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
               StickerIcon(moodKindFor(s.partnerMood), size: 34, bare: true),
               const SizedBox(width: 6),
@@ -8861,7 +8940,7 @@ class _MoodPageState extends State<MoodPage> {
             for (final m in ['开心','甜甜的','平静','有点累','想 Ta','小委屈'])
               CuteButton(secondary: s.myMood != m, icon: moodKindFor(m), onPressed: () {
                 s.update(() { s.myMood = m; s.myMoodDay = s.todayKey; });
-                if (s.bound) SyncService.I.publish({'type':'mood','mood':m,'line':s.dailyLine});
+                if (s.bound) { SyncService.I.publishReliable({'type':'mood','mood':m,'moodDay':s.todayKey,'line':s.dailyLineDay==s.todayKey?s.dailyLine:'','lineDay':s.dailyLineDay==s.todayKey?s.dailyLineDay:''}); SyncService.I.publishStatus(); }
                 toast(context, s.bound ? '心情已告诉 Ta' : '记好啦，绑定后能告诉 Ta');
               }, child: Text(m)),
           ]),
@@ -8869,8 +8948,8 @@ class _MoodPageState extends State<MoodPage> {
         const SizedBox(height: 14),
         clayCard(color: pinkSoft, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('今日一句话', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
-          if (s.dailyLine.isNotEmpty) ...[const SizedBox(height: 6), Text('我：${s.dailyLine}', style: TextStyle(color: ink, height: 1.5))],
-          if (s.partnerDailyLine.isNotEmpty) ...[const SizedBox(height: 4), Text('${s.displayTa}：${s.partnerDailyLine}', style: TextStyle(color: subInk, height: 1.5))],
+          if (s.dailyLine.isNotEmpty && s.dailyLineDay == s.todayKey) ...[const SizedBox(height: 6), Text('我：${s.dailyLine}', style: TextStyle(color: ink, height: 1.5))],
+          if (s.partnerDailyLine.isNotEmpty && (s.partnerLineDay.isEmpty || s.partnerLineDay == s.todayKey)) ...[const SizedBox(height: 4), Text('${s.displayTa}：${s.partnerDailyLine}', style: TextStyle(color: subInk, height: 1.5))],
           const SizedBox(height: 10),
           TextField(controller: _lineCtrl, maxLength: 60, decoration: cuteInput('写给 Ta 的一句话')),
           const SizedBox(height: 10),
@@ -8878,7 +8957,7 @@ class _MoodPageState extends State<MoodPage> {
             final t = _lineCtrl.text.trim(); if (t.isEmpty) return;
             s.update(() { s.dailyLine = t; s.dailyLineDay = s.todayKey; });
             _lineCtrl.clear();
-            if (s.bound) SyncService.I.publish({'type':'mood','mood':s.myMood,'line':t});
+            if (s.bound) { SyncService.I.publishReliable({'type':'mood','mood':s.myMoodDay==s.todayKey?s.myMood:'','moodDay':s.myMoodDay==s.todayKey?s.myMoodDay:'','line':t,'lineDay':s.todayKey}); SyncService.I.publishStatus(); }
             toast(context, s.bound ? '已发给 Ta' : '记好啦');
           }, child: const Text('发给 Ta'))),
         ])),
