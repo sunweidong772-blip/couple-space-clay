@@ -8080,6 +8080,7 @@ class _MemberPageState extends State<MemberPage> {
         // SDK 成功后自动查单补开通+实时拉取, 轮询到到账为止(约30秒),
         // 回调没到也靠查单自动补天数, 不用找客服手动补。
         final before = Store.I.memberUntil;
+        var confirmed = false;
         for (var i = 0; i < 6; i++) {
           await http
               .post(Uri.parse('$_payApiBase/alipay/query'),
@@ -8089,12 +8090,19 @@ class _MemberPageState extends State<MemberPage> {
               .catchError((_) => http.Response('{}', 200));
           await Store.I.syncServerAssets(force: true);
           final now = Store.I.memberUntil;
-          if (now != null && (before == null || now.isAfter(before))) break;
+          if (now != null && (before == null || now.isAfter(before))) {
+            confirmed = true;
+            break;
+          }
           await Future.delayed(const Duration(seconds: 5));
         }
         if (mounted) {
-          _payDialog('支付宝支付成功',
-              'Aimely Plus 已自动开通同步，两个人一起生效。停在本页也会实时更新天数。');
+          // 只认服务端到账确认, SDK回9000不算开通; 没确认就如实说确认中
+          _payDialog(
+              confirmed ? '支付宝支付成功' : '支付结果确认中',
+              confirmed
+                  ? 'Aimely Plus 已自动开通同步，两个人一起生效。停在本页也会实时更新天数。'
+                  : '支付宝已受理，正在向服务端确认到账，请稍后回会员页刷新，不要重复付款。确认成功会自动开通，失败不会扣款也不会开通。');
         }
       } else if (mounted) {
         _payDialog(
