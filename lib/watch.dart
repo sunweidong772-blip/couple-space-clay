@@ -17,8 +17,8 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 import 'sticker.dart';
 
 const _cream = Color(0xFFFFF6F8);
-const _ink = cuteInk;
-const _subInk = cuteSub;
+Color get _ink => cuteInk;
+Color get _subInk => cuteSub;
 Color get _pink => cutePink;
 Color get _pinkSoft => cutePinkSoft;
 const _green = Color(0xFF2F9E63);
@@ -568,7 +568,7 @@ class _WatchPageState extends State<WatchPage> {
             ),
           ),
         ),
-        title: const Row(children: [
+        title: Row(children: [
           Text('一起看片',
               style: TextStyle(fontWeight: FontWeight.w900, fontSize: 21, color: _ink)),
           SizedBox(width: 8),
@@ -598,7 +598,7 @@ class _WatchPageState extends State<WatchPage> {
                         widget.defaultRoom.isEmpty
                             ? '还没绑定另一半：先去双人绑定，绑定后这里自动配对'
                             : '已与 ${widget.ta} 自动配对 · 情侣码 ${widget.defaultRoom}',
-                        style: const TextStyle(
+                        style: TextStyle(
                             color: _ink, fontWeight: FontWeight.w800),
                       ),
                     ),
@@ -631,7 +631,7 @@ class _WatchPageState extends State<WatchPage> {
                               ? '已连接 · ${widget.ta} 也在看'
                               : '已连接 · 等 ${widget.ta} 打开一起看片自动进来')
                           : '正在连接同步服务器…',
-                      style: const TextStyle(color: _subInk, fontSize: 12),
+                      style: TextStyle(color: _subInk, fontSize: 12),
                     ),
                   ),
                 ],
@@ -721,12 +721,12 @@ class _WatchPageState extends State<WatchPage> {
                         child: Text(_curTitle,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                                 fontWeight: FontWeight.w700, color: _ink)),
                       ),
                       Text('${_fmt(pos)} / ${_fmt(dur)}',
                           style:
-                              const TextStyle(color: _subInk, fontSize: 12)),
+                              TextStyle(color: _subInk, fontSize: 12)),
                     ],
                   ),
                   Slider(
@@ -768,7 +768,7 @@ class _WatchPageState extends State<WatchPage> {
                         child: const StickerIcon('fwd', size: 52),
                       ),
                       const SizedBox(width: 8),
-                      const Text('任一方操作都会同步给对方',
+                      Text('任一方操作都会同步给对方',
                           style: TextStyle(color: _subInk, fontSize: 11)),
                     ],
                   ),
@@ -829,7 +829,7 @@ class _WatchPageState extends State<WatchPage> {
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: Text(_searchHint,
-                      style: const TextStyle(color: _subInk, fontSize: 11)),
+                      style: TextStyle(color: _subInk, fontSize: 11)),
                 ),
               ),
             if (_searchResults.isNotEmpty)
@@ -849,7 +849,7 @@ class _WatchPageState extends State<WatchPage> {
                           side: const BorderSide(color: Colors.white, width: 2),
                           shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(999)),
-                          labelStyle: const TextStyle(
+                          labelStyle: TextStyle(
                               color: _ink, fontWeight: FontWeight.w800),
                           onPressed: () => _playSearchResult(p),
                         ),
@@ -896,7 +896,7 @@ class _WatchPageState extends State<WatchPage> {
                   children: [
                     Expanded(
                       child: _chats.isEmpty
-                          ? const Center(
+                          ? Center(
                               child: Text('边看边聊，消息会变成弹幕飞过画面',
                                   style: TextStyle(color: _subInk)))
                           : ListView.builder(
@@ -910,7 +910,7 @@ class _WatchPageState extends State<WatchPage> {
                                         const EdgeInsets.symmetric(vertical: 4),
                                     child: Text(c.text,
                                         textAlign: TextAlign.center,
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                             color: _subInk, fontSize: 11)),
                                   );
                                 }
@@ -968,7 +968,7 @@ class _WatchPageState extends State<WatchPage> {
                 ),
               ),
             ),
-            const Padding(
+            Padding(
               padding: EdgeInsets.fromLTRB(16, 0, 16, 10),
               child: Text(
                 '说明：绑定后自动配对，同步走公开服务器，情侣码别告诉外人；预置片走国内 CDN，爱优腾等平台页面链接放不了，可粘贴 mp4 / m3u8 直链。',
