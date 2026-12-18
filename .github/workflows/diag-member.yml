@@ -1,0 +1,57 @@
+name: Diag member data
+on:
+  workflow_dispatch:
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: jduouhfpbcocthcgrvhd
+    steps:
+      - name: Query member tables via Management API (emails masked)
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, urllib.request
+          sql = """
+          select 'couple_members' as t, jsonb_agg(row_to_json(x))::text as v from (
+            select couple_code, plan, member_until, updated_at
+            from public.couple_members order by updated_at desc limit 20) x
+          union all
+          select 'direct_grants', jsonb_agg(row_to_json(x))::text from (
+            select left(email,3)||'***@'||split_part(email,'@',2) as email_masked,
+                   plan, days, granted_at, applied_at, applied_couple_code
+            from public.direct_member_grants order by granted_at desc limit 20) x
+          union all
+          select 'pair_codes_bound', jsonb_agg(row_to_json(x))::text from (
+            select pc.code,
+                   left(u1.email,3)||'***' as owner_masked, p1.nickname as owner_name,
+                   left(u2.email,3)||'***' as bound_masked, p2.nickname as bound_name,
+                   pc.updated_at
+            from public.pair_codes pc
+            left join auth.users u1 on u1.id=pc.user_id
+            left join auth.users u2 on u2.id=pc.bound_user_id
+            left join public.profiles p1 on p1.user_id=pc.user_id
+            left join public.profiles p2 on p2.user_id=pc.bound_user_id
+            where pc.bound_user_id is not null
+            order by pc.updated_at desc nulls last limit 20) x
+          union all
+          select 'redeem_used_recent', jsonb_agg(row_to_json(x))::text from (
+            select days, plan, used_at, used_by_couple_code, created_at
+            from public.redeem_codes where used_at is not null
+            order by used_at desc limit 20) x
+          union all
+          select 'member_email_outbox', jsonb_agg(row_to_json(x))::text from (
+            select couple_code, plan, days_added, member_until, created_at, sent_at, attempts, last_error
+            from public.member_email_outbox order by created_at desc limit 20) x;
+          """
+          req = urllib.request.Request(
+              f"https://api.supabase.com/v1/projects/{os.environ['PROJECT_REF']}/database/query",
+              data=json.dumps({'query': sql}).encode(),
+              headers={'Authorization': f"Bearer {os.environ['SUPABASE_ACCESS_TOKEN']}",
+                       'Content-Type': 'application/json'},
+              method='POST')
+          with urllib.request.urlopen(req, timeout=60) as r:
+              rows = json.loads(r.read())
+          for row in rows:
+              print(row['t'], row['v'])
+          PYEOF
