@@ -3343,6 +3343,24 @@ void toast(BuildContext context, String msg) {
   );
 }
 
+/// 紧急联系一键拨打: 用保存的 Ta 手机号调起系统拨号
+Future<void> callPartner(BuildContext context) async {
+  final raw = Store.I.partnerPhone.replaceAll(RegExp(r'[^0-9+]'), '');
+  if (raw.replaceAll('+', '').length < 7) {
+    toast(context, '还没填 Ta 的手机号：到双人绑定页填好保存后就能一键拨打');
+    return;
+  }
+  var ok = false;
+  try {
+    ok = await launchUrl(Uri.parse('tel:$raw'),
+        mode: LaunchMode.externalApplication);
+  } catch (_) {}
+  if (!ok && context.mounted) {
+    await Clipboard.setData(ClipboardData(text: raw));
+    if (context.mounted) toast(context, '没能打开拨号，号码已复制：$raw');
+  }
+}
+
 void push(BuildContext context, Widget page) {
   Navigator.of(context).push(
     PageRouteBuilder(
@@ -4954,13 +4972,25 @@ class LocationPage extends StatelessWidget {
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: CuteButton(secondary: true, 
+                      child: CuteButton(secondary: true,
                         onPressed: () => push(context, const TrackPage()),
                         icon: 'route',
                         child: const Text('看轨迹'),
                       ),
                     ),
                   ],
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: CuteButton(
+                    secondary: true,
+                    onPressed: () => callPartner(context),
+                    icon: 'sos',
+                    child: Text(Store.I.partnerPhone.trim().isEmpty
+                        ? '紧急联系 · 先填 Ta 手机号'
+                        : '紧急联系 · 一键拨打 Ta'),
+                  ),
                 ),
               ],
             ),
@@ -5623,6 +5653,22 @@ class _BindPageState extends State<BindPage> {
                       controller: _phoneCtrl,
                       keyboardType: TextInputType.phone,
                       decoration: cuteInput('Ta 的手机号（紧急联系一键拨打）'),
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: CuteButton(
+                        secondary: true,
+                        onPressed: () {
+                          final typed = _phoneCtrl.text.trim();
+                          if (typed.isNotEmpty) {
+                            s.update(() => s.partnerPhone = typed);
+                          }
+                          callPartner(context);
+                        },
+                        icon: 'sos',
+                        child: const Text('紧急联系 · 一键拨打 Ta'),
+                      ),
                     ),
                     const SizedBox(height: 12),
                     CuteButton(
