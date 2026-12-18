@@ -6,7 +6,6 @@
 // 凭证只读服务端 Secret: FEISHU_APP_ID/FEISHU_APP_SECRET/
 // FEISHU_VERIFICATION_TOKEN/FEISHU_ENCRYPT_KEY/FEISHU_CHAT_ID。
 // 没配齐时 feishuConfigured=false, 留言照常入库, 不假装已接通。
-import { createClient} from "jsr:@supabase/supabase-js@2";
 
 const cors = {
 "Access-Control-Allow-Origin": "*",
@@ -16,7 +15,8 @@ const cors = {
 const json = (b: unknown, s = 200) =>
 new Response(JSON.stringify(b), { status: s, headers: {...cors, "Content-Type": "application/json"}});
 
-const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+let _db:any=null;
+async function getDb(){ if(!_db){ const {createClient}=await import("jsr:@supabase/supabase-js@2"); _db=createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);} return _db; }
 const FEISHU = {
 appId: Deno.env.get("FEISHU_APP_ID") || "",
 appSecret: Deno.env.get("FEISHU_APP_SECRET") || "",
@@ -34,7 +34,7 @@ const clean = (v: unknown, max: number) => String(v?? "").trim().slice(0, max);
 
 async function getSession(code: string, secret: string) {
 if (!/^S-[A-Z0-9]{6}$/.test(code) ||!secret) return null;
-const { data} = await db.from("support_sessions").select("*").eq("code", code).maybeSingle();
+const { data} = await (await getDb()).from("support_sessions").select("*").eq("code", code).maybeSingle();
 if (!data || data.visitor_secret_hash!== await sha256(secret)) return null;
 return data;
 }
@@ -73,7 +73,7 @@ const text = `${sess.nickname}` +
 (sess.contact? `（联系方式：${sess.contact}）`: "") +
 `\n${content}\n—— 回复方法：引用回复这条消息，或发「#${sess.code} 你的回复」`;
 const fid = await feishuSend(text);
-if (fid) await db.from("support_messages").update({ feishu_message_id: fid}).eq("id", msgId);
+if (fid) await (await getDb()).from("support_messages").update({ feishu_message_id: fid}).eq("id", msgId);
 } catch (_) { /* 推送失败不影响入库 */}
 }
 // 飞书事件加密解密 (AES-256-CBC, key=sha256(encrypt_key), iv=密文前16字节)
@@ -113,11 +113,11 @@ let sess: any = null, reply = text;
 const m = text.match(/^#(S-[A-Z0-9]{6})\s*([\s\S]*)$/);
 if (m) {
 reply = m[2].trim();
-sess = (await db.from("support_sessions").select("*").eq("code", m[1]).maybeSingle()).data;
+sess = (await (await getDb()).from("support_sessions").select("*").eq("code", m[1]).maybeSingle()).data;
 } else if (ev.message.parent_id) {
-const { data: orig} = await db.from("support_messages")
+const { data: orig} = await (await getDb()).from("support_messages")
 .select("session_id").eq("feishu_message_id", ev.message.parent_id).maybeSingle();
-if (orig) sess = (await db.from("support_sessions").select("*").eq("id", orig.session_id).maybeSingle()).data;
+if (orig) sess = (await (await getDb()).from("support_sessions").select("*").eq("id", orig.session_id).maybeSingle()).data;
 }
 if (!sess ||!reply) {
 if (feishuConfigured) {
@@ -125,11 +125,11 @@ await feishuSend("没找到对应会话。回复访客请引用回复机器人�
 }
 return json({ ok: true, matched: false});
 }
-await db.from("support_messages").insert({
+await (await getDb()).from("support_messages").insert({
 session_id: sess.id, sender: "agent", content: reply.slice(0, 1000),
 feishu_message_id: ev.message.message_id || null,
 });
-await db.from("support_sessions").update({ last_agent_at: new Date().toISOString()}).eq("id", sess.id);
+await (await getDb()).from("support_sessions").update({ last_agent_at: new Date().toISOString()}).eq("id", sess.id);
 return json({ ok: true, matched: true});
 }
 
@@ -149,7 +149,7 @@ const secret = crypto.randomUUID() + crypto.randomUUID();
 for (let i = 0; i < 5; i++) {
 const code = "S-" + [...crypto.getRandomValues(new Uint8Array(6))]
 .map((n) => "ABCDEFGHJKMNPQRSTUVWXYZ23456789"[n % 31]).join("");
-const { error} = await db.from("support_sessions").insert({
+const { error} = await (await getDb()).from("support_sessions").insert({
 code, visitor_secret_hash: await sha256(secret), nickname, contact,
 });
 if (!error) return json({ ok: true, sessionCode: code, visitorSecret: secret, feishuConfigured});
@@ -165,15 +165,15 @@ const content = clean(b.content, 1000);
 if (!content) return json({ error: "消息不能为空"}, 400);
 // 防刷: 同会话每分钟最多 10 条
 const since = new Date(Date.now() - 60_000).toISOString();
-const { count} = await db.from("support_messages")
+const { count} = await (await getDb()).from("support_messages")
 .select("id", { count: "exact", head: true})
 .eq("session_id", sess.id).eq("sender", "visitor").gte("created_at", since);
 if ((count?? 0) >= 10) return json({ error: "发送太频繁，请稍等一分钟"}, 429);
-const { data: msg, error} = await db.from("support_messages")
+const { data: msg, error} = await (await getDb()).from("support_messages")
 .insert({ session_id: sess.id, sender: "visitor", content})
 .select("id,created_at").single();
 if (error) return json({ error: "发送失败"}, 500);
-await db.from("support_sessions").update({ last_visitor_at: new Date().toISOString()}).eq("id", sess.id);
+await (await getDb()).from("support_sessions").update({ last_visitor_at: new Date().toISOString()}).eq("id", sess.id);
 await pushToFeishu(sess, content, msg.id);
 return json({ ok: true, id: msg.id, feishuConfigured});
 }
@@ -183,7 +183,7 @@ const u = new URL(req.url);
 const sess = await getSession(clean(u.searchParams.get("sessionCode"), 20), clean(u.searchParams.get("visitorSecret"), 100));
 if (!sess) return json({ error: "会话无效"}, 401);
 const after = Math.max(0, parseInt(u.searchParams.get("after") || "0") || 0);
-const { data} = await db.from("support_messages")
+const { data} = await (await getDb()).from("support_messages")
 .select("id,sender,content,created_at")
 .eq("session_id", sess.id).gt("id", after).order("id").limit(100);
 return json({ ok: true, messages: data?? [], feishuConfigured});
