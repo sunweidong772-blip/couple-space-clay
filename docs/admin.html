@@ -70,6 +70,13 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px;borde
 <button onclick="resetAgentForm()" style="background:#b08d9c">新建/清空</button> <span id="agentMsg"></span></p>
 <div style="overflow:auto"><table id="agents"></table></div>
 <div id="agentCandidates"></div></div>
+<div class="card"><h3>客服工单（投诉/退款/故障…）</h3>
+<p class="dim" style="margin:4px 0">来源：用户 App 提交、飞书群「建工单 投诉 标题|描述」、自动建单（投诉/退款关键词、低分评价）。点状态按钮处理，处理说明会同步给用户。</p>
+<label>筛选 <select id="ticketFilter" style="width:auto;display:inline-block" onchange="loadTickets()">
+<option value="all">全部</option><option value="open">待处理</option><option value="processing">处理中</option>
+<option value="resolved">已解决</option><option value="closed">已关闭</option></select></label>
+<button onclick="loadTickets()">刷新工单</button> <span id="ticketMsg"></span>
+<div style="overflow:auto"><table id="tickets"></table></div></div>
 <div class="card"><h3>兑换码批量生成</h3>
 <label>数量 <input id="genCount" type="number" value="10" min="1" max="500" style="width:90px;display:inline-block"></label>
 <label>套餐 <select id="genPlan" style="width:auto;display:inline-block" onchange="genPlanDays()">
@@ -116,7 +123,7 @@ async function loadAll(){try{
  const s=await rpc('admin_stats');
  const labels={users:'注册用户',todayUsers:'今日注册',profiles:'已填资料',boundPairs:'已绑定对数',downloads:'下载记录',members:'会员(对)',expiring7:'7天内到期',codesUnused:'兑换码未用',codesUsed:'兑换码已用',invitesUsed:'邀请已生效',banned:'封禁账号',pendingAppeals:'待处理申诉'};
  $('stats').innerHTML=Object.entries(labels).map(([k,v])=>`<div class="stat"><b>${s[k]??0}</b>${v}</div>`).join('');
- loadAgents();
+ loadAgents();loadTickets();
  const u=await rpc('admin_users',{p_limit:100});
  window._users=u;
  $('users').innerHTML='<tr><th>邮箱</th><th>昵称</th><th>性别</th><th>生日</th><th>城市</th><th>签名</th><th>邀请码</th><th>积分</th><th>会员</th><th>状态</th><th>注册</th><th>操作</th></tr>'+
@@ -231,9 +238,36 @@ async function saveAgent(genCode){try{
   p_status:$('agentStatus').value,p_accepting:$('agentAccepting').checked,
   p_max_concurrent:+$('agentMax').value,p_note:$('agentNote').value.trim(),p_gen_bind_code:genCode});
  $('agentMsg').textContent='已保存工号 '+r.agent_no+(r.bind_code?('，绑定码 '+r.bind_code+'（让客服在飞书群发「绑定客服 '+r.bind_code+'」）'):'');
- resetAgentForm();loadAgents();
+ resetAgentForm();loadAgents();loadTickets();
 }catch(e){$('agentMsg').textContent='保存失败：'+e.message;}}
 async function genBindCode(i){editAgent(i);await saveAgent(true);}
+
+const ticketTypeName={complaint:'投诉',refund:'退款',bug:'故障',account:'账号',payment:'支付',other:'其他'};
+const ticketStatusName={open:'待处理',processing:'处理中',resolved:'已解决',closed:'已关闭'};
+const ticketSourceName={user:'用户提交',feishu:'飞书建单',auto:'自动建单',admin:'后台'};
+async function loadTickets(){try{
+ const list=await rpc('admin_list_tickets',{p_status:$('ticketFilter').value,p_limit:100});
+ window._tickets=list;
+ $('tickets').innerHTML='<tr><th>工单号</th><th>类型</th><th>标题/描述</th><th>状态</th><th>来源</th><th>用户</th><th>负责工号</th><th>时间</th><th>处理</th></tr>'+
+  list.map((t,i)=>`<tr><td>${esc(t.ticket_no)}</td><td>${ticketTypeName[t.type]||esc(t.type)}</td>
+   <td><b>${esc(t.title)}</b>${t.description?'<br><span class="dim">'+esc(t.description)+'</span>':''}
+   ${t.resolution?'<br>处理说明：'+esc(t.resolution):''}</td>
+   <td class="${t.status==='open'?'warn':''}">${ticketStatusName[t.status]||esc(t.status)}</td>
+   <td>${ticketSourceName[t.source]||esc(t.source)}</td><td>${esc(t.nickname)} ${esc(t.contact)}</td>
+   <td>${esc(t.assigned_agent_no||'—')}</td><td>${(t.created_at||'').slice(0,16).replace('T',' ')}</td>
+   <td style="white-space:nowrap">
+   <button onclick="updateTicket(${i},'processing')">处理中</button>
+   <button onclick="updateTicket(${i},'resolved')" style="background:#3fa97c">已解决</button>
+   <button onclick="updateTicket(${i},'closed')" style="background:#b08d9c">关闭</button></td></tr>`).join('')
+  ||'<tr><td colspan="9">暂无工单</td></tr>';
+}catch(e){$('tickets').innerHTML='<tr><td>工单加载失败：'+esc(e.message)+'</td></tr>';}}
+async function updateTicket(i,status){const t=window._tickets[i];
+ const note=prompt('处理说明（会同步给用户，可空）',t.resolution||'');if(note===null)return;
+ const agentNo=prompt('负责客服工号（可空）',t.assigned_agent_no||'');if(agentNo===null)return;
+ try{await rpc('admin_update_ticket',{p_ticket_no:t.ticket_no,p_status:status,p_priority:t.priority,
+  p_assigned_agent_no:agentNo.trim(),p_resolution:note.trim()});
+  $('ticketMsg').textContent=t.ticket_no+' 已更新为'+ticketStatusName[status];loadTickets();
+ }catch(e){$('ticketMsg').textContent='更新失败：'+e.message;}}
 async function loadAppeals(){try{
  const list=await rpc('admin_list_appeals',{p_limit:100});
  window._appeals=list;

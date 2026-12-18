@@ -162,3 +162,76 @@ exception when unique_violation then
 end $$;
 grant execute on function public.admin_list_agents() to authenticated;
 grant execute on function public.admin_save_agent(uuid,text,text,text,text,boolean,int,text,boolean) to authenticated;
+
+-- ===== 客服工单: 投诉/退款/故障/账号/支付/其他 =====
+-- 来源: user(App提交) / feishu(客服群建单) / auto(关键词/低分自动建单)
+create table if not exists public.support_tickets (
+  id uuid primary key default gen_random_uuid(),
+  ticket_no text not null unique,
+  type text not null default 'other' check (type in ('complaint','refund','bug','account','payment','other')),
+  title text not null,
+  description text not null default '',
+  status text not null default 'open' check (status in ('open','processing','resolved','closed')),
+  priority text not null default 'normal' check (priority in ('low','normal','high','urgent')),
+  source text not null default 'user' check (source in ('user','feishu','auto','admin')),
+  session_id uuid references public.support_sessions(id) on delete set null,
+  assigned_agent_id uuid references public.support_agents(id),
+  nickname text not null default '',
+  contact text not null default '',
+  created_by_open_id text,
+  feishu_message_id text unique,
+  resolution text not null default '',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  resolved_at timestamptz
+);
+create index if not exists support_tickets_status_idx on public.support_tickets(status, created_at desc);
+create index if not exists support_tickets_session_idx on public.support_tickets(session_id, type);
+alter table public.support_tickets enable row level security;
+revoke all on public.support_tickets from anon, authenticated;
+grant all on public.support_tickets to service_role;
+
+create or replace function public.admin_list_tickets(p_status text default 'all', p_limit int default 100)
+returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  if not public._is_admin() then raise exception 'NOT_ADMIN'; end if;
+  return coalesce((select jsonb_agg(row_to_json(t)) from (
+    select k.ticket_no, k.type, k.title, k.description, k.status, k.priority,
+           k.source, k.nickname, k.contact, k.resolution, k.created_at,
+           k.updated_at, k.resolved_at, a.agent_no as assigned_agent_no,
+           s.code as session_code
+    from public.support_tickets k
+    left join public.support_agents a on a.id=k.assigned_agent_id
+    left join public.support_sessions s on s.id=k.session_id
+    where coalesce(p_status,'all')='all' or k.status=p_status
+    order by case k.status when 'open' then 0 when 'processing' then 1 else 2 end,
+             k.created_at desc
+    limit least(coalesce(p_limit,100),500)) t), '[]'::jsonb);
+end $$;
+
+create or replace function public.admin_update_ticket(
+  p_ticket_no text, p_status text, p_priority text,
+  p_assigned_agent_no text, p_resolution text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare r public.support_tickets; aid uuid;
+begin
+  if not public._is_admin() then raise exception 'NOT_ADMIN'; end if;
+  if coalesce(p_status,'open') not in ('open','processing','resolved','closed') then raise exception 'BAD_STATUS'; end if;
+  if nullif(trim(coalesce(p_assigned_agent_no,'')),'') is not null then
+    select id into aid from public.support_agents where agent_no=trim(p_assigned_agent_no);
+    if aid is null then raise exception 'AGENT_NOT_FOUND'; end if;
+  end if;
+  update public.support_tickets set
+    status=coalesce(p_status,status),
+    priority=coalesce(nullif(p_priority,''),priority),
+    assigned_agent_id=coalesce(aid,assigned_agent_id),
+    resolution=coalesce(p_resolution,resolution),
+    resolved_at=case when p_status in ('resolved','closed') then coalesce(resolved_at,now())
+                     when p_status in ('open','processing') then null else resolved_at end,
+    updated_at=now()
+  where ticket_no=trim(p_ticket_no) returning * into r;
+  if r.id is null then raise exception 'TICKET_NOT_FOUND'; end if;
+  return jsonb_build_object('ok',true,'ticket_no',r.ticket_no,'status',r.status);
+end $$;
+grant execute on function public.admin_list_tickets(text,int) to authenticated;
+grant execute on function public.admin_update_ticket(text,text,text,text,text) to authenticated;

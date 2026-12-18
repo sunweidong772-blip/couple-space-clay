@@ -116,6 +116,72 @@ const { data } = await (await getDb()).from("support_agents").select("*")
 .eq("id", sess.assigned_agent_id).maybeSingle();
 return data;
 }
+
+// ---------- 客服工单 ----------
+const TICKET_TYPES: Record<string,string> = {
+complaint:"投诉", refund:"退款", bug:"故障", account:"账号", payment:"支付", other:"其他"};
+function ticketTypeOf(v: string) {
+const map: Record<string,string> = {投诉:"complaint",退款:"refund",故障:"bug",账号:"account",支付:"payment",其他:"other",
+complaint:"complaint",refund:"refund",bug:"bug",account:"account",payment:"payment",other:"other"};
+return map[String(v||"").trim()] || "other";
+}
+async function createTicket(o: any) {
+const db = await getDb();
+for (let i = 0; i < 5; i++) {
+const d = new Date();
+const no = `T-${d.getFullYear()}${String(d.getMonth()+1).padStart(2,"0")}${String(d.getDate()).padStart(2,"0")}-` +
+[...crypto.getRandomValues(new Uint8Array(4))].map((n)=>"ABCDEFGHJKMNPQRSTUVWXYZ23456789"[n%31]).join("");
+const { data, error } = await db.from("support_tickets").insert({
+ticket_no: no, type: ticketTypeOf(o.type), title: clean(o.title,120) || "客服工单",
+description: clean(o.description,1000), priority: o.priority || "normal",
+source: o.source || "user", session_id: o.sessionId || null,
+assigned_agent_id: o.assignedAgentId || null,
+nickname: clean(o.nickname,30), contact: clean(o.contact,60),
+created_by_open_id: o.createdByOpenId || null,
+feishu_message_id: o.feishuMessageId || null,
+}).select("*").single();
+if (!error) return data;
+if (o.feishuMessageId) { // 飞书重试去重
+const { data: dup } = await db.from("support_tickets").select("*")
+.eq("feishu_message_id", o.feishuMessageId).maybeSingle();
+if (dup) return dup;
+}
+}
+return null;
+}
+async function notifyTicket(t: any, agent: any) {
+if (!feishuConfigured || !t) return;
+await feishuSend(`${atAgent(agent)} 【Aimely工单】${t.ticket_no} · ${TICKET_TYPES[t.type]||t.type} · ${t.title}` +
+(t.description ? `\n${t.description}` : "") +
+`\n状态：待处理。群里发「处理工单 ${t.ticket_no} 处理中/已解决 处理说明」更新，或在后台处理。`).catch(()=>{});
+}
+// 自动建单: 访客消息命中投诉/退款等关键词, 同会话同类型只建一张未结工单
+async function autoTicketFromMessage(sess: any, content: string) {
+const rules: [RegExp,string,string][] = [
+[/投诉|举报|态度差|骂人/, "complaint", "high"],
+[/退款|退钱|没到账|重复支付|扣费/, "refund", "high"],
+[/封号|封禁|登录不了|账号.*(丢|被盗)/, "account", "normal"],
+[/闪退|打不开|报错|bug|故障|不能用/, "bug", "normal"],
+];
+for (const [re, type, priority] of rules) {
+if (!re.test(content)) continue;
+const { data: exist } = await (await getDb()).from("support_tickets").select("id,ticket_no")
+.eq("session_id", sess.id).eq("type", type).in("status", ["open","processing"]).maybeSingle();
+if (exist) return exist;
+const agent = await sessionAgent(sess);
+const t = await createTicket({ type, priority, source: "auto",
+title: `${TICKET_TYPES[type]}：${content.slice(0,40)}`, description: content,
+sessionId: sess.id, assignedAgentId: sess.assigned_agent_id || null,
+nickname: sess.nickname, contact: sess.contact});
+if (t) {
+await (await getDb()).from("support_messages").insert({ session_id: sess.id, sender: "system",
+content: `已为您生成工单 ${t.ticket_no}（${TICKET_TYPES[type]}），客服会跟进处理，请留意这里的回复。`});
+await notifyTicket(t, agent);
+}
+return t;
+}
+return null;
+}
 // 飞书事件加密解密 (AES-256-CBC, key=sha256(encrypt_key), iv=密文前16字节)
 async function feishuDecrypt(encrypt: string): Promise<any> {
 const keyBytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(FEISHU.encryptKey)));
@@ -200,6 +266,52 @@ return json({ ok: true, matched: true, bind: true, agentNo: target.agent_no});
 if (senderAgent) {
 try { await (await getDb()).from("support_agents")
 .update({ last_seen_at: new Date().toISOString()}).eq("id", senderAgent.id); } catch (_) {}
+}
+
+// 工单命令(客服群): 建工单 投诉 标题|描述 / 处理工单 T-xxx 处理中|已解决 说明 / 工单状态 T-xxx
+const ticketCmd = text.match(/^(建工单|工单)\s+(投诉|退款|故障|账号|支付|其他)\s+([\s\S]+)$/);
+const ticketUpdate = text.match(/^处理工单\s+(T-[0-9]{8}-[A-Z0-9]{4})\s+(处理中|已解决|已关闭|待处理)\s*([\s\S]*)$/);
+const ticketQuery = text.match(/^工单状态\s+(T-[0-9]{8}-[A-Z0-9]{4})$/);
+if (ticketCmd || ticketUpdate || ticketQuery) {
+const agents = await listAgents();
+if ((!senderAgent || senderAgent.status !== "active") && agents.some((a: any) => a.feishu_open_id)) {
+if (feishuConfigured) await feishuSend("你还没绑定客服工号，不能建/处理工单。请先在后台建工号生成绑定码，群里发「绑定客服 绑定码」。").catch(()=>{});
+return json({ ok: true, matched: false, unbound: true});
+}
+const db = await getDb();
+if (ticketCmd) {
+const [title, ...rest] = ticketCmd[3].split(/[|｜]/);
+const t = await createTicket({ type: ticketCmd[2], source: "feishu",
+title: title.trim(), description: rest.join("|").trim(),
+assignedAgentId: senderAgent?.id || null, createdByOpenId: senderOpenId || null,
+feishuMessageId: ev.message.message_id || null,
+nickname: senderAgent ? `工号${senderAgent.agent_no}` : "客服群"});
+if (feishuConfigured) await feishuSend(t
+? `工单已建：${t.ticket_no} · ${TICKET_TYPES[t.type]} · ${t.title}，状态待处理，后台可查看。`
+: "工单创建失败，请稍后再试。").catch(()=>{});
+return json({ ok: true, matched: true, ticketNo: t?.ticket_no || null});
+}
+const no = (ticketUpdate || ticketQuery)![1];
+const { data: t } = await db.from("support_tickets").select("*").eq("ticket_no", no).maybeSingle();
+if (!t) {
+if (feishuConfigured) await feishuSend(`没找到工单 ${no}。`).catch(()=>{});
+return json({ ok: true, matched: false});
+}
+if (ticketQuery) {
+if (feishuConfigured) await feishuSend(`工单 ${t.ticket_no} · ${TICKET_TYPES[t.type]} · ${t.title}，状态：${{open:"待处理",processing:"处理中",resolved:"已解决",closed:"已关闭"}[t.status] || t.status}${t.resolution ? "，处理说明："+t.resolution : ""}`).catch(()=>{});
+return json({ ok: true, matched: true, ticketNo: no, status: t.status});
+}
+const statusMap: Record<string,string> = {待处理:"open",处理中:"processing",已解决:"resolved",已关闭:"closed"};
+const newStatus = statusMap[ticketUpdate![2]];
+await db.from("support_tickets").update({ status: newStatus,
+resolution: ticketUpdate![3].trim() || t.resolution,
+assigned_agent_id: senderAgent?.id || t.assigned_agent_id,
+resolved_at: (newStatus === "resolved" || newStatus === "closed") ? new Date().toISOString() : null,
+updated_at: new Date().toISOString()}).eq("id", t.id);
+if (t.session_id) await db.from("support_messages").insert({ session_id: t.session_id, sender: "system",
+content: `您的工单 ${no} 状态更新为「${ticketUpdate![2]}」${ticketUpdate![3].trim() ? "："+ticketUpdate![3].trim() : ""}`});
+if (feishuConfigured) await feishuSend(`工单 ${no} 已更新为${ticketUpdate![2]}。`).catch(()=>{});
+return json({ ok: true, matched: true, ticketNo: no, status: newStatus});
 }
 
 // 定位会话: 1) #S-XXXXXX 前缀 2) 引用回复机器人消息 (parent_id)
@@ -306,7 +418,8 @@ const { data: msg, error} = await (await getDb()).from("support_messages")
 if (error) return json({ error: "发送失败"}, 500);
 await (await getDb()).from("support_sessions").update({ last_visitor_at: new Date().toISOString()}).eq("id", sess.id);
 await pushToFeishu(sess, content, msg.id);
-return json({ ok: true, id: msg.id, feishuConfigured});
+const autoT = await autoTicketFromMessage(sess, content).catch(() => null);
+return json({ ok: true, id: msg.id, feishuConfigured, ticketNo: autoT?.ticket_no || null});
 }
 
 if (path === "/messages" && req.method === "GET") {
@@ -384,12 +497,48 @@ const comment = clean(b.comment, 300);
 await (await getDb()).from("support_sessions").update({
 rating: score, rating_comment: comment, rated_at: new Date().toISOString(),
 }).eq("id", sess.id);
+if (score <= 2) { // 低分自动建投诉工单跟进
+const t = await createTicket({ type: "complaint", priority: "high", source: "auto",
+title: `低分评价跟进（${score}星）`, description: comment || "用户未填写文字评价",
+sessionId: sess.id, assignedAgentId: sess.assigned_agent_id || null,
+nickname: sess.nickname, contact: sess.contact}).catch(() => null);
+if (t) await notifyTicket(t, await sessionAgent(sess));
+}
 if (feishuConfigured) {
 const stars = "★".repeat(score) + "☆".repeat(5 - score);
 await feishuSend(`<at user_id="all">所有人</at> 【Aimely客服评分】会话 ${sess.code}（工号 ${sess.agent_no || "-"}）用户评分 ${stars} ${score} 星` +
 (comment ? `\n评价：${comment}` : "\n用户未填写文字评价。")).catch(() => {});
 }
 return json({ ok: true, rating: score});
+}
+
+if (path === "/ticket" && req.method === "POST") {
+const b = await req.json().catch(() => ({}));
+const sess = await getSession(clean(b.sessionCode, 20), clean(b.visitorSecret, 100));
+if (!sess) return json({ error: "会话无效，请刷新重试"}, 401);
+const title = clean(b.title, 120);
+if (!title) return json({ error: "请填写工单标题"}, 400);
+const agent = await sessionAgent(sess);
+const t = await createTicket({ type: b.type, title,
+description: clean(b.description, 1000), source: "user",
+priority: ticketTypeOf(b.type) === "complaint" || ticketTypeOf(b.type) === "refund" ? "high" : "normal",
+sessionId: sess.id, assignedAgentId: sess.assigned_agent_id || null,
+nickname: sess.nickname, contact: clean(b.contact, 60) || sess.contact});
+if (!t) return json({ error: "工单创建失败，请稍后再试"}, 500);
+await (await getDb()).from("support_messages").insert({ session_id: sess.id, sender: "system",
+content: `工单已提交 · ${t.ticket_no}（${TICKET_TYPES[t.type]}），客服处理后会在这里通知您。`});
+await notifyTicket(t, agent);
+return json({ ok: true, ticketNo: t.ticket_no, type: t.type, status: t.status});
+}
+
+if (path === "/tickets" && req.method === "GET") {
+const u = new URL(req.url);
+const sess = await getSession(clean(u.searchParams.get("sessionCode"), 20), clean(u.searchParams.get("visitorSecret"), 100));
+if (!sess) return json({ error: "会话无效"}, 401);
+const { data } = await (await getDb()).from("support_tickets")
+.select("ticket_no,type,title,status,resolution,created_at,updated_at")
+.eq("session_id", sess.id).order("created_at", { ascending: false}).limit(20);
+return json({ ok: true, tickets: data ?? []});
 }
 
 return json({ error: "not found"}, 404);

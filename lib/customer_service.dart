@@ -237,6 +237,75 @@ class _State extends State<CustomerServicePage> {
     _toBottom();
   }
 
+
+  /// 提交工单: 投诉/退款/故障/账号/支付/其他, 后台与飞书同步处理
+  Future<void> _submitTicket() async {
+    var type = 'complaint';
+    final titleCtl = TextEditingController();
+    final descCtl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: const Text('提交工单'),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final (v, label) in const [
+                  ('complaint', '投诉'), ('refund', '退款'), ('bug', '故障'),
+                  ('account', '账号'), ('payment', '支付'), ('other', '其他'),
+                ])
+                  ChoiceChip(
+                    label: Text(label),
+                    selected: type == v,
+                    onSelected: (_) => setLocal(() => type = v),
+                  ),
+              ]),
+              const SizedBox(height: 12),
+              TextField(controller: titleCtl,
+                  decoration: const InputDecoration(hintText: '标题，如：会员没到账')),
+              const SizedBox(height: 10),
+              TextField(controller: descCtl, maxLines: 4,
+                  decoration: const InputDecoration(hintText: '详细说说发生了什么')),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('取消')),
+            TextButton(onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('提交工单')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || !mounted) return;
+    if (titleCtl.text.trim().isEmpty) {
+      setState(() => _msgs.add(_Msg('工单标题不能为空哦', _Kind.system)));
+      return;
+    }
+    setState(() => _sending = true);
+    await _ensureSession();
+    final d = await _supportPost('/ticket', {
+      'sessionCode': _sessionCode,
+      'visitorSecret': _sessionSecret,
+      'type': type,
+      'title': titleCtl.text.trim(),
+      'description': descCtl.text.trim(),
+    });
+    if (!mounted) return;
+    setState(() {
+      _sending = false;
+      _msgs.add(_Msg(
+          d != null && d['ok'] == true
+              ? '工单已提交 · ${d['ticketNo']}，客服处理后会在这里通知你'
+              : '工单提交失败，请稍后再试或转人工',
+          _Kind.system));
+    });
+    _startPoll();
+    _pollHuman();
+    _toBottom();
+  }
+
   void _enterRating() {
     _humanMode = false;
     _ratingMode = true;
@@ -479,6 +548,23 @@ class _State extends State<CustomerServicePage> {
                   child: Icon(Icons.favorite, size: 16, color: cutePink),
                 ),
                 const Spacer(),
+                GestureDetector(
+                  onTap: _submitTicket,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 9),
+                    decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(24),
+                        border: Border.all(color: cuteInk, width: 2.2)),
+                    child: Text('提交工单',
+                        style: TextStyle(
+                            fontFamily: 'ZCOOLKuaiLe',
+                            fontSize: 17,
+                            color: cutePink)),
+                  ),
+                ),
+                const SizedBox(width: 8),
                 if (!_ratingMode)
                   GestureDetector(
                     onTap: human ? _endHuman : _human,
