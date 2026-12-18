@@ -40,7 +40,10 @@ import 'customer_service.dart';
 final navKey = GlobalKey<NavigatorState>();
 
 const aimelyHomeUrl = 'https://is.gd/PTjksJ';
-// 邀请与 App 内只发短链, 不露 GitHub 用户名; 短链跳转产品主页
+// 邀请文案不用短链: 微信/QQ 内置浏览器常拦 is.gd 短链跳转, 国内也慢。
+// 改发主页直达地址, 并提示打不开复制到浏览器打开。
+const aimelyInviteUrl =
+    'https://sunweidong772-blip.github.io/couple-space-clay/';
 const aimelyDownloadUrl = aimelyHomeUrl;
 
 const cream = Color(0xFFFFF6F8);
@@ -4103,7 +4106,7 @@ class DiscoverPage extends StatelessWidget {
                     onPressed: () async {
                       await s.syncProfileServer();
                       await Clipboard.setData(ClipboardData(
-                          text: '邀请你和我一起用 Aimely\n下载：$aimelyHomeUrl\n注册后在活动中心输入邀请码：${s.inviteCode.isEmpty ? '登录后生成' : s.inviteCode}，我们都能得积分'));
+                          text: '邀请你和我一起用 Aimely\n下载：$aimelyInviteUrl\n（打不开就复制链接到手机浏览器打开）\n注册后在活动中心输入邀请码：${s.inviteCode.isEmpty ? '登录后生成' : s.inviteCode}，我们都能得积分'));
                       if (context.mounted) toast(context, s.inviteCode.isEmpty ? '先登录生成邀请码' : '邀请文案已复制，好友填码后积分才到账');
                     },
                     child: const Text('复制邀请'),
@@ -5100,7 +5103,7 @@ class _BindPageState extends State<BindPage> {
   }
 
   String _inviteText(Store s) =>
-      '邀请你和我一起用 Aimely\n下载：$aimelyHomeUrl\n配对码：${s.myCode}（装好后在双人绑定输入）';
+      '邀请你和我一起用 Aimely\n下载：$aimelyInviteUrl\n（打不开就复制链接到手机浏览器打开）\n配对码：${s.myCode}（装好后在双人绑定输入，24小时内有效）';
 
   /// 解除绑定挽留弹窗: 先晒一起走过的日子, 再二次长按确认
   Future<void> _confirmUnbind(BuildContext context, Store s) async {
