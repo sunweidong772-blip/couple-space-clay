@@ -116,7 +116,7 @@ return `您好，我是 Aimely 官方客服，工号 ${agent.agent_no}。很高�
 async function pickAgent() {
 const agents = await listAgents();
 const bound = agents.filter((a: any) => a.feishu_open_id && a.accepting && roleOf(a) !== "founder");
-if (!bound.length) return agents.find((a: any) => roleOf(a) !== "founder") ?? agents[0] ?? null;
+if (!bound.length) return null; // 无在线客服 -> 排队/离线留言, 不假分配
 const db = await getDb();
 let best: any = null, bestLoad = Infinity;
 for (const a of bound) {
@@ -140,6 +140,54 @@ const { data } = await (await getDb()).from("support_agents").select("*")
 return data;
 }
 
+// ---------- 接待时长/排队/离线留言/快捷回复/敏感词 ----------
+function durationText(sess: any) {
+if (!sess?.assigned_at) return "";
+const sec = Math.max(0, Math.round((Date.now() - Date.parse(sess.assigned_at)) / 1000));
+return sec >= 60 ? `${Math.floor(sec/60)}分${sec%60}秒` : `${sec}秒`;
+}
+const SENSITIVE = ["傻逼","操你妈","滚蛋","刷单","赌博","私下交易","微信转账给我","加我微信私聊","代充","外挂"];
+function maskSensitive(text: string) {
+let out = text, hit = false;
+for (const w of SENSITIVE) if (out.includes(w)) { out = out.split(w).join("***"); hit = true; }
+return { text: out, hit };
+}
+const QUICK_REPLIES: Record<string,string> = {
+"1": "您好，我先帮您查询一下，请稍等一分钟，查到马上回复您。",
+"2": "您的问题已记录，退款/补天数会按规则处理：没到账或重复支付补对应天数，退款按剩余天数比例退，处理后会在这里通知您。",
+"3": "会员开通后两个人一起生效，请回到会员页下拉刷新看天数；还没到账请把支付截图和情侣码发给我，我马上核实补上。",
+"4": "绑定方法：一人在绑定页生成配对码，另一人输入配对码即可，配对码24小时有效；乱填会报错，请核对后再试。",
+"5": "非常感谢您的理解和耐心，还有其他需要我帮忙的吗？",
+};
+async function queueInfo(sess: any) {
+if (!sess || sess.human_status !== "human" || sess.assigned_agent_id) return null;
+const { data } = await (await getDb()).from("support_sessions").select("id,created_at")
+.eq("human_status", "human").is("assigned_agent_id", null).order("created_at");
+const idx = (data ?? []).findIndex((x: any) => x.id === sess.id);
+return idx >= 0 ? idx + 1 : null;
+}
+async function anyOnlineAgent() {
+const agents = await listAgents();
+return agents.some((a: any) => a.feishu_open_id && a.accepting && roleOf(a) !== "founder");
+}
+async function assignNextQueued(agent: any) {
+if (!agent || !agent.accepting || roleOf(agent) === "founder" || !agent.feishu_open_id) return;
+const db = await getDb();
+const { count } = await db.from("support_sessions").select("id", { count: "exact", head: true })
+.eq("assigned_agent_id", agent.id).eq("human_status", "human");
+if ((count ?? 0) >= (agent.max_concurrent ?? 5)) return;
+const { data: next } = await db.from("support_sessions").select("*")
+.eq("human_status", "human").is("assigned_agent_id", null)
+.order("created_at").limit(1).maybeSingle();
+if (!next) return;
+await db.from("support_sessions").update({ assigned_agent_id: agent.id,
+agent_no: agent.agent_no, assigned_at: new Date().toISOString() }).eq("id", next.id);
+await db.from("support_messages").insert([
+{ session_id: next.id, sender: "system", content: transferCopy(agent) },
+{ session_id: next.id, sender: "agent", agent_id: agent.id, content: welcomeOf(agent) },
+]);
+if (feishuConfigured) await feishuSend(`${atAgent(agent)} 排队会话 ${next.code} 已自动分配给你（${ROLE_LABEL[roleOf(agent)]}工号${agent.agent_no}），请引用回复用户消息接待。`).catch(() => {});
+}
 // ---------- 客服工单 ----------
 const TICKET_TYPES: Record<string,string> = {
 complaint:"投诉", refund:"退款", bug:"故障", account:"账号", payment:"支付", other:"其他"};
@@ -231,10 +279,13 @@ human_status: "closed", closed_by: by, closed_at: new Date().toISOString(),
 }).eq("id", sess.id);
 await db.from("support_messages").insert({
 session_id: sess.id, sender: "system",
-content: by === "agent"
+content: (by === "agent"
 ? "人工客服已结束本次对话，感谢您的耐心等待。方便的话，请为本次服务打个分哦。"
-: "您已结束本次人工对话，感谢您的使用。方便的话，请为本次服务打个分哦。",
+: "您已结束本次人工对话，感谢您的使用。方便的话，请为本次服务打个分哦。")
++ (durationText(sess) ? `本次接待时长 ${durationText(sess)}。` : ""),
 });
+const freed = await sessionAgent(sess).catch(() => null);
+if (freed) await assignNextQueued(freed).catch(() => {});
 return { ...sess, human_status: "closed", closed_by: by };
 }
 // 3分钟超时: 转人工后/用户发消息后, 客服3分钟没回复自动结束并提示双方
@@ -323,6 +374,11 @@ try { await (await getDb()).from("support_agents")
 .update({ last_seen_at: new Date().toISOString()}).eq("id", senderAgent.id); } catch (_) {}
 }
 
+if (/^快捷回复$/.test(text) && senderAgent) {
+if (feishuConfigured) await feishuSend("快捷回复：引用用户消息回复「快捷1」到「快捷5」自动发送对应话术。\n" +
+Object.entries(QUICK_REPLIES).map(([k,v]) => `快捷${k}：${v}`).join("\n")).catch(() => {});
+return json({ ok: true, matched: true, quickList: true});
+}
 // 工单命令(客服群): 建工单 投诉 标题|描述 / 处理工单 T-xxx 处理中|已解决 说明 / 工单状态 T-xxx
 const ticketCmd = text.match(/^(建工单|工单)\s+(投诉|退款|故障|账号|支付|其他)\s+([\s\S]+)$/);
 const ticketUpdate = text.match(/^处理工单\s+(T-[0-9]{8}-[A-Z0-9]{4})\s+(处理中|已解决|已关闭|待处理)\s*([\s\S]*)$/);
@@ -462,7 +518,7 @@ return json({ ok: true, matched: false, forbidden: true});
 }
 if (sess && /^(结束对话|结束人工|结束接待)$/.test(reply)) {
 await closeHuman(sess, "agent");
-if (feishuConfigured) await feishuSend(`<at user_id="all">所有人</at> 会话 ${sess.code} 已由客服结束，用户端正在邀请评分。`).catch(() => {});
+if (feishuConfigured) await feishuSend(`<at user_id="all">所有人</at> 会话 ${sess.code} 已由客服结束（接待时长 ${durationText(sess) || "-"}），用户端正在邀请评分。`).catch(() => {});
 return json({ ok: true, matched: true, closed: true});
 }
 if (sess && sess.human_status === "closed") {
@@ -494,6 +550,9 @@ session_id: sess.id, sender: "system",
 content: transferCopy(senderAgent),
 });
 }
+const quickM = reply.match(/^\/?快捷([1-5])$/);
+if (quickM) reply = QUICK_REPLIES[quickM[1]];
+reply = maskSensitive(reply).text;
 const { error: insErr } = await (await getDb()).from("support_messages").insert({
 session_id: sess.id, sender: "agent", content: reply.slice(0, 1000),
 feishu_message_id: ev.message.message_id || null,
@@ -688,7 +747,7 @@ const b = await req.json().catch(() => ({}));
 let sess = await getSession(clean(b.sessionCode, 20), clean(b.visitorSecret, 100));
 if (!sess) return json({ error: "会话无效，请刷新重试"}, 401);
 sess = await checkHumanTimeout(sess);
-const content = clean(b.content, 1000);
+const content = maskSensitive(clean(b.content, 1000)).text;
 if (!content) return json({ error: "消息不能为空"}, 400);
 if (sess.human_status === "closed") return json({ error: "本次人工对话已结束，消息未发送。请重新转人工或提交工单。", closed: true}, 409); // 已结束拦截: 不入库不推送
 // 防刷: 同会话每分钟最多 10 条
@@ -720,7 +779,7 @@ const curAgent = await sessionAgent(sess);
 return json({ ok: true, messages: data?? [], feishuConfigured,
 humanStatus: sess.human_status || "bot", agentNo: sess.agent_no || null,
 agentName: curAgent?.display_name || null, agentRole: curAgent ? roleOf(curAgent) : null,
-rating: sess.rating ?? null});
+rating: sess.rating ?? null, queuePosition: await queueInfo(sess), duration: sess.human_status === "human" ? durationText(sess) : null});
 }
 
 if (path === "/human/start" && req.method === "POST") {
@@ -749,15 +808,19 @@ await db.from("support_messages").insert([
   content: welcomeOf(agent) },
 ]);
 } else {
+const online = await anyOnlineAgent();
+const pos = await queueInfo({ ...sess, human_status: "human", assigned_agent_id: null });
 await db.from("support_messages").insert({
 session_id: sess.id, sender: "system",
-content: "已为您转接人工客服，客服接入后会显示工号，请稍等片刻，把问题先发给我也可以。",
+content: online
+? `客服正忙，您已进入排队${pos ? "，前面还有 " + Math.max(0, pos - 1) + " 位" : ""}，轮到您会自动接入并显示工号。您可以先把问题发在这里，客服接入后会看到。`
+: "当前客服不在线，您可以先留言把问题发在这里，留言会保存，客服上线后会第一时间回复您；紧急问题也可以提交工单。",
 });
 }
 if (feishuConfigured) {
 await feishuSend(`${atAgent(agent)} 【Aimely客服】有用户转人工啦（会话 ${sess.code}${agent ? "，已分配工号 "+agent.agent_no : "，待认领"}），请引用回复用户消息接待，结束时引用回复「结束对话」。`).catch(() => {});
 }
-return json({ ok: true, agentNo: agent?.agent_no || null, agentName: agent?.display_name || null, agentRole: agent ? roleOf(agent) : null, humanStatus: "human", feishuConfigured});
+return json({ ok: true, agentNo: agent?.agent_no || null, agentName: agent?.display_name || null, agentRole: agent ? roleOf(agent) : null, humanStatus: "human", feishuConfigured, queuePosition: agent ? null : await queueInfo({ ...sess, human_status: "human", assigned_agent_id: null }), offline: !agent && !(await anyOnlineAgent())});
 }
 
 if (path === "/human/end" && req.method === "POST") {
@@ -766,7 +829,7 @@ const sess = await getSession(clean(b.sessionCode, 20), clean(b.visitorSecret, 1
 if (!sess) return json({ error: "会话无效"}, 401);
 await closeHuman(sess, "visitor");
 if (feishuConfigured) {
-await feishuSend(`<at user_id="all">所有人</at> 会话 ${sess.code} 已由用户结束人工对话，用户端正在邀请评分。`).catch(() => {});
+await feishuSend(`<at user_id="all">所有人</at> 会话 ${sess.code} 已由用户结束人工对话（接待时长 ${durationText(sess) || "-"}），用户端正在邀请评分。`).catch(() => {});
 }
 return json({ ok: true, humanStatus: "closed", agentNo: sess.agent_no || null});
 }
