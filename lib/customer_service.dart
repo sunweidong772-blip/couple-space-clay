@@ -149,8 +149,8 @@ class _State extends State<CustomerServicePage> {
     _poll = Timer.periodic(const Duration(seconds: 4), (_) => _pollHuman());
   }
 
-  Future<void> _pollHuman() async {
-    if ((!_humanMode && !_ratingMode) || _sessionCode == null) return;
+  Future<void> _pollHuman({bool force = false}) async {
+    if ((!force && !_humanMode && !_ratingMode) || _sessionCode == null) return;
     try {
       final uri = Uri.parse('$_supportApi/messages').replace(queryParameters: {
         'sessionCode': _sessionCode!,
@@ -178,6 +178,9 @@ class _State extends State<CustomerServicePage> {
         if (id > 0 && !_seenIds.add(id)) continue; // 客户端再去重一层
         if (m['sender'] == 'agent') {
           _msgs.add(_Msg('${m['content']}', _Kind.human, id: id));
+          changed = true;
+        } else if (m['sender'] == 'bot') {
+          _msgs.add(_Msg('${m['content']}', _Kind.bot, id: id));
           changed = true;
         } else if (m['sender'] == 'system') {
           _msgs.add(_Msg('${m['content']}', _Kind.system, id: id));
@@ -347,7 +350,7 @@ class _State extends State<CustomerServicePage> {
           _Kind.system));
     });
     _startPoll();
-    _pollHuman();
+    await _pollHuman(force: true); // 拉小me工单提醒气泡(服务端 bot 消息)
     _toBottom();
   }
 

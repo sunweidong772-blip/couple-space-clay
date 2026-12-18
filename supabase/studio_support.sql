@@ -13,11 +13,17 @@ create table if not exists public.support_sessions (
 create table if not exists public.support_messages (
   id bigint generated always as identity primary key,
   session_id uuid not null references public.support_sessions(id) on delete cascade,
-  sender text not null check (sender in ('visitor','agent','system')),
+  sender text not null check (sender in ('visitor','agent','system','bot')),
   content text not null check (char_length(content) between 1 and 1000),
   feishu_message_id text,
   created_at timestamptz not null default now()
 );
+-- 小me(bot)消息: 工单提交提醒等以小me气泡显示
+do $$ begin
+  alter table public.support_messages drop constraint if exists support_messages_sender_check;
+  alter table public.support_messages add constraint support_messages_sender_check
+    check (sender in ('visitor','agent','system','bot'));
+exception when others then null; end $$;
 create index if not exists support_messages_session_idx on public.support_messages(session_id, id);
 create index if not exists support_messages_feishu_idx on public.support_messages(feishu_message_id);
 alter table public.support_sessions enable row level security;

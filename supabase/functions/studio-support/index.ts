@@ -801,7 +801,7 @@ Deno.serve(async (req) => {
 if (req.method === "OPTIONS") return new Response("ok", { headers: cors});
 const path = new URL(req.url).pathname.replace(/^.*studio-support/, "") || "/";
 
-if (path === "/health") return json({ ok: true, feishuConfigured});
+if (path === "/health") return json({ ok: true, feishuConfigured, smtpConfigured: !!(Deno.env.get("SMTP_USER") && (Deno.env.get("SMTP_PASS") || Deno.env.get("SMTP_PASSWORD")))});
 if (path === "/feishu/event" && req.method === "POST") return handleFeishuEvent(req);
 
 if (path === "/session" && req.method === "POST") {
@@ -988,8 +988,9 @@ sessionId: sess.id, assignedAgentId: sess.assigned_agent_id || null,
 nickname: sess.nickname, contact: clean(b.contact, 60) || sess.contact,
 contactType: clean(b.contactType, 20), contactValue: clean(b.contactValue, 80)});
 if (!t) return json({ error: "工单创建失败，请稍后再试"}, 500);
-await (await getDb()).from("support_messages").insert({ session_id: sess.id, sender: "system",
-content: `工单已提交 · ${t.ticket_no}（${TICKET_TYPES[t.type]}），客服处理后会在这里通知您。`});
+const ticketRemind = "工单收到啦，已提交给客服，24小时内处理，处理结果会通过您留的联系方式通知您，请您注意查收处理回复喔。";
+const { error: botErr } = await (await getDb()).from("support_messages").insert({ session_id: sess.id, sender: "bot", content: ticketRemind});
+if (botErr) await (await getDb()).from("support_messages").insert({ session_id: sess.id, sender: "system", content: ticketRemind});
 await notifyTicket(t, agent);
 return json({ ok: true, ticketNo: t.ticket_no, type: t.type, status: t.status});
 }
@@ -1029,11 +1030,16 @@ return json({ error: "收件邮箱/主题/正文不完整"}, 400);
 const smtpUser = Deno.env.get("SMTP_USER") || "";
 const smtpPass = Deno.env.get("SMTP_PASS") || Deno.env.get("SMTP_PASSWORD") || "";
 if (!smtpUser || !smtpPass) return json({ error: "邮件服务未配置"}, 500);
-await sendMail({ host: Deno.env.get("SMTP_HOST") || "smtp.qq.com",
+try {
+await Promise.race([sendMail({ host: Deno.env.get("SMTP_HOST") || "smtp.qq.com",
 port: Number(Deno.env.get("SMTP_PORT") || "465"), user: smtpUser, pass: smtpPass,
 from: Deno.env.get("SMTP_FROM") || smtpUser, fromName: "Aimely客服",
 to, subject, text,
-html: `<div style="font-family:sans-serif;line-height:1.8">${text.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/\n/g,"<br>")}<p>—— Aimely 小方块团队</p></div>`});
+html: `<div style="font-family:sans-serif;line-height:1.8">${text.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/\n/g,"<br>")}<p>—— Aimely 小方块团队</p></div>`}),
+new Promise((_, rej) => setTimeout(() => rej(new Error("smtp timeout 25s")), 25000))]);
+} catch (e) {
+return json({ error: "邮件发送失败：" + (e instanceof Error ? e.message : String(e)) }, 502);
+}
 const no = clean(b.ticketNo, 30);
 if (no) {
 const db = await getDb();
