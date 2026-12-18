@@ -45,3 +45,14 @@ do $$ begin
       add column if not exists notified_at timestamptz;
   end if;
 end $$;
+
+-- 收件人查询: service_role 新版密钥调 auth admin 可能失败, 走 security definer RPC
+create or replace function public.member_recipients(p_code text)
+returns text[] language sql security definer set search_path = public as $$
+  select coalesce(array_agg(distinct u.email), '{}')
+  from public.pair_codes pc
+  join auth.users u on u.id in (pc.user_id, pc.bound_user_id)
+  where pc.code = p_code and u.email is not null;
+$$;
+revoke all on function public.member_recipients(text) from public, anon, authenticated;
+grant execute on function public.member_recipients(text) to service_role;

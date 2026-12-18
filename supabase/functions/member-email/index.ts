@@ -285,17 +285,10 @@ Deno.serve(async (req: Request) => {
     if (!claimed) continue;
 
     try {
-      const { data: pair } = await admin
-        .from("pair_codes")
-        .select("user_id, bound_user_id")
-        .eq("code", row.couple_code)
-        .maybeSingle();
-      const ids = [pair?.user_id, pair?.bound_user_id].filter(Boolean);
-      const emails: string[] = [];
-      for (const id of ids) {
-        const { data } = await admin.auth.admin.getUserById(id as string);
-        if (data?.user?.email) emails.push(data.user.email);
-      }
+      const { data: recips } = await admin.rpc("member_recipients", {
+        p_code: row.couple_code,
+      });
+      const emails: string[] = Array.isArray(recips) ? recips : [];
       if (!emails.length) throw new Error("no recipient");
       const content = mailContent(
         row.plan as string,
