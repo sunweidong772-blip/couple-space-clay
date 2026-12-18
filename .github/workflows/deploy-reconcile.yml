@@ -63,6 +63,7 @@ jobs:
           PYEOF
           curl -fsSL https://supabase.com/install.sh 2>/dev/null | sh 2>/dev/null || true
           which supabase || npm i -g supabase >/dev/null 2>&1 || true
+          supabase secrets set --yes --project-ref "$PROJECT_REF" RECONCILE_SECRET="$SUPABASE_SERVICE_ROLE_KEY"
           supabase functions deploy aimely-reconcile --yes --no-verify-jwt --project-ref "$PROJECT_REF"
       - name: Run reconcile (auto grant missing / revoke refunded)
         run: |

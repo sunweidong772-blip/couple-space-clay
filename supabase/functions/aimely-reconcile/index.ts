@@ -32,7 +32,7 @@ async function handler(req){
   const env=(typeof Deno!=='undefined'&&Deno.env)?Deno.env.toObject():{};
   env.SUPABASE_URL=env.SUPABASE_URL||'https://jduouhfpbcocthcgrvhd.supabase.co';
   const auth=req.headers.get('Authorization')||'';
-  if(!env.SUPABASE_SERVICE_ROLE_KEY||auth!=='Bearer '+env.SUPABASE_SERVICE_ROLE_KEY)
+  if(!env.SUPABASE_SERVICE_ROLE_KEY||(auth!=='Bearer '+env.SUPABASE_SERVICE_ROLE_KEY&&auth!=='Bearer '+(env.RECONCILE_SECRET||'\0')))
     return json({ok:false,msg:'unauthorized'},401);
   const out={checked:0,granted:[],revoked:[],errors:[]};
   try{
