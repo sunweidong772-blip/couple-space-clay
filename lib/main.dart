@@ -6534,13 +6534,6 @@ class MinePage extends StatelessWidget {
                         onTap: () => push(context, const CustomerServicePage()),
                       ),
                       CuteListTile(
-                        leading: const StickerIcon('support', size: 52),
-                        title: const Text('联系我们'),
-                        subtitle: const Text('官方 QQ 群 1109731425 · 客服邮箱'),
-                        trailing: const StickerIcon('chevron', size: 26, bare: true),
-                        onTap: () => push(context, const AboutPage()),
-                      ),
-                      CuteListTile(
                         leading: const StickerIcon('cube', size: 52),
                         title: const Text('关于与开源许可'),
                         subtitle: const Text('Aimely v$appVersion · 主要开源组件'),
@@ -7416,6 +7409,8 @@ class AboutPage extends StatelessWidget {
                     style: TextStyle(color: subInk, height: 1.5)),
                 SizedBox(height: 6),
                 Text('官方 QQ 群：1109731425',
+                    style: TextStyle(color: subInk, height: 1.5)),
+                Text('客服邮箱：2991792152@qq.com',
                     style: TextStyle(color: subInk, height: 1.5)),
                 Text('来群里反馈问题、提想法，第一时间收到新版本消息。',
                     style: TextStyle(

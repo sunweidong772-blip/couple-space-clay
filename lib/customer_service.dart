@@ -34,14 +34,13 @@ Future<String> _visitorId() async {
   return id;
 }
 
+/// 客服承载页：App WebView 无域名，直接加载对话平台会被可信域名
+/// 白名单拦截（真机 v1.5.29 报「当前页面域名未在可信域名白名单中」）。
+/// 改为加载已加白名单的 github.io 域名下 cs.html，由它内嵌全屏会话。
 Uri _sessionUri(String visitorId) => Uri.https(
-      'chatbot.weixin.qq.com',
-      '/sdk_webapp/auth/$aimelyCsAppId',
-      {
-        'openid': visitorId,
-        'robotName': aimelyCsRobotName,
-        'mode': 'fullscreen',
-      },
+      'sunweidong772-blip.github.io',
+      '/couple-space-clay/cs.html',
+      {'openid': visitorId},
     );
 
 class CustomerServicePage extends StatefulWidget {
