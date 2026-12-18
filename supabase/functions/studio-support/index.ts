@@ -99,6 +99,7 @@ const canAccessSession = (a: any, sess: any) =>
   !!a && (isManager(a) || !sess.assigned_agent_id || sess.assigned_agent_id === a.id);
 const canAccessTicket = (a: any, t: any) =>
   !!a && (isManager(a) || !t.assigned_agent_id || t.assigned_agent_id === a.id);
+const TAKEOVER_APOLOGY = "很抱歉我的同事未能解决您的问题，接下来由我继续为您服务，一定帮您处理好。请您稍等一分钟，我先看下您的问题；如方便，也请您再简单描述一下。";
 const transferCopy = (agent: any) =>
 `您的会话已由${ROLE_LABEL[roleOf(agent)]}[工号${agent.agent_no}]接起，接下来由 ta 继续为您服务，请您放心。`;
 function welcomeOf(agent: any) {
@@ -397,6 +398,10 @@ if (sess.human_status === "closed") {
 if (feishuConfigured) await feishuSend(`会话 ${sess.code} 已结束，不能接入。用户重新转人工后会生成新接待。`).catch(() => {});
 return json({ ok: true, matched: true, closed: true});
 }
+if (sess.human_status === "human" && sess.assigned_agent_id === senderAgent.id) {
+if (feishuConfigured) await feishuSend(`会话 ${sess.code} 已由你（${ROLE_LABEL[roleOf(senderAgent)]}工号${senderAgent.agent_no}）接待，不能重复接起。直接引用回复用户消息即可。`).catch(() => {});
+return json({ ok: true, matched: false, alreadyAssigned: true});
+}
 if (!canAccessSession(senderAgent, sess)) {
 if (feishuConfigured) await feishuSend(`会话 ${sess.code} 已由工号 ${sess.agent_no || "-"} 接待，普通客服不能接入他人会话。解决不了请负责人引用回复「转接 1314」转创始人。`).catch(() => {});
 return json({ ok: true, matched: false, forbidden: true});
@@ -414,7 +419,7 @@ await db2.from("support_messages").insert([
 { session_id: sess.id, sender: "system",
   content: transferCopy(senderAgent) },
 { session_id: sess.id, sender: "agent", agent_id: senderAgent.id,
-  content: welcomeOf(senderAgent) },
+  content: prevAgent ? TAKEOVER_APOLOGY : welcomeOf(senderAgent) },
 ]);
 if (feishuConfigured) await feishuSend(`${atAgent(senderAgent)} 会话 ${sess.code} 已由${ROLE_LABEL[roleOf(senderAgent)]}工号 ${senderAgent.agent_no} 接入${prevNo && prevNo !== senderAgent.agent_no ? "（原工号 "+prevNo+"）" : ""}，引用回复用户消息即可接待。`).catch(() => {});
 if (feishuConfigured && prevAgent) await feishuSend(`${atAgent(prevAgent)} 【强行接入提醒】会话 ${sess.code} 已被${ROLE_LABEL[roleOf(senderAgent)]}工号 ${senderAgent.agent_no} 强行接入，你已退出本次接待，请立即停止回复该用户（回复会被系统拦截、不会送达），后续由接入人全权处理。`).catch(() => {});
@@ -445,7 +450,7 @@ assigned_at: new Date().toISOString(), closed_by: null, closed_at: null,
 await db3.from("support_messages").insert([
 { session_id: sess.id, sender: "system",
   content: transferCopy(target) },
-{ session_id: sess.id, sender: "agent", agent_id: target.id, content: welcomeOf(target) },
+{ session_id: sess.id, sender: "agent", agent_id: target.id, content: TAKEOVER_APOLOGY },
 ]);
 if (feishuConfigured) await feishuSend(`${atAgent(target)} 会话 ${sess.code} 已转接给你（${ROLE_LABEL[roleOf(target)]}工号 ${target.agent_no}），请引用回复用户消息接待。`).catch(() => {});
 return json({ ok: true, matched: true, transferred: true, agentNo: target.agent_no});
