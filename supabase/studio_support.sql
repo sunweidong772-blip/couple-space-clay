@@ -308,7 +308,7 @@ begin
   if not public._is_admin() then raise exception 'NOT_ADMIN'; end if;
   return jsonb_build_object(
     'agents', coalesce((select jsonb_agg(row_to_json(t) order by t.agent_no) from (
-      select a.id, a.agent_no, a.display_name, a.role, a.feishu_open_id, a.status,
+      select a.id, a.agent_no, a.display_name, a.role, a.presence, a.feishu_open_id, a.status,
              a.accepting, a.max_concurrent, a.note, a.bound_at, a.last_seen_at,
              (a.bind_code_hash is not null) as has_bind_code,
              (select count(*) from public.support_sessions s
@@ -467,3 +467,7 @@ exception when unique_violation then
   raise exception 'AGENT_NO_OR_FEISHU_TAKEN_OR_FOUNDER_EXISTS';
 end $$;
 grant execute on function public.admin_save_agent(uuid,text,text,text,text,boolean,int,text,boolean,text) to authenticated;
+
+-- 客服在线状态: online 在线接单 / busy 忙碌(跳过分配) / offline 下线(离线留言)
+alter table public.support_agents add column if not exists presence text not null default 'online'
+  check (presence in ('online','busy','offline'));

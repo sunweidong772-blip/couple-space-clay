@@ -115,7 +115,7 @@ return `您好，我是 Aimely 官方客服，工号 ${agent.agent_no}。很高�
 // 无人绑定时退回首位启用非总经理客服(兼容迁移期)
 async function pickAgent() {
 const agents = await listAgents();
-const bound = agents.filter((a: any) => a.feishu_open_id && a.accepting && roleOf(a) !== "founder");
+const bound = agents.filter((a: any) => a.feishu_open_id && a.accepting && roleOf(a) !== "founder" && (a.presence || "online") === "online");
 if (!bound.length) return null; // 无在线客服 -> 排队/离线留言, 不假分配
 const db = await getDb();
 let best: any = null, bestLoad = Infinity;
@@ -168,10 +168,10 @@ return idx >= 0 ? idx + 1 : null;
 }
 async function anyOnlineAgent() {
 const agents = await listAgents();
-return agents.some((a: any) => a.feishu_open_id && a.accepting && roleOf(a) !== "founder");
+return agents.some((a: any) => a.feishu_open_id && a.accepting && roleOf(a) !== "founder" && (a.presence || "online") === "online");
 }
 async function assignNextQueued(agent: any) {
-if (!agent || !agent.accepting || roleOf(agent) === "founder" || !agent.feishu_open_id) return;
+if (!agent || !agent.accepting || roleOf(agent) === "founder" || !agent.feishu_open_id || (agent.presence || "online") !== "online") return;
 const db = await getDb();
 const { count } = await db.from("support_sessions").select("id", { count: "exact", head: true })
 .eq("assigned_agent_id", agent.id).eq("human_status", "human");
@@ -374,6 +374,15 @@ try { await (await getDb()).from("support_agents")
 .update({ last_seen_at: new Date().toISOString()}).eq("id", senderAgent.id); } catch (_) {}
 }
 
+const presenceM = text.match(/^(上线|忙碌|下线)$/);
+if (presenceM && senderAgent) {
+const presence = { "上线": "online", "忙碌": "busy", "下线": "offline" }[presenceM[1]];
+await (await getDb()).from("support_agents").update({ presence,
+last_seen_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", senderAgent.id);
+if (feishuConfigured) await feishuSend(`${ROLE_LABEL[roleOf(senderAgent)]}工号${senderAgent.agent_no} 状态已切换为${presenceM[1]}${presence === "online" ? "，开始接单" : presence === "busy" ? "，新会话不再分配给你" : "，用户转人工将排队/离线留言"}。`).catch(() => {});
+if (presence === "online") await assignNextQueued({ ...senderAgent, presence }).catch(() => {});
+return json({ ok: true, matched: true, presence });
+}
 if (/^快捷回复$/.test(text) && senderAgent) {
 if (feishuConfigured) await feishuSend("快捷回复：引用用户消息回复「快捷1」到「快捷5」自动发送对应话术。\n" +
 Object.entries(QUICK_REPLIES).map(([k,v]) => `快捷${k}：${v}`).join("\n")).catch(() => {});

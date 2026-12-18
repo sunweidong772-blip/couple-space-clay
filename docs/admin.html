@@ -214,7 +214,7 @@ async function loadAgents(){try{
  $('agents').innerHTML='<tr><th>工号</th><th>姓名</th><th>权限</th><th>飞书绑定</th><th>状态</th><th>在接/上限</th><th>累计会话</th><th>评分</th><th>最近活跃</th><th>操作</th></tr>'+
   r.agents.map((a,i)=>`<tr><td><b>${esc(a.agent_no)}</b></td><td>${esc(a.display_name)}</td><td>${({founder:'创始人',chief:'首席客服',director:'总监',supervisor:'主管',senior:'高级客服',agent:'普通客服'})[a.role]||a.role}</td>
    <td>${a.feishu_open_id?'已绑定':'未绑定'+(a.has_bind_code?'（绑定码已生成）':'')}</td>
-   <td>${a.status==='active'?(a.accepting?'启用·接单中':'启用·暂停接单'):'已停用'}</td>
+   <td>${a.status==='active'?({online:'在线接单',busy:'忙碌',offline:'下线'})[a.presence||'online']+(a.accepting?'':'·暂停接单'):'已停用'}</td>
    <td>${a.active_sessions}/${a.max_concurrent}</td><td>${a.total_sessions}</td>
    <td>${a.rating_count?('★'+a.avg_rating+'（'+a.rating_count+'评）'):'—'}</td>
    <td>${(a.last_seen_at||'').slice(0,16).replace('T',' ')||'—'}</td>
