@@ -36,7 +36,7 @@ jobs:
             order by pc.updated_at desc nulls last limit 20) x
           union all
           select 'redeem_used_recent', jsonb_agg(row_to_json(x))::text from (
-            select days, plan, used_at, used_by_couple_code, created_at
+            select days, plan, used_at, used_couple_code, created_at
             from public.redeem_codes where used_at is not null
             order by used_at desc limit 20) x
           union all
