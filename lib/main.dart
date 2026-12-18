@@ -236,6 +236,19 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   final List<Map<String, dynamic>> myTrack = [];
   final List<Map<String, dynamic>> partnerTrack = [];
   bool partnerOnline = false;
+  int partnerStatusAt = 0; // 对方状态(电量/步数/WiFi/天气/位置)真实采集上报时间
+  /// 数据新鲜度标注: 不拿旧值冒充实时, 过期明说等待同步
+  String get partnerStatusFreshLabel {
+    if (!bound) return '绑定后显示';
+    if (partnerStatusAt <= 0) return '等待对方同步真实状态…';
+    final t = DateTime.fromMillisecondsSinceEpoch(partnerStatusAt);
+    final hh = '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+    final ageSec =
+        (DateTime.now().millisecondsSinceEpoch - partnerStatusAt) ~/ 1000;
+    if (ageSec < 90) return '状态实时更新于 $hh';
+    if (ageSec < 180) return '状态更新于 $hh';
+    return '状态更新于 $hh · 已${ageSec ~/ 60}分钟未更新，等待对方同步';
+  }
   bool syncConnected = false;
   int lastPartnerAt = 0; // 最近收到对方消息时间, 超90秒判离线
   bool rtConnected = false; // Supabase 备用通道是否连通
@@ -2055,6 +2068,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         final sts = (m['ts'] as num?)?.toInt() ?? 0;
         if (sts > 0 && sts < _lastPartnerStatusTs) break;
         if (sts > _lastPartnerStatusTs) _lastPartnerStatusTs = sts;
+        partnerStatusAt = sts > 0 ? sts : DateTime.now().millisecondsSinceEpoch;
         _onConsentMap(m['consent']);
         if (m['checkins'] is List) {
           final before = partnerCheckins.length;
@@ -3608,6 +3622,10 @@ class HomePage extends StatelessWidget {
                                     : '对方天气'),
                           ],
                         ),
+                        const SizedBox(height: 8),
+                        Text(s.partnerStatusFreshLabel,
+                            style: const TextStyle(
+                                color: subInk, fontSize: 11)),
                       ],
                     ),
                   ),
@@ -4734,7 +4752,7 @@ class LocationPage extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  '电量 ${Store.I.partnerBattery ?? '--'}%${Store.I.partnerCharging ? ' 充电中' : ''} · WiFi：${Store.I.partnerWifiLabel}',
+                  '电量 ${Store.I.partnerBattery ?? '--'}%${Store.I.partnerCharging ? ' 充电中' : ''} · WiFi：${Store.I.partnerWifiLabel}\n${Store.I.partnerStatusFreshLabel}',
                   style: const TextStyle(color: subInk),
                 ),
                 const SizedBox(height: 14),
@@ -4748,10 +4766,32 @@ class LocationPage extends StatelessWidget {
                             toast(context, '还没收到对方位置：双方绑定并在授权中心开定位后自动同步');
                             return;
                           }
-                          final uri = Uri.parse(
-                              'geo:${st.partnerLat},${st.partnerLng}?q=${st.partnerLat},${st.partnerLng}(${st.displayTa})');
-                          if (!await launchUrl(uri)) {
-                            toast(context, '打不开地图应用');
+                          // 真调起地图导航: 高德→百度→系统地图→网页地图→复制坐标
+                          // 旧版只发 geo: 且没指定外部打开, 多数手机点了没反应
+                          final lat = st.partnerLat!, lng = st.partnerLng!;
+                          final name = Uri.encodeComponent(st.displayTa);
+                          final candidates = [
+                            'androidamap://navi?sourceApplication=Aimely&lat=$lat&lon=$lng&dev=1&style=2',
+                            'baidumap://map/direction?destination=latlng:$lat,$lng|name:$name&coord_type=wgs84&mode=driving',
+                            'geo:$lat,$lng?q=$lat,$lng($name)',
+                            'https://uri.amap.com/navigation?to=$lng,$lat,$name&mode=car&coordinate=wgs84&callnative=1',
+                          ];
+                          var opened = false;
+                          for (final c in candidates) {
+                            try {
+                              if (await launchUrl(Uri.parse(c),
+                                  mode: LaunchMode.externalApplication)) {
+                                opened = true;
+                                break;
+                              }
+                            } catch (_) {}
+                          }
+                          if (!opened) {
+                            await Clipboard.setData(
+                                ClipboardData(text: '$lat,$lng'));
+                            if (context.mounted) {
+                              toast(context, '没找到地图应用，坐标已复制：$lat,$lng');
+                            }
                           }
                         },
                         icon: 'pin',
