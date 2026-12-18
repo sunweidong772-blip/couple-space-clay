@@ -45,7 +45,7 @@ class CustomerServicePage extends StatefulWidget {
 
 class _State extends State<CustomerServicePage> {
   final _msgs = <_Msg>[
-    _Msg('嗨，我是 Aimely 小客服。绑定、打卡、会员、定位，哪里卡住都可以问我哦', false),
+    _Msg('嗨，我是 Aimely 客服小me，陪你把每一天都过成纪念日。绑定、打卡、会员、定位，哪里卡住都可以问我，回复转人工就能找到真人哦。', false),
   ];
   final _input = TextEditingController();
   final _scroll = ScrollController();
@@ -90,7 +90,7 @@ class _State extends State<CustomerServicePage> {
         });
       } else {
         setState(() => _msgs.add(_Msg(
-            '小客服暂时没接上，点右上角转人工，或者进官方 QQ 群 $aimelyOfficialGroup 找真人哦',
+            '小me暂时没接上，点右上角转人工，或者进官方 QQ 群 $aimelyOfficialGroup 找真人哦',
             false)));
       }
     } catch (_) {
@@ -168,22 +168,18 @@ class _State extends State<CustomerServicePage> {
                   width: 58,
                   height: 58,
                   decoration: BoxDecoration(
-                      color: cutePinkSoft,
                       shape: BoxShape.circle,
                       border: Border.all(color: cuteInk, width: 2.2)),
-                  child: const Center(
-                      child: Text('A',
-                          style: TextStyle(
-                              fontFamily: 'ZCOOLKuaiLe',
-                              fontSize: 30,
-                              color: cutePink))),
+                  child: ClipOval(
+                      child: Image.asset('assets/cs_xiaome_avatar.png',
+                          fit: BoxFit.cover)),
                 ),
                 const SizedBox(width: 14),
                 const Expanded(
                   child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Aimely 小客服',
+                        Text('Aimely 客服小me',
                             style: TextStyle(
                                 fontFamily: 'ZCOOLKuaiLe',
                                 fontSize: 21,
@@ -194,7 +190,7 @@ class _State extends State<CustomerServicePage> {
                                 fontSize: 14,
                                 color: cuteSub)),
                         SizedBox(height: 4),
-                        Text('欢迎来到 Aimely，陪你把每一天都过成纪念日',
+                        Text('陪你把每一天都过成纪念日',
                             style: TextStyle(
                                 fontFamily: 'ZCOOLKuaiLe',
                                 fontSize: 14,
@@ -212,7 +208,7 @@ class _State extends State<CustomerServicePage> {
                   if (i == _msgs.length) {
                     return const Padding(
                       padding: EdgeInsets.only(top: 6),
-                      child: Text('叮咚，正在转接 Aimely 小客服…',
+                      child: Text('叮咚，正在转接 Aimely 客服小me…',
                           style: TextStyle(
                               fontFamily: 'ZCOOLKuaiLe',
                               fontSize: 14,
@@ -223,7 +219,27 @@ class _State extends State<CustomerServicePage> {
                   return Align(
                     alignment:
                         m.mine ? Alignment.centerRight : Alignment.centerLeft,
-                    child: Container(
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (!m.mine) ...[
+                          Container(
+                            width: 38,
+                            height: 38,
+                            margin: const EdgeInsets.only(right: 8, top: 2),
+                            decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border:
+                                    Border.all(color: cuteInk, width: 2)),
+                            child: ClipOval(
+                                child: Image.asset(
+                                    'assets/cs_xiaome_avatar.png',
+                                    fit: BoxFit.cover)),
+                          ),
+                        ],
+                        Flexible(
+                          child: Container(
                       margin: const EdgeInsets.only(bottom: 14),
                       padding: const EdgeInsets.symmetric(
                           horizontal: 16, vertical: 12),
@@ -249,6 +265,9 @@ class _State extends State<CustomerServicePage> {
                               fontSize: 17,
                               height: 1.45,
                               color: m.mine ? Colors.white : cuteInk)),
+                          ),
+                        ),
+                      ],
                     ),
                   );
                 },
@@ -305,7 +324,7 @@ class _State extends State<CustomerServicePage> {
                         fontSize: 17,
                         color: cuteInk),
                     decoration: const InputDecoration(
-                        hintText: '问问小客服…',
+                        hintText: '问问小me…',
                         hintStyle: TextStyle(
                             fontFamily: 'ZCOOLKuaiLe', color: cuteSub),
                         border: InputBorder.none),
@@ -372,7 +391,7 @@ class _HumanState extends State<_HumanPage> {
         ),
         body: _c == null
             ? const Center(
-                child: Text('叮咚，正在转接 Aimely 小客服…',
+                child: Text('叮咚，正在转接 Aimely 客服小me…',
                     style: TextStyle(fontFamily: 'ZCOOLKuaiLe')))
             : WebViewWidget(controller: _c!),
       );
