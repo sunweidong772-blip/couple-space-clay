@@ -66,6 +66,16 @@ content: JSON.stringify({ text}),
 const d = await r.json();
 return d?.data?.message_id?? null;
 }
+async function rememberFeishuRef(fid: string | null, sessionId: string | null, ticketId: string | null = null) {
+if (!fid) return;
+try { await (await getDb()).from("support_feishu_refs").upsert({
+feishu_message_id: fid, session_id: sessionId, ticket_id: ticketId}); } catch (_) {}
+}
+async function feishuNotify(text: string, sessionId: string | null, ticketId: string | null = null) {
+const fid = await feishuSend(text).catch(() => null);
+await rememberFeishuRef(fid, sessionId, ticketId);
+return fid;
+}
 async function pushToFeishu(sess: any, content: string, msgId: number) {
 if (!feishuConfigured) return;
 try {
@@ -74,6 +84,7 @@ const text = `${atAgent(agent)} 【Aimely客服${sess.agent_no ? "·工号"+sess
 (sess.contact? `（联系方式：${sess.contact}）`: "") +
 `\n${content}\n—— 回复方法：引用回复这条消息，或发「#${sess.code} 你的回复」；结束对话请引用回复「结束对话」` ;
 const fid = await feishuSend(text);
+await rememberFeishuRef(fid, sess.id);
 if (fid) await (await getDb()).from("support_messages").update({ feishu_message_id: fid}).eq("id", msgId);
 } catch (_) { /* 推送失败不影响入库 */}
 }
@@ -116,7 +127,11 @@ return `您好，我是 Aimely 官方客服，工号 ${agent.agent_no}。很高�
 // 无人绑定时退回首位启用非总经理客服(兼容迁移期)
 async function pickAgent() {
 const agents = await listAgents();
-const bound = agents.filter((a: any) => a.feishu_open_id && a.accepting && roleOf(a) !== "founder" && (a.presence || "online") === "online");
+let bound = agents.filter((a: any) => a.feishu_open_id && a.accepting && roleOf(a) !== "founder" && (a.presence || "online") === "online");
+if (!bound.length) {
+  // 现在只有创始人一个客服时创始人兜底接待(绑定前也算, 通知 @所有人, 引用回复可接起), 不误报不在线
+  bound = agents.filter((a: any) => a.accepting && roleOf(a) === "founder" && (a.presence || "online") === "online");
+}
 if (!bound.length) return null; // 无在线客服 -> 排队/离线留言, 不假分配
 const db = await getDb();
 let best: any = null, bestLoad = Infinity;
@@ -169,10 +184,11 @@ return idx >= 0 ? idx + 1 : null;
 }
 async function anyOnlineAgent() {
 const agents = await listAgents();
-return agents.some((a: any) => a.feishu_open_id && a.accepting && roleOf(a) !== "founder" && (a.presence || "online") === "online");
+return agents.some((a: any) => a.accepting && (a.presence || "online") === "online"
+  && (a.feishu_open_id || roleOf(a) === "founder"));
 }
 async function assignNextQueued(agent: any) {
-if (!agent || !agent.accepting || roleOf(agent) === "founder" || !agent.feishu_open_id || (agent.presence || "online") !== "online") return;
+if (!agent || !agent.accepting || !agent.feishu_open_id || (agent.presence || "online") !== "online") return;
 const db = await getDb();
 const { count } = await db.from("support_sessions").select("id", { count: "exact", head: true })
 .eq("assigned_agent_id", agent.id).eq("human_status", "human");
@@ -187,7 +203,7 @@ await db.from("support_messages").insert([
 { session_id: next.id, sender: "system", content: transferCopy(agent) },
 { session_id: next.id, sender: "agent", agent_id: agent.id, content: welcomeOf(agent) },
 ]);
-if (feishuConfigured) await feishuSend(`${atAgent(agent)} 排队会话 ${next.code} 已自动分配给你（${ROLE_LABEL[roleOf(agent)]}工号${agent.agent_no}），请引用回复用户消息接待。`).catch(() => {});
+if (feishuConfigured) await feishuNotify(`${atAgent(agent)} 排队会话 ${next.code} 已自动分配给你（${ROLE_LABEL[roleOf(agent)]}工号${agent.agent_no}），请引用回复用户消息接待。`, next.id);
 }
 // ---------- 客服工单 ----------
 const TICKET_TYPES: Record<string,string> = {
@@ -232,9 +248,10 @@ return null;
 }
 async function notifyTicket(t: any, agent: any) {
 if (!feishuConfigured || !t) return;
-await feishuSend(`${atAgent(agent)} 【Aimely工单】${t.ticket_no} · ${TICKET_TYPES[t.type]||t.type} · ${t.title}` +
+await feishuNotify(`${atAgent(agent)} 【Aimely工单】${t.ticket_no} · ${TICKET_TYPES[t.type]||t.type} · ${t.title}` +
 (t.description ? `\n${t.description}` : "") +
-`\n状态：待处理。群里发「处理工单 ${t.ticket_no} 处理中/已解决 处理说明」更新，或在后台处理。`).catch(()=>{});
+`\n状态：待处理。引用回复这条消息发「处理中」或「已解决 处理说明」即可更新，也可发「处理工单 ${t.ticket_no} 处理中/已解决 处理说明」，或在后台处理。`,
+t.session_id || null, t.id);
 }
 // 自动建单: 访客消息命中投诉/退款等关键词, 同会话同类型只建一张未结工单
 async function autoTicketFromMessage(sess: any, content: string) {
@@ -389,6 +406,38 @@ if (feishuConfigured) await feishuSend("快捷回复：引用用户消息回复�
 Object.entries(QUICK_REPLIES).map(([k,v]) => `快捷${k}：${v}`).join("\n")).catch(() => {});
 return json({ ok: true, matched: true, quickList: true});
 }
+// 引用工单通知直接发「已解决/处理中 说明」: 按引用映射定位工单
+const quotedStatus = text.match(/^(处理中|已解决|已关闭|待处理)(?:[\s:：，,]+([\s\S]*))?$/);
+if (quotedStatus && ev.message.parent_id) {
+const dbq = await getDb();
+let { data: ref } = await dbq.from("support_feishu_refs").select("ticket_id,session_id")
+.eq("feishu_message_id", ev.message.parent_id).maybeSingle();
+let qt: any = null;
+if (ref?.ticket_id) qt = (await dbq.from("support_tickets").select("*").eq("id", ref.ticket_id).maybeSingle()).data;
+if (!qt) qt = (await dbq.from("support_tickets").select("*").eq("feishu_message_id", ev.message.parent_id).maybeSingle()).data;
+if (qt) {
+const agentsQ = await listAgents();
+if ((!senderAgent || senderAgent.status !== "active") && agentsQ.some((a: any) => a.feishu_open_id)) {
+if (feishuConfigured) await feishuSend("你还没绑定客服工号，不能处理工单。请先在后台生成绑定码，群里发「绑定客服 绑定码」。").catch(()=>{});
+return json({ ok: true, matched: false, unbound: true});
+}
+if (senderAgent && !canAccessTicket(senderAgent, qt)) {
+if (feishuConfigured) await feishuSend(`工单 ${qt.ticket_no} 由其他客服负责，普通客服不能处理。请负责人处理，或请主管以上/创始人介入。`).catch(()=>{});
+return json({ ok: true, matched: false, forbidden: true});
+}
+const statusMapQ: Record<string,string> = {待处理:"open",处理中:"processing",已解决:"resolved",已关闭:"closed"};
+const noteQ = (quotedStatus[2] || "").trim();
+await dbq.from("support_tickets").update({ status: statusMapQ[quotedStatus[1]],
+resolution: noteQ || qt.resolution,
+assigned_agent_id: qt.assigned_agent_id || senderAgent?.id || null,
+resolved_at: (quotedStatus[1] === "已解决" || quotedStatus[1] === "已关闭") ? new Date().toISOString() : null,
+updated_at: new Date().toISOString()}).eq("id", qt.id);
+if (qt.session_id) await dbq.from("support_messages").insert({ session_id: qt.session_id, sender: "system",
+content: `您的工单 ${qt.ticket_no} 状态更新为「${quotedStatus[1]}」${noteQ ? "："+noteQ : ""}`});
+if (feishuConfigured) await feishuNotify(`工单 ${qt.ticket_no} 已更新为${quotedStatus[1]}。`, qt.session_id || null, qt.id);
+return json({ ok: true, matched: true, ticketNo: qt.ticket_no, status: statusMapQ[quotedStatus[1]]});
+}
+}
 // 工单命令(客服群): 建工单 投诉 标题|描述 / 处理工单 T-xxx 处理中|已解决 说明 / 工单状态 T-xxx
 const ticketCmd = text.match(/^(建工单|工单)\s+(投诉|退款|故障|账号|支付|其他)\s+([\s\S]+)$/);
 const ticketUpdate = text.match(/^处理工单\s+(T-[0-9]{8}-[A-Z0-9]{4})\s+(处理中|已解决|已关闭|待处理)\s*([\s\S]*)$/);
@@ -446,9 +495,27 @@ if (m) {
 reply = m[2].trim();
 sess = (await (await getDb()).from("support_sessions").select("*").eq("code", m[1]).maybeSingle()).data;
 } else if (ev.message.parent_id) {
-const { data: orig} = await (await getDb()).from("support_messages")
+const dbL = await getDb();
+const { data: orig} = await dbL.from("support_messages")
 .select("session_id").eq("feishu_message_id", ev.message.parent_id).maybeSingle();
-if (orig) sess = (await (await getDb()).from("support_sessions").select("*").eq("id", orig.session_id).maybeSingle()).data;
+let sid = orig?.session_id || null;
+if (!sid) {
+const { data: ref } = await dbL.from("support_feishu_refs").select("session_id,ticket_id")
+.eq("feishu_message_id", ev.message.parent_id).maybeSingle();
+sid = ref?.session_id || null;
+if (!sid && ref?.ticket_id) {
+const { data: tk } = await dbL.from("support_tickets").select("session_id").eq("id", ref.ticket_id).maybeSingle();
+sid = tk?.session_id || null;
+}
+}
+if (sid) sess = (await dbL.from("support_sessions").select("*").eq("id", sid).maybeSingle()).data;
+}
+// 只有创始人且未绑定时: 群里引用回复者按创始人兜底认领(绑定后自动切回按 open_id 认人)
+if (sess && !senderAgent) {
+const agentsF = await listAgents();
+if (!agentsF.some((a: any) => a.feishu_open_id)) {
+senderAgent = agentsF.find((a: any) => roleOf(a) === "founder") || null;
+}
 }
 // 已有客服完成绑定后, 未绑定/已停用成员不能冒充客服回复或结束会话
 if (sess && (!senderAgent || senderAgent.status !== "active")) {
@@ -828,7 +895,7 @@ content: online
 });
 }
 if (feishuConfigured) {
-await feishuSend(`${atAgent(agent)} 【Aimely客服】有用户转人工啦（会话 ${sess.code}${agent ? "，已分配工号 "+agent.agent_no : "，待认领"}），请引用回复用户消息接待，结束时引用回复「结束对话」。`).catch(() => {});
+await feishuNotify(`${atAgent(agent)} 【Aimely客服】有用户转人工啦（会话 ${sess.code}${agent ? "，已分配工号 "+agent.agent_no : "，待认领"}），请引用回复这条消息接待，结束时引用回复「结束对话」。`, sess.id);
 }
 return json({ ok: true, agentNo: agent?.agent_no || null, agentName: agent?.display_name || null, agentRole: agent ? roleOf(agent) : null, humanStatus: "human", feishuConfigured, queuePosition: agent ? null : await queueInfo({ ...sess, human_status: "human", assigned_agent_id: null }), offline: !agent && !(await anyOnlineAgent())});
 }

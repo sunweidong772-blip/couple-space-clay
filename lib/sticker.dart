@@ -8,7 +8,7 @@ import 'package:flutter/material.dart';
 // 辅助色(黄/紫/绿/蓝)按主题色相整体旋转: 换主题时卡片/贴纸/气泡
 // 一起换色系, 不再只有按钮变色、满屏还是粉黄紫绿旧配色。
 class AimelyPalette {
-  static Color accent = const Color(0xFFF06A93);
+  static Color accent = AimelyPalette.accent;
   static Color accentLight = const Color(0xFFFF8FAB);
   static Color accentSoft = const Color(0xFFFFE3EC);
   static Color bg = const Color(0xFFFFF6F8);
@@ -30,6 +30,12 @@ class AimelyPalette {
     final h = HSLColor.fromColor(base);
     return h.withHue((h.hue + _hueDelta) % 360).toColor();
   }
+  /// 辅助色只在主题色相附近小幅偏移, 避免绿主题里冒出粉/紫等混色
+  static Color variant(double hueOffset, double saturation, double lightness) {
+    final h = HSLColor.fromColor(accent);
+    return HSLColor.fromAHSL(1, (h.hue + hueOffset) % 360,
+        saturation.clamp(0.0, 1.0), lightness.clamp(0.0, 1.0)).toColor();
+  }
   static Color get deep => Color.lerp(accent, const Color(0xFF2A1A22), 0.38)!;
 }
 Color get cuteInk => AimelyPalette.ink;
@@ -37,18 +43,18 @@ Color get cuteSub => AimelyPalette.sub;
 Color get cutePink => AimelyPalette.accent;
 Color get cutePink2 => AimelyPalette.accentLight;
 Color get cutePinkSoft => AimelyPalette.accentSoft;
-Color get cuteYellow => AimelyPalette.rotate(const Color(0xFFFFCF6B));
-Color get cuteYellowSoft => AimelyPalette.rotate(const Color(0xFFFFF3D6));
-Color get cuteYellowDeep => AimelyPalette.rotate(const Color(0xFFF0A13C));
-Color get cutePurple => AimelyPalette.rotate(const Color(0xFFB8A7F5));
-Color get cutePurpleSoft => AimelyPalette.rotate(const Color(0xFFECE6FF));
-Color get cutePurpleDeep => AimelyPalette.rotate(const Color(0xFF8B7BD8));
-Color get cuteGreen => AimelyPalette.rotate(const Color(0xFF6FD68F));
-Color get cuteGreenSoft => AimelyPalette.rotate(const Color(0xFFE2F7E8));
-Color get cuteGreenDeep => AimelyPalette.rotate(const Color(0xFF3FA97C));
-Color get cuteBlue => AimelyPalette.rotate(const Color(0xFF7CC7FF));
-Color get cuteBlueSoft => AimelyPalette.rotate(const Color(0xFFE1EFFF));
-Color get cuteBlueDeep => AimelyPalette.rotate(const Color(0xFF4A90D9));
+Color get cuteYellow => AimelyPalette.variant(32, 0.82, 0.72);
+Color get cuteYellowSoft => AimelyPalette.variant(32, 0.72, 0.92);
+Color get cuteYellowDeep => AimelyPalette.variant(32, 0.82, 0.55);
+Color get cutePurple => AimelyPalette.variant(-32, 0.62, 0.80);
+Color get cutePurpleSoft => AimelyPalette.variant(-32, 0.62, 0.94);
+Color get cutePurpleDeep => AimelyPalette.variant(-32, 0.52, 0.62);
+Color get cuteGreen => AimelyPalette.variant(52, 0.55, 0.68);
+Color get cuteGreenSoft => AimelyPalette.variant(52, 0.55, 0.93);
+Color get cuteGreenDeep => AimelyPalette.variant(52, 0.48, 0.45);
+Color get cuteBlue => AimelyPalette.variant(-52, 0.78, 0.74);
+Color get cuteBlueSoft => AimelyPalette.variant(-52, 0.72, 0.93);
+Color get cuteBlueDeep => AimelyPalette.variant(-52, 0.62, 0.56);
 
 /// 全局背景: 奶油粉渐变 + 柔光色块 + 云朵 + 小爱心
 class CuteBackground extends StatelessWidget {
@@ -761,9 +767,9 @@ class _StickerPainter extends CustomPainter {
       ..quadraticBezierTo(cx, cy + 7.4 * s, cx + 3.4 * s, cy + 4.4 * s);
     c.drawPath(smile, line..strokeWidth = 2.4 * s);
     c.drawCircle(Offset(cx - 9.5 * s, cy + 3.6 * s), 2.7 * s,
-        fill(const Color(0xFFFFB3C9)));
+        fill(AimelyPalette.rotate(const Color(0xFFFFB3C9))));
     c.drawCircle(Offset(cx + 9.5 * s, cy + 3.6 * s), 2.7 * s,
-        fill(const Color(0xFFFFB3C9)));
+        fill(AimelyPalette.rotate(const Color(0xFFFFB3C9))));
   }
 
   void shape(Canvas c, Path p, Color col) {
@@ -810,7 +816,7 @@ class _StickerPainter extends CustomPainter {
         c.drawCircle(Offset.lerp(a, b, t)!, 1.7, dash);
       }
     }
-    shape(c, heartPath(12, 38, 8), const Color(0xFFFFB3C9));
+    shape(c, heartPath(12, 38, 8), AimelyPalette.rotate(const Color(0xFFFFB3C9)));
     circle(c, const Offset(38, 10), 7, cuteBlue);
     shape(c, heartPath(38, 10.5, 4), Colors.white);
   }
@@ -820,7 +826,7 @@ class _StickerPainter extends CustomPainter {
       final steam = Path()
         ..moveTo(x, 16)
         ..cubicTo(x - 2.5, 13, x + 2.5, 11.5, x, 8);
-      c.drawPath(steam, line..color = const Color(0xFFF06A93)..strokeWidth = 3);
+      c.drawPath(steam, line..color = AimelyPalette.accent..strokeWidth = 3);
     }
     final bowl = Path()
       ..moveTo(8, 23)
@@ -882,7 +888,7 @@ class _StickerPainter extends CustomPainter {
     c.drawLine(const Offset(12, 38), const Offset(31, 19),
         Paint()..color = cutePink2..strokeWidth = 3.6..strokeCap = StrokeCap.round);
     _star(c, 35, 13, 9, cuteYellow);
-    circle(c, const Offset(13, 14), 3.2, const Color(0xFFFFB3C9));
+    circle(c, const Offset(13, 14), 3.2, AimelyPalette.rotate(const Color(0xFFFFB3C9)));
     _star(c, 42, 30, 4.5, cutePurple);
   }
 
@@ -912,7 +918,7 @@ class _StickerPainter extends CustomPainter {
       ..lineTo(32, 24)
       ..lineTo(37, 23);
     c.drawPath(body, line..strokeWidth = 4.4);
-    shape(c, heartPath(12, 12, 5), const Color(0xFFFFB3C9));
+    shape(c, heartPath(12, 12, 5), AimelyPalette.rotate(const Color(0xFFFFB3C9)));
   }
 
   void _battery(Canvas c) {
@@ -942,7 +948,7 @@ class _StickerPainter extends CustomPainter {
       final a = i * pi / 4;
       c.drawLine(Offset(24 + 15 * cos(a), 24 + 15 * sin(a)),
           Offset(24 + 20 * cos(a), 24 + 20 * sin(a)),
-          line..color = const Color(0xFFF0A13C)..strokeWidth = 4);
+          line..color = AimelyPalette.rotate(const Color(0xFFF0A13C))..strokeWidth = 4);
     }
     circle(c, const Offset(24, 24), 13.5, cuteYellow);
     face(c, 24, 23, 0.85);
@@ -958,7 +964,7 @@ class _StickerPainter extends CustomPainter {
       ..lineTo(11.5, 40)
       ..lineTo(11.5, 24)
       ..close();
-    shape(c, roof, const Color(0xFFFFC2D4));
+    shape(c, roof, AimelyPalette.rotate(const Color(0xFFFFC2D4)));
     shape(c, heartPath(24, 29, 8), Colors.white);
     face(c, 24, 28, 0.55);
   }
@@ -1083,7 +1089,7 @@ class _StickerPainter extends CustomPainter {
     c.drawPath(arc, line..strokeWidth = 3.6);
     c.drawLine(const Offset(24, 36), const Offset(24, 42), line..strokeWidth = 3.6);
     c.drawLine(const Offset(16, 43.5), const Offset(32, 43.5), line..strokeWidth = 3.6);
-    circle(c, const Offset(13, 11), 3, const Color(0xFFFFB3C9));
+    circle(c, const Offset(13, 11), 3, AimelyPalette.rotate(const Color(0xFFFFB3C9)));
   }
 
   void _screen(Canvas c) {
@@ -1124,7 +1130,7 @@ class _StickerPainter extends CustomPainter {
       ..cubicTo(39, 9, 41.5, 12.5, 42.5, 16.5)
       ..moveTo(31.5, 12)
       ..cubicTo(34, 13.5, 35.8, 15.8, 36.4, 18.6);
-    c.drawPath(wave, line..color = const Color(0xFFF0A13C)..strokeWidth = 3.6);
+    c.drawPath(wave, line..color = AimelyPalette.rotate(const Color(0xFFF0A13C))..strokeWidth = 3.6);
   }
 
   void _add(Canvas c) {
@@ -1216,7 +1222,7 @@ class _StickerPainter extends CustomPainter {
       ..moveTo(18, 12)
       ..lineTo(32, 24)
       ..lineTo(18, 36);
-    c.drawPath(p, line..color = const Color(0xFFE5A9BD)..strokeWidth = 5.5);
+    c.drawPath(p, line..color = AimelyPalette.rotate(const Color(0xFFE5A9BD))..strokeWidth = 5.5);
   }
 
   void _moon(Canvas c) {
@@ -1287,14 +1293,14 @@ class _StickerPainter extends CustomPainter {
   // ----- 心情脸: 每种心情一张脸 -----
   void _moodFace(Canvas c, String m) {
     final col = switch (m) {
-      'happy' => cuteYellow, 'sweet' => const Color(0xFFFFC2D4),
+      'happy' => cuteYellow, 'sweet' => AimelyPalette.rotate(const Color(0xFFFFC2D4)),
       'calm' => const Color(0xFFBDEBD0), 'tired' => const Color(0xFFD9D2F7),
       'miss' => const Color(0xFFFFD9B8), _ => const Color(0xFFBFE0FF),
     };
     circle(c, const Offset(24, 25), 16.5, col);
     void blush() {
-      c.drawCircle(const Offset(14.5, 29), 3, fill(const Color(0xFFFFB3C9)));
-      c.drawCircle(const Offset(33.5, 29), 3, fill(const Color(0xFFFFB3C9)));
+      c.drawCircle(const Offset(14.5, 29), 3, fill(AimelyPalette.rotate(const Color(0xFFFFB3C9))));
+      c.drawCircle(const Offset(33.5, 29), 3, fill(AimelyPalette.rotate(const Color(0xFFFFB3C9))));
     }
     void arcEye(double x, bool up) {
       final p = Path()..moveTo(x - 3.4, 23)..quadraticBezierTo(x, up ? 18.6 : 27, x + 3.4, 23);
@@ -1354,7 +1360,7 @@ class _StickerPainter extends CustomPainter {
   // ----- 专属功能图标 -----
   void _rings(Canvas c) {
     circle(c, const Offset(18, 29), 11, Colors.transparent);
-    c.drawCircle(const Offset(18, 29), 11, line..color = const Color(0xFFF0A13C)..strokeWidth = 4.4);
+    c.drawCircle(const Offset(18, 29), 11, line..color = AimelyPalette.rotate(const Color(0xFFF0A13C))..strokeWidth = 4.4);
     c.drawCircle(const Offset(31, 29), 11, line..color = cutePink..strokeWidth = 4.4);
     _star(c, 24, 10, 7, cuteBlue);
   }
@@ -1372,7 +1378,7 @@ class _StickerPainter extends CustomPainter {
     c.drawCircle(const Offset(31, 10), 5.5, line..color = cutePink..strokeWidth = 3.4);
   }
   void _wheel(Canvas c) {
-    final cols = [cutePink2, cuteYellow, cuteGreen, cuteBlue, cutePurple, const Color(0xFFFFB3C9)];
+    final cols = [cutePink2, cuteYellow, cuteGreen, cuteBlue, cutePurple, AimelyPalette.rotate(const Color(0xFFFFB3C9))];
     for (var i = 0; i < 6; i++) {
       final p = Path()..moveTo(24, 25)..arcTo(Rect.fromCircle(center: const Offset(24, 25), radius: 17), i * pi / 3, pi / 3, false)..close();
       shape(c, p, cols[i]);
@@ -1392,8 +1398,8 @@ class _StickerPainter extends CustomPainter {
   }
   void _coin(Canvas c) {
     circle(c, const Offset(24, 24), 17, cuteYellow);
-    c.drawCircle(const Offset(24, 24), 12.5, line..color = const Color(0xFFF0A13C)..strokeWidth = 2.4);
-    shape(c, heartPath(24, 24.5, 8), const Color(0xFFF0A13C));
+    c.drawCircle(const Offset(24, 24), 12.5, line..color = AimelyPalette.rotate(const Color(0xFFF0A13C))..strokeWidth = 2.4);
+    shape(c, heartPath(24, 24.5, 8), AimelyPalette.rotate(const Color(0xFFF0A13C)));
     _star(c, 40, 9, 4.5, cutePink2);
   }
   void _save(Canvas c) {
@@ -1410,7 +1416,7 @@ class _StickerPainter extends CustomPainter {
   void _brokenHeart(Canvas c) {
     final left = Path()..moveTo(24, 41)..cubicTo(8, 30, 8, 14, 17, 11)..cubicTo(21, 10, 24, 14, 24, 18)..lineTo(20, 23)..lineTo(25, 27)..lineTo(21, 32)..close();
     final right = Path()..moveTo(27, 41)..cubicTo(40, 31, 41, 15, 32, 11.5)..cubicTo(28.5, 10.5, 26, 13, 25.5, 17)..lineTo(22.5, 22)..lineTo(27.5, 26.5)..lineTo(23.5, 31.5)..close();
-    shape(c, left, cutePink2); shape(c, right, const Color(0xFFD9A7BC));
+    shape(c, left, cutePink2); shape(c, right, AimelyPalette.rotate(const Color(0xFFD9A7BC)));
     c.drawCircle(const Offset(15, 22), 1.8, fill(cuteInk));
     c.drawCircle(const Offset(34, 22), 1.8, fill(cuteInk));
   }
@@ -1476,8 +1482,8 @@ class _StickerPainter extends CustomPainter {
   void _trophy(Canvas c) {
     final cup = Path()..moveTo(14, 7)..lineTo(34, 7)..cubicTo(34, 20, 30, 27, 24, 27)..cubicTo(18, 27, 14, 20, 14, 7)..close();
     shape(c, cup, cuteYellow);
-    c.drawArc(const Rect.fromLTWH(5, 9, 14, 14), 1.4, 3.2, false, line..color = const Color(0xFFF0A13C)..strokeWidth = 3.6);
-    c.drawArc(const Rect.fromLTWH(29, 9, 14, 14), -1.5, 3.2, false, line..color = const Color(0xFFF0A13C)..strokeWidth = 3.6);
+    c.drawArc(const Rect.fromLTWH(5, 9, 14, 14), 1.4, 3.2, false, line..color = AimelyPalette.rotate(const Color(0xFFF0A13C))..strokeWidth = 3.6);
+    c.drawArc(const Rect.fromLTWH(29, 9, 14, 14), -1.5, 3.2, false, line..color = AimelyPalette.rotate(const Color(0xFFF0A13C))..strokeWidth = 3.6);
     shape(c, heartPath(24, 16.5, 6), cutePink);
     c.drawLine(const Offset(24, 27), const Offset(24, 35), line..strokeWidth = 4.4);
     rrect(c, const Rect.fromLTWH(14, 35, 20, 7), 3.5, cutePink2);
@@ -1551,7 +1557,7 @@ class _StickerPainter extends CustomPainter {
   }
   void _sunrise(Canvas c) {
     for (final a in [-2.6, -2.0, -1.57, -1.15, -0.55]) {
-      c.drawLine(Offset(24 + 15 * cos(a), 30 + 15 * sin(a)), Offset(24 + 19.5 * cos(a), 30 + 19.5 * sin(a)), line..color = const Color(0xFFF0A13C)..strokeWidth = 3.8);
+      c.drawLine(Offset(24 + 15 * cos(a), 30 + 15 * sin(a)), Offset(24 + 19.5 * cos(a), 30 + 19.5 * sin(a)), line..color = AimelyPalette.rotate(const Color(0xFFF0A13C))..strokeWidth = 3.8);
     }
     final sun = Path()..arcTo(Rect.fromCircle(center: const Offset(24, 30), radius: 12), pi, pi, false)..close();
     shape(c, sun, cuteYellow); face(c, 24, 27, 0.7);

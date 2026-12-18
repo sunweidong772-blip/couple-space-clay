@@ -3169,7 +3169,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
               child: child,
             ),
           ),
-          child: KeyedSubtree(key: ValueKey('$tab-${Store.I.themeName}'), child: pages[tab]),
+          child: KeyedSubtree(key: ValueKey(tab), child: pages[tab]),
         ),
         ),
       ),
@@ -3349,8 +3349,7 @@ void push(BuildContext context, Widget page) {
       transitionDuration: const Duration(milliseconds: 340),
       pageBuilder: (_, _, _) => ListenableBuilder(
         listenable: Store.I,
-        builder: (_, _) => KeyedSubtree(
-            key: ValueKey(Store.I.themeName), child: page),
+        builder: (_, _) => page,
       ),
       transitionsBuilder: (_, anim, _, child) => SlideTransition(
         position: Tween(
@@ -6730,9 +6729,7 @@ Future<void> pickAndSetAvatar(BuildContext context) async {
     final cropped = await Navigator.of(context).push<Uint8List>(
       MaterialPageRoute(builder: (_) => ListenableBuilder(
             listenable: Store.I,
-            builder: (_, _) => KeyedSubtree(
-                key: ValueKey(Store.I.themeName),
-                child: AvatarCropPage(bytes: bytes)))),
+            builder: (_, _) => AvatarCropPage(bytes: bytes))),
     );
     if (cropped == null || !context.mounted) return;
     Store.I.setMyAvatar(cropped);

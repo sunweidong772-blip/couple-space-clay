@@ -471,3 +471,14 @@ grant execute on function public.admin_save_agent(uuid,text,text,text,text,boole
 -- 客服在线状态: online 在线接单 / busy 忙碌(跳过分配) / offline 下线(离线留言)
 alter table public.support_agents add column if not exists presence text not null default 'online'
   check (presence in ('online','busy','offline'));
+
+-- 飞书机器人通知引用映射: 转人工/工单等通知不是访客消息, 引用回复时靠此表定位会话/工单
+create table if not exists public.support_feishu_refs (
+  feishu_message_id text primary key,
+  session_id uuid references public.support_sessions(id) on delete cascade,
+  ticket_id uuid references public.support_tickets(id) on delete cascade,
+  created_at timestamptz not null default now()
+);
+alter table public.support_feishu_refs enable row level security;
+revoke all on public.support_feishu_refs from anon, authenticated;
+grant all on public.support_feishu_refs to service_role;
