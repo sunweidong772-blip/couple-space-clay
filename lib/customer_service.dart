@@ -85,6 +85,7 @@ class _State extends State<CustomerServicePage> {
     _sessionSecret = prefs.getString('cs_human_secret');
     _lastMsgId = prefs.getInt('cs_human_last_id') ?? 0;
     _agentNo = prefs.getString('cs_agent_no');
+    _agentRole = prefs.getString('cs_agent_role');
     if (_sessionCode == null || _sessionSecret == null || !mounted) return;
     setState(() {
       _humanMode = true;
@@ -190,6 +191,7 @@ class _State extends State<CustomerServicePage> {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setInt('cs_human_last_id', _lastMsgId);
       if (_agentNo != null) await prefs.setString('cs_agent_no', _agentNo!);
+    if (_agentRole != null) await prefs.setString('cs_agent_role', _agentRole!);
       // 客服在飞书结束了对话 -> 交回小me前先评分
       if (d['humanStatus'] == 'closed' && _humanMode) {
         _enterRating();
@@ -238,6 +240,7 @@ class _State extends State<CustomerServicePage> {
       }
     });
     if (_agentNo != null) await prefs.setString('cs_agent_no', _agentNo!);
+    if (_agentRole != null) await prefs.setString('cs_agent_role', _agentRole!);
     _startPoll();
     _pollHuman(); // 欢迎语(工号)由服务端发, 拉回来显示
     _toBottom();
@@ -398,6 +401,7 @@ class _State extends State<CustomerServicePage> {
     await prefs.remove('cs_human_secret');
     await prefs.remove('cs_human_last_id');
     await prefs.remove('cs_agent_no');
+    await prefs.remove('cs_agent_role');
     await prefs.setBool('cs_human_mode', false);
     _sessionCode = null;
     _sessionSecret = null;
@@ -522,17 +526,43 @@ class _State extends State<CustomerServicePage> {
     super.dispose();
   }
 
+  // 各等级专属头像: 普通粉/高级蓝星/主管紫盾/总监绿月桂/首席金小冠/创始人金冠爱心(专属)
+  String get _roleKey => _agentRole == 'gm' ? 'founder' : (_agentRole ?? 'agent');
+  String get _roleLabel => const {
+        'founder': '创始人',
+        'chief': '首席客服',
+        'director': '总监',
+        'supervisor': '主管',
+        'senior': '高级客服',
+        'agent': '普通客服',
+      }[_roleKey] ??
+      '普通客服';
+  String get _humanAvatar => const {
+        'founder': 'assets/cs_avatar_founder.png',
+        'chief': 'assets/cs_avatar_chief.png',
+        'director': 'assets/cs_avatar_director.png',
+        'supervisor': 'assets/cs_avatar_supervisor.png',
+        'senior': 'assets/cs_avatar_senior.png',
+        'agent': 'assets/cs_avatar_agent.png',
+      }[_roleKey] ??
+      'assets/cs_avatar_agent.png';
+
   Widget _avatar(_Kind kind, double size) {
-    // 真人官方客服: 耳机客服贴纸头像; 小me: 原头像, 两者一眼区分
+    // 真人客服按等级换专属头像(转接/接入后轮询到新等级自动刷新); 小me原头像
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
-          shape: BoxShape.circle, border: Border.all(color: cuteInk, width: 2)),
+          shape: BoxShape.circle,
+          border: Border.all(
+              color: kind == _Kind.human && _roleKey == 'founder'
+                  ? const Color(0xFFE8A812)
+                  : cuteInk,
+              width: kind == _Kind.human && _roleKey == 'founder' ? 2.6 : 2)),
       child: ClipOval(
           child: Image.asset(
               kind == _Kind.human
-                  ? 'assets/cs_human_avatar.png'
+                  ? _humanAvatar
                   : 'assets/cs_xiaome_avatar.png',
               fit: BoxFit.cover)),
     );
@@ -630,10 +660,10 @@ class _State extends State<CustomerServicePage> {
                         padding: const EdgeInsets.symmetric(
                             horizontal: 7, vertical: 2),
                         decoration: BoxDecoration(
-                            color: cutePink,
+                            color: _roleKey == 'founder' ? const Color(0xFFE8A812) : cutePink,
                             borderRadius: BorderRadius.circular(999),
                             border: Border.all(color: Colors.white, width: 2)),
-                        child: Text(_agentRole == 'founder' ? '创始人 $_agentNo' : '工号 $_agentNo',
+                        child: Text('$_roleLabel $_agentNo',
                             style: const TextStyle(
                                 fontFamily: 'ZCOOLKuaiLe',
                                 fontSize: 11,

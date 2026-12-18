@@ -37,6 +37,12 @@ flutter:
     - assets/icon.png
     - assets/cs_xiaome_avatar.png
     - assets/cs_human_avatar.png
+    - assets/cs_avatar_agent.png
+    - assets/cs_avatar_senior.png
+    - assets/cs_avatar_supervisor.png
+    - assets/cs_avatar_director.png
+    - assets/cs_avatar_chief.png
+    - assets/cs_avatar_founder.png
   fonts:
     - family: ZCOOLKuaiLe
       fonts:
