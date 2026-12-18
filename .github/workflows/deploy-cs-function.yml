@@ -1,0 +1,26 @@
+name: Deploy Aimely CS Edge Function
+on:
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: jduouhfpbcocthcgrvhd
+      WX_CS_APPID: ${{ secrets.WX_CS_APPID }}
+      WX_CS_TOKEN: ${{ secrets.WX_CS_TOKEN }}
+      WX_CS_AESKEY: ${{ secrets.WX_CS_AESKEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Sync secrets if present
+        run: |
+          if [ -n "$WX_CS_APPID" ] && [ -n "$WX_CS_TOKEN" ] && [ -n "$WX_CS_AESKEY" ]; then
+            supabase secrets set --yes --project-ref "$PROJECT_REF" WX_CS_APPID="$WX_CS_APPID" WX_CS_TOKEN="$WX_CS_TOKEN" WX_CS_AESKEY="$WX_CS_AESKEY"
+          else
+            echo "WX_CS secrets missing, deploying unconfigured (health configured=false)"
+          fi
+      - run: supabase functions deploy aimely-cs --yes --no-verify-jwt --project-ref "$PROJECT_REF"
+      - run: curl -sS -m 20 "https://${PROJECT_REF}.supabase.co/functions/v1/aimely-cs/health"; echo
