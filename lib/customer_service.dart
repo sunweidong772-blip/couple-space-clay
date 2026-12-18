@@ -19,7 +19,7 @@ const _csApi =
     'https://jduouhfpbcocthcgrvhd.supabase.co/functions/v1/aimely-cs/query';
 const _anonKey = 'sb_publishable_8Bfuno5NA5yiZwVbQBU6Hw_3uJ10yg6';
 const _reviewInvite =
-    '本次会话即将结束，能给您把问题解决好真的非常开心，方便的话给本次服务点五个小星星，您的鼓励就是我的最大动力。期待下次再见啦，拜拜～';
+    '本次会话即将结束，能给您把问题解决好真的非常开心，方便的话麻烦给本次服务点亮五个小星星，您的鼓励就是我的最大动力。期待下次再见啦，拜拜～';
 const _supportApi =
     'https://jduouhfpbcocthcgrvhd.supabase.co/functions/v1/studio-support';
 
