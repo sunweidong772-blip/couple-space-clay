@@ -126,6 +126,11 @@ await feishuSend("没找到对应会话。回复访客请引用回复机器人�
 }
 return json({ ok: true, matched: false});
 }
+if (ev.message.message_id) {
+const { data: dup } = await (await getDb()).from("support_messages")
+.select("id").eq("feishu_message_id", ev.message.message_id).eq("sender", "agent").maybeSingle();
+if (dup) return json({ ok: true, matched: true, deduped: true});
+}
 await (await getDb()).from("support_messages").insert({
 session_id: sess.id, sender: "agent", content: reply.slice(0, 1000),
 feishu_message_id: ev.message.message_id || null,
