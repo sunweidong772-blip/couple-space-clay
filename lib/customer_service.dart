@@ -156,7 +156,7 @@ class _CustomerServicePageState extends State<CustomerServicePage> {
               children: [
                 StickerIcon('chat', size: 64),
                 SizedBox(height: 14),
-                Text('正在叫 Aimely 小客服…',
+                Text('叮咚，正在转接 Aimely 小客服…',
                     style: TextStyle(
                         color: cuteSub, fontSize: 14, fontWeight: FontWeight.w800)),
               ],
