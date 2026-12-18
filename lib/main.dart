@@ -1929,6 +1929,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
 
   void _startSync() {
     if (coupleCode.isEmpty) return;
+    _startBatteryWatch();
     SyncService.I.onPublish = _broadcastSync;
     SyncService.I.statusProvider = () => {
           'gender': myGender,
@@ -1974,6 +1975,38 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
 
   int? _myBattery;
   bool _myCharging = false;
+  StreamSubscription<BatteryState>? _batterySub;
+  Timer? _batteryTimer;
+  int _lastPartnerStatusTs = 0; // 状态时间戳守卫: 旧状态不许覆盖新电量
+
+  /// 电量专项刷新: 充电状态变化立刻上报 + 每30秒轻量采集。
+  /// 旧版只靠每分钟全量采集(还含定位10秒超时), 后台定时器停摆时
+  /// 充电从79%涨到100%对方一直看旧值。
+  void _startBatteryWatch() {
+    _batterySub ??= Battery().onBatteryStateChanged.listen((_) async {
+      await _refreshBatteryOnly();
+    });
+    _batteryTimer ??= Timer.periodic(const Duration(seconds: 30), (_) {
+      if (coupleCode.isNotEmpty) _refreshBatteryOnly();
+    });
+  }
+
+  Future<void> _refreshBatteryOnly() async {
+    try {
+      final b = Battery();
+      final level = await b.batteryLevel;
+      final bs = await b.batteryState;
+      final charging =
+          bs == BatteryState.charging || bs == BatteryState.full;
+      final changed = level != _myBattery || charging != _myCharging;
+      _myBattery = level;
+      _myCharging = charging;
+      if (changed && coupleCode.isNotEmpty) {
+        SyncService.I.publishStatus();
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
 
   void _onPartner(Map<String, dynamic> m) {
     partnerOnline = true;
@@ -2018,6 +2051,10 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     switch (m['type']) {
       case 'status':
       case 'hello':
+        // 三通道竞速: 旧状态(MQTT保留/数据库旧行)晚到不许覆盖新电量
+        final sts = (m['ts'] as num?)?.toInt() ?? 0;
+        if (sts > 0 && sts < _lastPartnerStatusTs) break;
+        if (sts > _lastPartnerStatusTs) _lastPartnerStatusTs = sts;
         _onConsentMap(m['consent']);
         if (m['checkins'] is List) {
           final before = partnerCheckins.length;
@@ -2441,7 +2478,9 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     try {
       final b = Battery();
       _myBattery = await b.batteryLevel;
-      _myCharging = (await b.batteryState) == BatteryState.charging;
+      final bs = await b.batteryState;
+      // 满电时系统报 full 不是 charging, 旧版 100% 还显示未充电
+      _myCharging = bs == BatteryState.charging || bs == BatteryState.full;
     } catch (_) {}
     try {
       final perm = await Geolocator.checkPermission();
