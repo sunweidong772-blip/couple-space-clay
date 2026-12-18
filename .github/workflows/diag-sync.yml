@@ -13,23 +13,31 @@ jobs:
           python3 - <<'PYEOF'
           import json, os, urllib.request
           sql = """
-          select 'pair_codes' as t, jsonb_agg(row_to_json(pc))::text as v from (
+          select 'now' as t, now()::text as v
+          union all
+          select 'profiles', jsonb_agg(row_to_json(x))::text from (
+            select user_id, nickname, updated_at from public.profiles order by updated_at desc nulls last limit 20) x
+          union all
+          select 'pair_codes', jsonb_agg(row_to_json(pc))::text from (
             select code, user_id, bound_user_id, created_at, updated_at
-            from public.pair_codes order by updated_at desc nulls last limit 20) pc
+            from public.pair_codes where bound_user_id is not null order by updated_at desc nulls last limit 20) pc
           union all
-          select 'sync_by_type', jsonb_agg(row_to_json(x))::text from (
-            select type, count(*) as n, max(id) as max_id, max(created_at) as last_at
-            from public.couple_sync_messages group by type order by max_id desc) x
+          select 'sync_recent', jsonb_agg(row_to_json(y) order by y.id)::text from (
+            select m.id, m.created_at, ps.nickname as sender_name, pr.nickname as recipient_name,
+                   m.type, m.mid, left(coalesce(m.payload->>'text',''),80) as text,
+                   m.payload->>'ackMid' as ack_mid, m.payload->>'from' as p_from,
+                   m.payload->>'name' as p_name, m.payload->>'version' as version,
+                   m.payload->>'appVersion' as app_version, m.payload->>'build' as build,
+                   (select string_agg(k, ',' order by k) from jsonb_object_keys(m.payload) k) as payload_keys
+            from public.couple_sync_messages m
+            left join public.profiles ps on ps.user_id=m.sender
+            left join public.profiles pr on pr.user_id=m.recipient
+            order by m.id desc limit 120) y
           union all
-          select 'sync_recent', jsonb_agg(row_to_json(y))::text from (
-            select id, sender, recipient, type, created_at,
-                   payload->>'from' as p_from, payload->>'name' as p_name,
-                   length(coalesce(payload->>'text','')) as text_len
-            from public.couple_sync_messages order by id desc limit 30) y
-          union all
-          select 'users', jsonb_agg(row_to_json(u))::text from (
-            select id, email, last_sign_in_at from auth.users
-            order by last_sign_in_at desc nulls last limit 20) u;
+          select 'sync_by_sender_type', jsonb_agg(row_to_json(z))::text from (
+            select ps.nickname as sender_name, m.type, count(*) n, max(m.id) max_id, max(m.created_at) last_at
+            from public.couple_sync_messages m left join public.profiles ps on ps.user_id=m.sender
+            group by ps.nickname,m.type order by max_id desc limit 60) z;
           """
           req = urllib.request.Request(
               f"https://api.supabase.com/v1/projects/{os.environ['PROJECT_REF']}/database/query",
