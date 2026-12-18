@@ -1,0 +1,71 @@
+name: Deploy reconcile + auto grant/revoke E2E
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '*/10 * * * *'
+jobs:
+  reconcile:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      PROJECT_REF: jduouhfpbcocthcgrvhd
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy function + SQL (only on manual dispatch)
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, urllib.request, urllib.error, time
+          def query(sql):
+              req = urllib.request.Request(
+                  f"https://api.supabase.com/v1/projects/{os.environ['PROJECT_REF']}/database/query",
+                  data=json.dumps({'query': sql}).encode(),
+                  headers={'Authorization': f"Bearer {os.environ['SUPABASE_ACCESS_TOKEN']}",
+                           'Content-Type': 'application/json'}, method='POST')
+              try:
+                  with urllib.request.urlopen(req, timeout=60) as r:
+                      return json.loads(r.read() or b'[]')
+              except urllib.error.HTTPError as e:
+                  print('HTTP', e.code, e.read().decode()[:2000]); raise
+          query(open('supabase/auto_refund.sql').read())
+          print('applied auto_refund.sql')
+          # E2E: 一次性订单+90天会员, 自动回收半额退款 -> 扣45天, 再调幂等, 清理
+          ts = int(time.time()); code = str(800000 + ts % 99999); ono = f"XA-E2E-{ts}"
+          query("create table if not exists public._reconcile_e2e(v jsonb);truncate public._reconcile_e2e;")
+          try:
+              query(f"""
+              do $e2e$ declare r jsonb; out jsonb := '{{}}'::jsonb;
+              begin
+                insert into public.couple_members(couple_code, plan, member_until)
+                  values ('{code}','quarter', now() + interval '90 days')
+                  on conflict (couple_code) do update set member_until = now() + interval '90 days';
+                insert into public.pay_orders(order_no, openid, couple_code, plan, price_fen, status)
+                  values ('{ono}','alipay:{code}','{code}','quarter',3000,'paid')
+                  on conflict (order_no) do update set status='paid';
+                r := public.auto_refund_revoke('{ono}', 1500, 'alipay');
+                out := out || jsonb_build_object('revoke', r);
+                r := public.auto_refund_revoke('{ono}', 1500, 'alipay');
+                out := out || jsonb_build_object('again', r);
+                delete from public.refund_records where order_no = '{ono}';
+                delete from public.pay_orders where order_no = '{ono}';
+                delete from public.couple_members where couple_code = '{code}';
+                insert into public._reconcile_e2e values (out);
+              end $e2e$;""")
+              rows = query("select v::text as v from public._reconcile_e2e;")
+              print('E2E_RESULT', rows[0]['v'])
+              v = json.loads(rows[0]['v'])
+              assert v['revoke']['ok'] is True and v['revoke']['daysRevoked'] == 45, v
+              assert v['again'].get('alreadyHandled') is True, v
+              print('E2E_ALL_PASS')
+          finally:
+              query("drop table if exists public._reconcile_e2e;")
+          PYEOF
+          curl -fsSL https://supabase.com/install.sh 2>/dev/null | sh 2>/dev/null || true
+          which supabase || npm i -g supabase >/dev/null 2>&1 || true
+          supabase functions deploy aimely-reconcile --yes --no-verify-jwt --project-ref "$PROJECT_REF"
+      - name: Run reconcile (auto grant missing / revoke refunded)
+        run: |
+          curl -sS -m 120 -X POST "https://${PROJECT_REF}.supabase.co/functions/v1/aimely-reconcile" \
+            -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" -H 'Content-Type: application/json' -d '{}'
+          echo

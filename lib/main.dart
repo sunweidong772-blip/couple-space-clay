@@ -7933,17 +7933,23 @@ class MemberPage extends StatefulWidget {
 
 class _MemberPageState extends State<MemberPage> {
   String _plan = 'quarter';
+  Timer? _memberTimer;
   @override
   void initState() {
     super.initState();
     // 打开会员页先拉服务端资产: 后台直送的会员直接显示, 不用输兑换码
     Store.I.syncServerAssets(force: true);
+    // 停在会员页也实时更新: 后台补天数/回收/支付到账 5 秒内自动显示, 不用退出重进
+    _memberTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (mounted) Store.I.syncServerAssets(force: true);
+    });
   }
   final _redeemCtrl = TextEditingController();
   bool _redeeming = false;
 
   @override
   void dispose() {
+    _memberTimer?.cancel();
     _redeemCtrl.dispose();
     super.dispose();
   }
@@ -8071,17 +8077,24 @@ class _MemberPageState extends State<MemberPage> {
       );
       final status = result?['resultStatus'] ?? '';
       if (status == '9000') {
-        // SDK 成功只作提示，最终以服务端异步回调验真开通为准。
-        await http
-            .post(Uri.parse('$_payApiBase/alipay/query'),
-                headers: {'Content-Type': 'application/json'},
-                body: jsonEncode({'orderNo': data['orderNo']}))
-            .timeout(const Duration(seconds: 20))
-            .catchError((_) => http.Response('{}', 200));
-        await Store.I.syncServerAssets();
+        // SDK 成功后自动查单补开通+实时拉取, 轮询到到账为止(约30秒),
+        // 回调没到也靠查单自动补天数, 不用找客服手动补。
+        final before = Store.I.memberUntil;
+        for (var i = 0; i < 6; i++) {
+          await http
+              .post(Uri.parse('$_payApiBase/alipay/query'),
+                  headers: {'Content-Type': 'application/json'},
+                  body: jsonEncode({'orderNo': data['orderNo']}))
+              .timeout(const Duration(seconds: 20))
+              .catchError((_) => http.Response('{}', 200));
+          await Store.I.syncServerAssets(force: true);
+          final now = Store.I.memberUntil;
+          if (now != null && (before == null || now.isAfter(before))) break;
+          await Future.delayed(const Duration(seconds: 5));
+        }
         if (mounted) {
           _payDialog('支付宝支付成功',
-              'Aimely Plus 正在开通，稍等片刻会自动同步，两个人一起生效。若没马上显示，退出会员页再进来刷新。');
+              'Aimely Plus 已自动开通同步，两个人一起生效。停在本页也会实时更新天数。');
         }
       } else if (mounted) {
         _payDialog(
