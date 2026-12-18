@@ -78,19 +78,34 @@ jobs:
                 where code = 'REFUND-E2E-{ts}';
               r := public.admin_void_redeem_code('REFUND-E2E-{ts}');
               out := out || jsonb_build_object('void_used', r);
-              r := public.admin_list_refunds(5);
+              -- 新政策: 补天数自动增加 + 按剩余比例退款自动回收
+              update public.couple_members set member_until = now() + interval '15 days'
+                where couple_code = '{code}';
+              r := public.admin_member_status('{email}');
+              out := out || jsonb_build_object('status15', r);
+              r := public.admin_compensate_member('{email}', 'month', 30, 'alipay', '', 'E2E没到账补天数');
+              out := out || jsonb_build_object('compensate30', r);
+              out := out || jsonb_build_object('days_left_after_compensate',
+                round(extract(epoch from ((r->>'memberUntilAfter')::timestamptz - now())) / 86400));
+              r := public.admin_refund_remaining('{email}', 90, 3000, 'alipay', '', 'E2E比例退款');
+              out := out || jsonb_build_object('refund_remaining', r);
+              r := public.admin_member_status('{email}');
+              out := out || jsonb_build_object('status_after_refund', r);
+              r := public.admin_list_refunds(10);
               out := out || jsonb_build_object('ledger_has_e2e',
                 exists (select 1 from jsonb_array_elements(r) e
                         where e->>'email' = '{email}'));
             exception when others then
               err := SQLERRM;
               delete from public.refund_records where email = '{email}';
+              delete from public.direct_member_grants where user_id = test_id;
               delete from public.redeem_codes where code = 'REFUND-E2E-{ts}';
               delete from public.couple_members where couple_code = '{code}';
               delete from auth.users where id = test_id;
               raise exception 'E2E_FAILED: %', err;
             end;
             delete from public.refund_records where email = '{email}';
+            delete from public.direct_member_grants where user_id = test_id;
             delete from public.redeem_codes where code = 'REFUND-E2E-{ts}';
             delete from public.couple_members where couple_code = '{code}';
             delete from auth.users where id = test_id;
@@ -110,6 +125,12 @@ jobs:
               assert v['void_unused']['ok'] is True, v
               assert v['void_used']['ok'] is False, v
               assert v['ledger_has_e2e'] is True, v
+              assert 14 <= float(v['status15']['remainingDays']) <= 16, v
+              assert v['compensate30']['ok'] is True and v['compensate30']['daysAdded'] == 30, v
+              assert 44 <= v['days_left_after_compensate'] <= 46, v
+              # 剩余约45/总90, 实付3000分 -> 应退约1500分
+              assert 1450 <= v['refund_remaining']['refundFen'] <= 1550, v
+              assert float(v['status_after_refund']['remainingDays']) == 0, v
               assert v['cleanup_deleted'] is True, v
               print('E2E_ALL_PASS')
           finally:
