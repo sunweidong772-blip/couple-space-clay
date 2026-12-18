@@ -127,7 +127,7 @@ return best; // 全满返回 null -> 排队, 谁先回复谁接
 }
 function atAgent(agent: any) {
 return agent?.feishu_open_id
-? `<at user_id="${agent.feishu_open_id}">${agent.display_name || "客服"}</at>`
+? `<at user_id="${agent.feishu_open_id}">${ROLE_LABEL[roleOf(agent)]}工号${agent.agent_no}</at>`
 : `<at user_id="all">所有人</at>`;
 }
 async function sessionAgent(sess: any) {
@@ -312,7 +312,7 @@ if (bindErr) {
 if (feishuConfigured) await feishuSend("绑定失败：这个飞书账号可能已绑其他工号，请在后台检查。").catch(() => {});
 return json({ ok: true, matched: false, bind: false});
 }
-if (feishuConfigured) await feishuSend(`绑定成功：${target.display_name}，工号 ${target.agent_no}（${ROLE_LABEL[roleOf(target)]}）。${roleOf(target)==="founder" ? "你可引用任意用户消息发「接入」直接接管会话，发「转接 工号」转给其他客服。" : "以后转人工会按在接量分配并 @ 你，引用回复用户消息即可接待；解决不了引用回复「转接 1314」转创始人。"}`).catch(() => {});
+if (feishuConfigured) await feishuSend(`绑定成功：${ROLE_LABEL[roleOf(target)]}工号${target.agent_no}。${roleOf(target)==="founder" ? "你可引用任意用户消息发「接入」直接接管会话，发「转接 工号」转给其他客服。" : "以后转人工会按在接量分配并 @ 你，引用回复用户消息即可接待；解决不了引用回复「转接 1314」转创始人。"}`).catch(() => {});
 return json({ ok: true, matched: true, bind: true, agentNo: target.agent_no});
 }
 if (senderAgent) {
