@@ -127,6 +127,7 @@ class _CustomerServicePageState extends State<CustomerServicePage> {
           children: [
             Text('联系客服',
                 style: TextStyle(
+                    fontFamily: 'ZCOOLKuaiLe',
                     fontWeight: FontWeight.w900, fontSize: 21, color: cuteInk)),
             SizedBox(width: 7),
             StickerIcon('chat', size: 26, bare: true),
@@ -158,6 +159,7 @@ class _CustomerServicePageState extends State<CustomerServicePage> {
                 SizedBox(height: 14),
                 Text('叮咚，正在转接 Aimely 小客服…',
                     style: TextStyle(
+                        fontFamily: 'ZCOOLKuaiLe',
                         color: cuteSub, fontSize: 14, fontWeight: FontWeight.w800)),
               ],
             ),

@@ -4,12 +4,14 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Aimely客服</title>
+<link href="https://gcore.jsdelivr.net/fontsource/css/zcool-kuaile@latest/index.css" rel="stylesheet">
 <style>
   *{margin:0;padding:0;box-sizing:border-box}
-  html,body{height:100%;background:#FFF6F8;font-family:"PingFang SC","Microsoft YaHei",sans-serif}
+  html,body{height:100%;background:#FFF6F8;font-family:"ZCOOL KuaiLe","PingFang SC","Microsoft YaHei",sans-serif}
   #tip{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:#8A6D6D;font-size:14px;font-weight:700}
   #tip .dot{width:14px;height:14px;border-radius:50%;background:#FF7A9E;animation:pulse 1s ease-in-out infinite alternate}
   @keyframes pulse{from{transform:scale(.7);opacity:.5}to{transform:scale(1.25);opacity:1}}
+  /* iframe内部气泡/发送栏/顶部标题由对话平台渲染, 外层样式无法穿透 */
   iframe{position:fixed;inset:0;width:100%;height:100%;border:0;background:#FFF6F8}
 </style>
 </head>
