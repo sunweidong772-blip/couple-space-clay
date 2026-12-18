@@ -100,6 +100,7 @@ if (FEISHU.token && body.header?.token && body.header.token!== FEISHU.token) {
 return json({ error: "bad token"}, 401);
 }
 const ev = body.event;
+if (ev?.message?.chat_id) { try { await (await getDb()).from("feishu_discovered_chat").upsert({id:1, chat_id: ev.message.chat_id, updated_at: new Date().toISOString()}); } catch(_){} }
 if (body.header?.event_type!== "im.message.receive_v1" ||!ev?.message) return json({ ok: true});
 if (!FEISHU.token) return json({ error: "feishu token not configured" }, 401); // 没配Token前防伪造客服回复
 if (ev.sender?.sender_type === "app") return json({ ok: true}); // 机器人自己发的, 忽略

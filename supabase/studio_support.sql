@@ -28,3 +28,11 @@ revoke all on public.support_messages from anon, authenticated;
 grant all on public.support_sessions to service_role;
 grant all on public.support_messages to service_role;
 grant usage, select on all sequences in schema public to service_role;
+create table if not exists public.feishu_discovered_chat (
+  id int primary key,
+  chat_id text not null,
+  updated_at timestamptz not null default now()
+);
+alter table public.feishu_discovered_chat enable row level security;
+revoke all on public.feishu_discovered_chat from anon, authenticated;
+grant all on public.feishu_discovered_chat to service_role;
