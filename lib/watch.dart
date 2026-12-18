@@ -652,7 +652,7 @@ class _WatchPageState extends State<WatchPage> {
                     fit: StackFit.expand,
                     children: [
                       Container(
-                        decoration: const BoxDecoration(
+                        decoration: BoxDecoration(
                           gradient: LinearGradient(
                             begin: Alignment.topLeft, end: Alignment.bottomRight,
                             colors: [AimelyPalette.deep, cutePink, cutePink2]),
@@ -693,7 +693,7 @@ class _WatchPageState extends State<WatchPage> {
                                 borderRadius: BorderRadius.circular(999),
                               ),
                               child: Text(dm.text,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                       color: _subInk, fontSize: 13, fontWeight: FontWeight.w800)),
                             ),
                           ),

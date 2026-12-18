@@ -8226,7 +8226,7 @@ class _MemberPageState extends State<MemberPage> {
                       s.memberExpired
                           ? 'Aimely Plus 已到期，补签免费、积分双倍等权益已暂停。选下方套餐续费，两个人一起生效。'
                           : 'Aimely Plus 还剩 ${s.memberDaysLeft} 天到期（至 ${s.memberUntil!.month}月${s.memberUntil!.day}日），提前续费天数顺延叠加，不浪费。',
-                      style: const TextStyle(
+                      style: TextStyle(
                           color: pink, fontWeight: FontWeight.w800),
                     ),
                   ),
