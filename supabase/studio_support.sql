@@ -90,10 +90,10 @@ revoke all on public.support_agents from anon, authenticated;
 revoke all on public.support_agent_candidates from anon, authenticated;
 grant all on public.support_agents to service_role;
 grant all on public.support_agent_candidates to service_role;
--- 首位客服种子: 工号 1001(东东本人), 后台生成绑定码后在飞书群绑定
+-- 首位客服种子(仅空表): 总经理工号 0001(东东本人), 后台生成绑定码后在飞书群绑定
 insert into public.support_agents(agent_no, display_name, note)
-values ('1001','Aimely官方客服','首位客服, 后台生成绑定码后在飞书群发「绑定客服 绑定码」完成绑定')
-on conflict (agent_no) do nothing;
+select '0001','Aimely总经理','总经理, 后台生成绑定码后在飞书群发「绑定客服 绑定码」完成绑定'
+where not exists (select 1 from public.support_agents);
 
 create or replace function public.admin_list_agents()
 returns jsonb language plpgsql security definer set search_path = public as $$
@@ -264,3 +264,105 @@ begin
              k.created_at desc
     limit least(coalesce(p_limit,100),500)) t), '[]'::jsonb);
 end $$;
+
+-- ===== 客服权限分级: 总经理(gm) > 主管(supervisor) > 普通客服(agent) =====
+-- 总经理工号 0001(东东): 可直接接入任意会话、转接、结束、处理全部工单,
+-- 后台全权(admins 表); 不参与日常自动分配, 只在普通客服解决不了时接入。
+-- 主管: 可接入/转接/结束任意会话、处理全部工单; 不能改客服权限与后台全权项。
+-- 普通客服: 只能回复/结束/转接自己接待(或未分配待认领)的会话, 只能处理
+-- 自己负责(或未指派)的工单。权限在 studio-support 服务端强制校验。
+alter table public.support_agents add column if not exists role text not null default 'agent'
+  check (role in ('gm','supervisor','agent'));
+-- 总经理只能有一位
+create unique index if not exists support_agents_one_gm
+  on public.support_agents(role) where role='gm';
+-- 旧种子工号 1001(东东) -> 总经理 0001(0001 未被占用时); 历史会话工号同步
+do $$
+declare gm_id uuid;
+begin
+  if exists (select 1 from public.support_agents where agent_no='1001')
+     and not exists (select 1 from public.support_agents where agent_no='0001') then
+    update public.support_agents
+       set agent_no='0001', role='gm', display_name='Aimely总经理',
+           accepting=false, max_concurrent=50,
+           note='总经理, 后台生成绑定码后在飞书群发「绑定客服 绑定码」完成绑定',
+           updated_at=now()
+     where agent_no='1001' returning id into gm_id;
+    update public.support_sessions set agent_no='0001' where assigned_agent_id=gm_id;
+  elsif exists (select 1 from public.support_agents where agent_no='0001') then
+    update public.support_agents
+       set role='gm', display_name='Aimely总经理', accepting=false,
+           max_concurrent=50, updated_at=now()
+     where agent_no='0001';
+  end if;
+end $$;
+
+-- 列表带 role; 保存可设 role(仅后台管理员, 即总经理全权)
+create or replace function public.admin_list_agents()
+returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  if not public._is_admin() then raise exception 'NOT_ADMIN'; end if;
+  return jsonb_build_object(
+    'agents', coalesce((select jsonb_agg(row_to_json(t) order by t.agent_no) from (
+      select a.id, a.agent_no, a.display_name, a.role, a.feishu_open_id, a.status,
+             a.accepting, a.max_concurrent, a.note, a.bound_at, a.last_seen_at,
+             (a.bind_code_hash is not null) as has_bind_code,
+             (select count(*) from public.support_sessions s
+               where s.assigned_agent_id=a.id and s.human_status='human') as active_sessions,
+             (select count(*) from public.support_sessions s
+               where s.assigned_agent_id=a.id) as total_sessions,
+             (select round(avg(s.rating)::numeric,2) from public.support_sessions s
+               where s.assigned_agent_id=a.id and s.rating is not null) as avg_rating,
+             (select count(*) from public.support_sessions s
+               where s.assigned_agent_id=a.id and s.rating is not null) as rating_count
+      from public.support_agents a) t), '[]'::jsonb),
+    'candidates', coalesce((select jsonb_agg(row_to_json(c) order by c.last_seen_at desc) from (
+      select feishu_open_id, last_seen_at, left(last_text,40) as last_text
+      from public.support_agent_candidates
+      where feishu_open_id not in (select feishu_open_id from public.support_agents where feishu_open_id is not null)
+      order by last_seen_at desc limit 20) c), '[]'::jsonb));
+end $$;
+
+create or replace function public.admin_save_agent(
+  p_id uuid, p_agent_no text, p_display_name text, p_feishu_open_id text,
+  p_status text, p_accepting boolean, p_max_concurrent int, p_note text,
+  p_gen_bind_code boolean default false, p_role text default 'agent')
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare r public.support_agents; code text;
+begin
+  if not public._is_admin() then raise exception 'NOT_ADMIN'; end if;
+  if coalesce(p_status,'active') not in ('active','disabled') then raise exception 'BAD_STATUS'; end if;
+  if coalesce(p_role,'agent') not in ('gm','supervisor','agent') then raise exception 'BAD_ROLE'; end if;
+  if p_id is null then
+    if coalesce(trim(p_agent_no),'') !~ '^[0-9]{4,6}$' then raise exception 'BAD_AGENT_NO'; end if;
+    insert into public.support_agents(agent_no, display_name, role, feishu_open_id, status, accepting, max_concurrent, note, bound_at)
+    values (trim(p_agent_no), coalesce(nullif(trim(p_display_name),''),'Aimely官方客服'),
+            coalesce(p_role,'agent'),
+            nullif(trim(coalesce(p_feishu_open_id,'')),''), coalesce(p_status,'active'),
+            coalesce(p_accepting,true), least(greatest(coalesce(p_max_concurrent,5),1),50),
+            coalesce(p_note,''),
+            case when nullif(trim(coalesce(p_feishu_open_id,'')),'') is not null then now() end)
+    returning * into r;
+  else
+    update public.support_agents set
+      display_name=coalesce(nullif(trim(p_display_name),''),display_name),
+      role=coalesce(p_role,role),
+      feishu_open_id=nullif(trim(coalesce(p_feishu_open_id,'')),''),
+      bound_at=case when nullif(trim(coalesce(p_feishu_open_id,'')),'') is null then null
+                    when feishu_open_id is distinct from nullif(trim(coalesce(p_feishu_open_id,'')),'') then now()
+                    else bound_at end,
+      status=coalesce(p_status,status), accepting=coalesce(p_accepting,accepting),
+      max_concurrent=least(greatest(coalesce(p_max_concurrent,max_concurrent),1),50),
+      note=coalesce(p_note,note), updated_at=now()
+    where id=p_id returning * into r;
+    if r.id is null then raise exception 'AGENT_NOT_FOUND'; end if;
+  end if;
+  if coalesce(p_gen_bind_code,false) then
+    code := upper(substr(md5(random()::text||clock_timestamp()::text),1,8));
+    update public.support_agents set bind_code_hash=encode(sha256(code::bytea),'hex'), updated_at=now() where id=r.id;
+  end if;
+  return jsonb_build_object('ok',true,'id',r.id,'agent_no',r.agent_no,'role',r.role,'bind_code',code);
+exception when unique_violation then
+  raise exception 'AGENT_NO_OR_FEISHU_TAKEN_OR_GM_EXISTS';
+end $$;
+grant execute on function public.admin_save_agent(uuid,text,text,text,text,boolean,int,text,boolean,text) to authenticated;

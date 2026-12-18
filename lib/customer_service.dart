@@ -63,6 +63,7 @@ class _State extends State<CustomerServicePage> {
   bool _feishuReady = false;
   String? _agentNo;
   String? _agentName;
+  String? _agentRole;
   int _stars = 5;
   String? _sessionCode;
   String? _sessionSecret;
@@ -170,6 +171,10 @@ class _State extends State<CustomerServicePage> {
         _agentName = '${d['agentName']}';
         changed = true;
       }
+      if (d['agentRole'] != null && '${d['agentRole']}' != _agentRole) {
+        _agentRole = '${d['agentRole']}';
+        changed = true;
+      }
       for (final m in (d['messages'] as List?) ?? []) {
         final id = (m['id'] as num?)?.toInt() ?? 0;
         if (id > _lastMsgId) _lastMsgId = id;
@@ -225,6 +230,7 @@ class _State extends State<CustomerServicePage> {
       } else {
         _agentNo = d['agentNo']?.toString();
         _agentName = d['agentName']?.toString();
+        _agentRole = d['agentRole']?.toString();
         _feishuReady = d['feishuConfigured'] == true;
         if (!_feishuReady) {
           _msgs.add(_Msg('真人通道开通中，你的留言会保存下来，看到后就在这里回复你哦', _Kind.system));
@@ -399,6 +405,7 @@ class _State extends State<CustomerServicePage> {
     _seenIds.clear();
     _agentNo = null;
     _agentName = null;
+    _agentRole = null;
     _comment.clear();
     if (!mounted) return;
     setState(() {
@@ -626,7 +633,7 @@ class _State extends State<CustomerServicePage> {
                             color: cutePink,
                             borderRadius: BorderRadius.circular(999),
                             border: Border.all(color: Colors.white, width: 2)),
-                        child: Text('工号 $_agentNo',
+                        child: Text(_agentRole == 'gm' ? '总经理 $_agentNo' : '工号 $_agentNo',
                             style: const TextStyle(
                                 fontFamily: 'ZCOOLKuaiLe',
                                 fontSize: 11,
