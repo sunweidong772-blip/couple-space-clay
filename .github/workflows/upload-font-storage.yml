@@ -1,0 +1,29 @@
+name: Upload Font to Supabase Storage
+# Aimely 收款小程序站酷快乐体子集字体 -> Supabase 公开 bucket downloads
+# 公开直链: https://jduouhfpbcocthcgrvhd.supabase.co/storage/v1/object/public/downloads/ZCOOLKuaiLe-subset.woff2
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/upload-font-storage.yml', 'docs/fonts/*.woff2']
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_URL: https://jduouhfpbcocthcgrvhd.supabase.co
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Upload font to public bucket
+        run: |
+          python3 - <<'PYEOF'
+          import glob, os, urllib.request
+          base=os.environ['SUPABASE_URL']; key=os.environ['SUPABASE_SERVICE_ROLE_KEY']
+          assert key
+          hdr={'Authorization':f'Bearer {key}','apikey':key}
+          for path in sorted(glob.glob('docs/fonts/*.woff2')):
+              name=os.path.basename(path); data=open(path,'rb').read(); print(name,len(data))
+              req=urllib.request.Request(base+'/storage/v1/object/downloads/'+name,data=data,headers={**hdr,'Content-Type':'font/woff2','x-upsert':'true','cache-control':'public, max-age=31536000'},method='POST')
+              with urllib.request.urlopen(req,timeout=120) as r: print('upload',r.status,r.read()[:200])
+              pub=base+'/storage/v1/object/public/downloads/'+name
+              with urllib.request.urlopen(pub,timeout=60) as r: print('public',r.status,len(r.read()),pub)
+          PYEOF
