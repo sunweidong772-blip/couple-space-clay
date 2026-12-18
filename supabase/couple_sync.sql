@@ -33,6 +33,7 @@ returns boolean language plpgsql security definer set search_path = public as $$
 declare uid uuid := auth.uid(); partner uuid;
 begin
   if uid is null then raise exception 'NOT_LOGGED_IN'; end if;
+  perform public._assert_not_banned();
   if p_mid is null or length(p_mid) = 0 or length(p_mid) > 128 then
     return false;
   end if;
@@ -78,6 +79,7 @@ returns jsonb language plpgsql security definer set search_path = public as $$
 declare uid uuid := auth.uid(); msgs jsonb; max_id bigint;
 begin
   if uid is null then raise exception 'NOT_LOGGED_IN'; end if;
+  perform public._assert_not_banned();
   select coalesce(jsonb_agg(
            jsonb_build_object('id', m.id, 'payload', m.payload)
            order by m.id), '[]'::jsonb),

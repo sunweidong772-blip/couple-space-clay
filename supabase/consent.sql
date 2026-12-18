@@ -33,6 +33,7 @@ returns jsonb language plpgsql security definer set search_path = public as $$
 declare uid uuid := auth.uid(); clean jsonb;
 begin
   if uid is null then raise exception 'NOT_LOGGED_IN'; end if;
+  perform public._assert_not_banned();
   -- 只收两个已知开关的布尔值, 其余丢弃
   clean := jsonb_build_object(
     '定位共享', coalesce((p_consent->>'定位共享')::boolean, false),
@@ -49,6 +50,7 @@ returns jsonb language plpgsql security definer set search_path = public as $$
 declare uid uuid := auth.uid();
 begin
   if uid is null then raise exception 'NOT_LOGGED_IN'; end if;
+  perform public._assert_not_banned();
   return public._couple_consent_state(uid);
 end $$;
 

@@ -5,6 +5,7 @@ returns jsonb language plpgsql security definer set search_path = public as $$
 declare uid uuid := auth.uid(); code text;
 begin
   if uid is null then raise exception 'NOT_LOGGED_IN'; end if;
+  perform public._assert_not_banned();
   select pc.code into code from public.pair_codes pc
    where pc.bound_user_id is not null
      and (pc.user_id = uid or pc.bound_user_id = uid)

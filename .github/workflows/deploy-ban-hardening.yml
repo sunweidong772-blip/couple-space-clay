@@ -1,0 +1,140 @@
+name: Deploy ban hardening SQL + E2E test
+on:
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: jduouhfpbcocthcgrvhd
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply ban-checked SQL files and run ban E2E with disposable user
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, urllib.request, urllib.error, time
+
+          def query(sql):
+              req = urllib.request.Request(
+                  f"https://api.supabase.com/v1/projects/{os.environ['PROJECT_REF']}/database/query",
+                  data=json.dumps({'query': sql}).encode(),
+                  headers={'Authorization': f"Bearer {os.environ['SUPABASE_ACCESS_TOKEN']}",
+                           'Content-Type': 'application/json'},
+                  method='POST')
+              try:
+                  with urllib.request.urlopen(req, timeout=60) as r:
+                      return json.loads(r.read() or b'[]')
+              except urllib.error.HTTPError as e:
+                  print('HTTP', e.code, e.read().decode()[:2000]); raise
+
+          for f in ['supabase/couple_sync.sql', 'supabase/consent.sql',
+                    'supabase/bind_status.sql', 'supabase/checkin_partner.sql']:
+              query(open(f).read())
+              print('applied', f)
+
+          # E2E: 一次性测试账号, 管理员身份调 admin_ban_user 真封,
+          # 切测试账号验状态/资产/同步全部拒绝+申诉, 管理员通过申诉解封,
+          # 最后删测试账号 (级联清封禁/申诉记录), 结果存临时表读回后删表
+          email = f"ban-e2e-{int(time.time())}@example.com"
+          query("create table if not exists public._ban_e2e_result(v jsonb);"
+                "truncate public._ban_e2e_result;")
+          do_sql = f"""
+          do $e2e$
+          declare
+            admin_id uuid; test_id uuid; r jsonb; out jsonb := '{{}}'::jsonb;
+            appeal_id uuid; err text;
+          begin
+            select u.id into admin_id from public.admins a
+              join auth.users u on lower(u.email) = lower(a.email) limit 1;
+            if admin_id is null then raise exception 'NO_ADMIN_USER'; end if;
+            test_id := gen_random_uuid();
+            insert into auth.users (id, instance_id, aud, role, email,
+              encrypted_password, email_confirmed_at, created_at, updated_at,
+              raw_app_meta_data, raw_user_meta_data)
+            values (test_id, '00000000-0000-0000-0000-000000000000',
+              'authenticated', 'authenticated', '{email}', '',
+              now(), now(), now(), '{{}}'::jsonb, '{{}}'::jsonb);
+            begin
+              -- 管理员封禁
+              perform set_config('request.jwt.claims',
+                jsonb_build_object('sub', admin_id, 'role', 'authenticated')::text, false);
+              r := public.admin_ban_user('{email}', 'E2E测试封禁');
+              out := out || jsonb_build_object('ban', r);
+              -- 切测试账号
+              perform set_config('request.jwt.claims',
+                jsonb_build_object('sub', test_id, 'role', 'authenticated')::text, false);
+              r := public.get_my_account_status();
+              out := out || jsonb_build_object('status_banned', r->'banned',
+                                               'reason', r->'reason');
+              begin
+                perform public.get_my_assets();
+                out := out || jsonb_build_object('assets', 'NOT_BLOCKED');
+              exception when others then
+                out := out || jsonb_build_object('assets', SQLERRM);
+              end;
+              begin
+                perform public.send_couple_message('e2e-mid', 'chat', '{{"text":"hi"}}'::jsonb);
+                out := out || jsonb_build_object('send_sync', 'NOT_BLOCKED');
+              exception when others then
+                out := out || jsonb_build_object('send_sync', SQLERRM);
+              end;
+              begin
+                perform public.fetch_couple_messages(0);
+                out := out || jsonb_build_object('fetch_sync', 'NOT_BLOCKED');
+              exception when others then
+                out := out || jsonb_build_object('fetch_sync', SQLERRM);
+              end;
+              begin
+                perform public.set_my_consent('{{}}'::jsonb);
+                out := out || jsonb_build_object('consent', 'NOT_BLOCKED');
+              exception when others then
+                out := out || jsonb_build_object('consent', SQLERRM);
+              end;
+              r := public.submit_ban_appeal('E2E申诉测试内容', '');
+              appeal_id := (r->>'id')::uuid;
+              out := out || jsonb_build_object('appeal', r);
+              -- 管理员通过申诉解封
+              perform set_config('request.jwt.claims',
+                jsonb_build_object('sub', admin_id, 'role', 'authenticated')::text, false);
+              r := public.admin_review_appeal(appeal_id, 'approve', 'E2E解封');
+              out := out || jsonb_build_object('review', r);
+              -- 切回测试账号确认已解封且资产可读
+              perform set_config('request.jwt.claims',
+                jsonb_build_object('sub', test_id, 'role', 'authenticated')::text, false);
+              r := public.get_my_account_status();
+              out := out || jsonb_build_object('status_after_unban', r->'banned');
+              r := public.get_my_assets();
+              out := out || jsonb_build_object('assets_after_unban_ok', r is not null);
+            exception when others then
+              err := SQLERRM;
+              delete from auth.users where id = test_id;
+              raise exception 'E2E_FAILED: %', err;
+            end;
+            delete from auth.users where id = test_id;
+            out := out || jsonb_build_object('cleanup_deleted',
+              not exists (select 1 from auth.users where id = test_id),
+              'bans_left', (select count(*) from public.account_bans
+                             where user_id = test_id));
+            insert into public._ban_e2e_result values (out);
+          end $e2e$;
+          """
+          try:
+              query(do_sql)
+              rows = query("select v::text as v from public._ban_e2e_result;")
+              print('E2E_RESULT', rows[0]['v'] if rows else 'EMPTY')
+              v = json.loads(rows[0]['v'])
+              assert v['ban']['banned'] is True, v
+              assert v['status_banned'] is True, v
+              assert 'ACCOUNT_BANNED' in v['assets'], v
+              assert 'ACCOUNT_BANNED' in v['send_sync'], v
+              assert 'ACCOUNT_BANNED' in v['fetch_sync'], v
+              assert 'ACCOUNT_BANNED' in v['consent'], v
+              assert v['appeal']['status'] == 'pending', v
+              assert v['review']['banned'] is False, v
+              assert v['status_after_unban'] is False, v
+              assert v['assets_after_unban_ok'] is True, v
+              assert v['cleanup_deleted'] is True and v['bans_left'] == 0, v
+              print('E2E_ALL_PASS')
+          finally:
+              query("drop table if exists public._ban_e2e_result;")
+          PYEOF

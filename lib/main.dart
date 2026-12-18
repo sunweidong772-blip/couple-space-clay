@@ -1188,8 +1188,10 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      // 切回前台立刻查封禁状态 (后台定时器可能被系统暂停, 不能等下一分钟)
+      checkAccountStatus();
       // 切回前台立刻自愈: 断了重连, 连着打招呼刷对方在线
-      if (coupleCode.isNotEmpty) {
+      if (!accountBanned && coupleCode.isNotEmpty) {
         _startSync();
         SyncService.I.ensureConnected();
         _startRealtime();
@@ -1561,6 +1563,15 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
           notifyListeners();
           save();
         }
+        if (was && !accountBanned) {
+          // 刚解封: 立刻恢复双人同步与资产, 不用重登/等定时器
+          _startSync();
+          SyncService.I.ensureConnected();
+          _startRealtime();
+          _pollSyncMessages();
+          checkBindingStatus();
+          syncServerAssets(force: true);
+        }
       }
     } catch (_) {}
   }
@@ -1918,7 +1929,17 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     });
   }
 
+  void _markBannedFromServer() {
+    if (accountBanned) return;
+    accountBanned = true;
+    SyncService.I.stop();
+    notifyListeners();
+    save();
+    checkAccountStatus(); // 补封禁原因/时间显示在封禁页
+  }
+
   void _broadcastSync(Map<String, dynamic> msg) {
+    if (accountBanned) return; // 封禁中不发任何同步消息
     // 数据库通道 (主通道): 走登录同一域名 HTTPS 入库, 对方轮询拉取。
     // MQTT/Realtime 在部分手机网络连不上时, 这条保证消息/状态/定位互通。
     _sendDbSync(msg);
@@ -1932,6 +1953,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _sendDbSync(Map<String, dynamic> msg) {
+    if (accountBanned) return;
     final sb = _sb;
     if (sb == null || sb.auth.currentUser == null) return;
     final type = msg['type'] as String? ?? '';
@@ -1946,7 +1968,8 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
           'p_type': type,
           'p_payload': msg,
         });
-      } catch (_) {
+      } catch (e) {
+        if (e.toString().contains('ACCOUNT_BANNED')) _markBannedFromServer();
         // SQL 未部署/网络失败静默, MQTT/Realtime 仍兜底; 状态类下轮心跳重发
       }
     }();
@@ -1955,6 +1978,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   /// 数据库通道拉取: 每 5 秒拉对方发来的新消息 (聊天/状态/定位/电量/
   /// WiFi/轨迹/同意状态全在里面), 按 mid 与其它通道去重。
   Future<void> _pollSyncMessages() async {
+    if (accountBanned) return;
     final sb = _sb;
     if (sb == null || sb.auth.currentUser == null) return;
     if (coupleCode.isEmpty || _syncPolling) return;
@@ -2004,8 +2028,9 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       notifyListeners();
       if (msgs is! List || msgs.length < 100) break;
       }
-    } catch (_) {
+    } catch (e) {
       dbSyncOk = false;
+      if (e.toString().contains('ACCOUNT_BANNED')) _markBannedFromServer();
     } finally {
       _syncPolling = false;
     }
