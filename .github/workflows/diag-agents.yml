@@ -1,0 +1,23 @@
+name: Diag support agents roles (temp)
+on:
+  workflow_dispatch:
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: jduouhfpbcocthcgrvhd
+    steps:
+      - name: Query agents
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, urllib.request
+          sql = "select agent_no, display_name, role, status, accepting, feishu_open_id is not null as bound from public.support_agents order by agent_no;"
+          req = urllib.request.Request(
+              f"https://api.supabase.com/v1/projects/{os.environ['PROJECT_REF']}/database/query",
+              data=json.dumps({'query': sql}).encode(),
+              headers={'Authorization': f"Bearer {os.environ['SUPABASE_ACCESS_TOKEN']}",
+                       'Content-Type': 'application/json'}, method='POST')
+          with urllib.request.urlopen(req, timeout=30) as r:
+              print(r.read().decode())
+          PYEOF
