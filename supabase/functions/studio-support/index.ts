@@ -205,6 +205,29 @@ content: by === "agent"
 });
 return { ...sess, human_status: "closed", closed_by: by };
 }
+// 3分钟超时: 转人工后/用户发消息后, 客服3分钟没回复自动结束并提示双方
+const HUMAN_TIMEOUT_MS = 3 * 60 * 1000;
+async function checkHumanTimeout(sess: any) {
+if (!sess || sess.human_status !== "human") return sess;
+const assignedAt = sess.assigned_at ? Date.parse(sess.assigned_at) : 0;
+const lastVisitor = sess.last_visitor_at ? Date.parse(sess.last_visitor_at) : 0;
+const lastAgent = sess.last_agent_at ? Date.parse(sess.last_agent_at) : 0;
+// 客服已回复且用户没再发消息: 不超时(等用户)
+if (lastAgent && lastAgent >= lastVisitor) return sess;
+const base = Math.max(assignedAt, lastVisitor);
+if (!base || Date.now() - base < HUMAN_TIMEOUT_MS) return sess;
+const db = await getDb();
+await db.from("support_sessions").update({
+human_status: "closed", closed_by: "timeout", closed_at: new Date().toISOString(),
+}).eq("id", sess.id).eq("human_status", "human");
+await db.from("support_messages").insert({ session_id: sess.id, sender: "system",
+content: `客服${sess.agent_no ? "（工号 "+sess.agent_no+"）" : ""}超过3分钟未回复，本次人工对话已自动结束。您可以重新转人工，或提交工单，客服看到会跟进处理。方便的话请为本次服务打个分哦。`});
+if (feishuConfigured) {
+const agent = await sessionAgent(sess);
+await feishuSend(`${atAgent(agent)} 会话 ${sess.code} 超过3分钟未回复，已自动结束人工对话并提示用户重新转人工/提交工单。`).catch(() => {});
+}
+return { ...sess, human_status: "closed", closed_by: "timeout" };
+}
 async function handleFeishuEvent(req: Request): Promise<Response> {
 let body = await req.json().catch(() => ({}));
 if (body.encrypt) {
@@ -403,11 +426,12 @@ return json({ error: "create failed"}, 500);
 
 if (path === "/message" && req.method === "POST") {
 const b = await req.json().catch(() => ({}));
-const sess = await getSession(clean(b.sessionCode, 20), clean(b.visitorSecret, 100));
+let sess = await getSession(clean(b.sessionCode, 20), clean(b.visitorSecret, 100));
 if (!sess) return json({ error: "会话无效，请刷新重试"}, 401);
+sess = await checkHumanTimeout(sess);
 const content = clean(b.content, 1000);
 if (!content) return json({ error: "消息不能为空"}, 400);
-if (sess.human_status === "closed") return json({ error: "本次人工对话已结束", closed: true}, 409);
+if (sess.human_status === "closed") return json({ error: "本次人工对话已结束，消息未发送。请重新转人工或提交工单。", closed: true}, 409); // 已结束拦截: 不入库不推送
 // 防刷: 同会话每分钟最多 10 条
 const since = new Date(Date.now() - 60_000).toISOString();
 const { count} = await (await getDb()).from("support_messages")
@@ -426,8 +450,9 @@ return json({ ok: true, id: msg.id, feishuConfigured, ticketNo: autoT?.ticket_no
 
 if (path === "/messages" && req.method === "GET") {
 const u = new URL(req.url);
-const sess = await getSession(clean(u.searchParams.get("sessionCode"), 20), clean(u.searchParams.get("visitorSecret"), 100));
+let sess = await getSession(clean(u.searchParams.get("sessionCode"), 20), clean(u.searchParams.get("visitorSecret"), 100));
 if (!sess) return json({ error: "会话无效"}, 401);
+sess = await checkHumanTimeout(sess);
 const after = Math.max(0, parseInt(u.searchParams.get("after") || "0") || 0);
 const { data} = await (await getDb()).from("support_messages")
 .select("id,sender,content,created_at")
@@ -535,8 +560,9 @@ return json({ ok: true, ticketNo: t.ticket_no, type: t.type, status: t.status});
 
 if (path === "/tickets" && req.method === "GET") {
 const u = new URL(req.url);
-const sess = await getSession(clean(u.searchParams.get("sessionCode"), 20), clean(u.searchParams.get("visitorSecret"), 100));
+let sess = await getSession(clean(u.searchParams.get("sessionCode"), 20), clean(u.searchParams.get("visitorSecret"), 100));
 if (!sess) return json({ error: "会话无效"}, 401);
+sess = await checkHumanTimeout(sess);
 const { data } = await (await getDb()).from("support_tickets")
 .select("ticket_no,type,title,status,resolution,created_at,updated_at")
 .eq("session_id", sess.id).order("created_at", { ascending: false}).limit(20);
