@@ -10,8 +10,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'download_store.dart';
 
-const appVersion = '1.5.33';
-const appBuild = 43;
+const appVersion = '1.5.34';
+const appBuild = 44;
 // 国内免 VPN 多源: Supabase RPC(主, App 本就连它) -> GitHub 加速镜像 -> jsDelivr -> 直连兜底
 const _supabaseUrl = 'https://jduouhfpbcocthcgrvhd.supabase.co';
 const _supabaseKey = 'sb_publishable_8Bfuno5NA5yiZwVbQBU6Hw_3uJ10yg6';
