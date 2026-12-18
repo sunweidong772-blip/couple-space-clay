@@ -8,7 +8,7 @@ import 'package:flutter/material.dart';
 // 辅助色(黄/紫/绿/蓝)按主题色相整体旋转: 换主题时卡片/贴纸/气泡
 // 一起换色系, 不再只有按钮变色、满屏还是粉黄紫绿旧配色。
 class AimelyPalette {
-  static Color accent = AimelyPalette.accent;
+  static Color accent = const Color(0xFFF06A93);
   static Color accentLight = const Color(0xFFFF8FAB);
   static Color accentSoft = const Color(0xFFFFE3EC);
   static Color bg = const Color(0xFFFFF6F8);

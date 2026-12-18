@@ -37,6 +37,9 @@ jobs:
           for perm in perms:
               if perm not in s:
                   s=s.replace('<application',f'<uses-permission android:name="android.permission.{perm}"/>\n    <application',1)
+          if '<queries>' not in s:
+              q='<queries><intent><action android:name="android.intent.action.DIAL"/><data android:scheme="tel"/></intent><intent><action android:name="android.intent.action.VIEW"/><data android:scheme="tel"/></intent></queries>\n    '
+              s=s.replace('<application', q+'<application',1)
           if 'usesCleartextTraffic' not in s:
               s=s.replace('<application','<application android:usesCleartextTraffic="true"',1)
           svc='    <service android:name=".KeepAliveService" android:exported="false" android:foregroundServiceType="specialUse"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="couple message and report sync keep-alive"/></service>\n'

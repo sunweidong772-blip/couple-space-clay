@@ -72,7 +72,8 @@ class _State extends State<CustomerServicePage> {
   int _lastMsgId = 0;
   final _seenIds = <int>{};
   Timer? _poll;
-  List<String> _options = ['会员怎么开通', '怎么绑定呀', '消息没互通', '权限怎么获取', '转人工'];
+  static const _defaultOptions = ['会员怎么开通', '怎么绑定呀', '消息没互通', '权限怎么获取', '查工单进度', '转人工'];
+  List<String> _options = List.of(_defaultOptions);
 
   @override
   void initState() {
@@ -345,7 +346,7 @@ class _State extends State<CustomerServicePage> {
       _sending = false;
       _msgs.add(_Msg(
           d != null && d['ok'] == true
-              ? '工单已提交 · ${d['ticketNo']}，点上方「我的工单」可查处理进度'
+              ? '工单已提交 · ${d['ticketNo']}，点下方「查工单进度」可看处理进度'
               : '工单提交失败，请稍后再试或转人工',
           _Kind.system));
     });
@@ -495,7 +496,7 @@ class _State extends State<CustomerServicePage> {
       _sending = false;
       _ratingMode = false;
       _humanMode = false;
-      _options = ['会员怎么开通', '怎么绑定呀', '消息没互通', '权限怎么获取', '转人工'];
+      _options = List.of(_defaultOptions);
       _msgs.add(_Msg(
           skip ? '好啦，已经交回小me啦，还有什么可以帮你的吗？' : '谢谢你的评价，已经交回小me啦，还有什么可以帮你的吗？',
           _Kind.bot));
@@ -544,6 +545,11 @@ class _State extends State<CustomerServicePage> {
       return;
     }
     if (_ratingMode) return;
+    if (q == '查工单进度' || q == '我的工单') {
+      _input.clear();
+      await _myTickets();
+      return;
+    }
     if (_isHuman(q)) {
       _input.clear();
       setState(() => _msgs.add(_Msg(q, _Kind.mine)));
@@ -581,7 +587,15 @@ class _State extends State<CustomerServicePage> {
         final opts = (d['options'] as List?)?.cast<String>() ?? [];
         setState(() {
           _msgs.add(_Msg('${d['answer']}', _Kind.bot));
-          if (opts.isNotEmpty) _options = opts;
+          if (opts.isNotEmpty) {
+          // 快捷栏固定六个: 服务端给的在前, 缺的用默认补齐, 转人工放最后
+          final merged = <String>[...opts];
+          for (final o in _defaultOptions) {
+            if (merged.length >= 6) break;
+            if (!merged.contains(o)) merged.insert(merged.length - (merged.contains('转人工') ? 1 : 0), o);
+          }
+          _options = merged.take(6).toList();
+        }
         });
       } else {
         setState(() => _msgs.add(_Msg(
@@ -696,32 +710,21 @@ class _State extends State<CustomerServicePage> {
         child: SafeArea(
           child: Column(children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+              padding: const EdgeInsets.fromLTRB(10, 10, 14, 6),
               child: Row(children: [
                 GestureDetector(
                   onTap: () => Navigator.of(context).maybePop(),
-                  child: Icon(Icons.chevron_left, size: 34, color: cutePink),
+                  child: Icon(Icons.chevron_left, size: 32, color: cutePink),
                 ),
-                Flexible(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
-                  child: Text('联系客服',
+                Text('联系客服',
                     style: TextStyle(
-                        fontFamily: 'ZCOOLKuaiLe', fontSize: 23, color: cuteInk)))),
-                const SizedBox(width: 6),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                  decoration: BoxDecoration(
-                      color: cuteBlueSoft,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: cuteInk, width: 2)),
-                  child: Icon(Icons.favorite, size: 16, color: cutePink),
-                ),
-                const SizedBox(width: 6),
+                        fontFamily: 'ZCOOLKuaiLe', fontSize: 22, color: cuteInk)),
+                const Spacer(),
                 GestureDetector(
                   onTap: _submitTicket,
                   child: Container(
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 8),
+                        horizontal: 13, vertical: 8),
                     decoration: BoxDecoration(
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(24),
@@ -733,13 +736,13 @@ class _State extends State<CustomerServicePage> {
                             color: cutePink)),
                   ),
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 8),
                 if (!_ratingMode)
                   GestureDetector(
                     onTap: human ? _endHuman : _human,
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 8),
+                          horizontal: 13, vertical: 8),
                       decoration: BoxDecoration(
                           color: human ? Colors.white : cutePink,
                           borderRadius: BorderRadius.circular(24),
@@ -778,28 +781,18 @@ class _State extends State<CustomerServicePage> {
                                 fontSize: 20,
                                 color: cuteInk)),
                         ),
-                        if (human)
-                          FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              _agentNo == null
-                                  ? '正在为您接通人工客服'
-                                  : '$_roleLabel · 工号$_agentNo 正在为您服务',
-                              maxLines: 1, softWrap: false,
-                              style: TextStyle(
-                                  fontFamily: 'ZCOOLKuaiLe',
-                                  fontSize: 14,
-                                  color: cutePink)),
-                          ),
                         Row(children: [
                           _statusDot(true),
                           const SizedBox(width: 6),
-                          Text(human ? (_agentNo == null ? '等待客服接入中' : '真人接待中') : '在线 · 秒回哦', maxLines: 1, overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                  fontFamily: 'ZCOOLKuaiLe',
-                                  fontSize: 14,
-                                  color: const Color(0xFF1E9E57))),
+                          Flexible(child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(human ? (_agentNo == null ? '等待客服接入中' : '$_roleLabel·工号$_agentNo·正在为您服务') : '在线 · 秒回哦', maxLines: 1, softWrap: false,
+                                style: TextStyle(
+                                    fontFamily: 'ZCOOLKuaiLe',
+                                    fontSize: 14,
+                                    color: const Color(0xFF1E9E57))),
+                          )),
                         ]),
                         const SizedBox(height: 4),
                         Row(children: [
@@ -816,24 +809,6 @@ class _State extends State<CustomerServicePage> {
                                   color: cuteSub))),
                         ]),
                       ]),
-                ),
-              ]),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 2, 18, 0),
-              child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-                GestureDetector(
-                  onTap: _myTickets,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                    decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: cuteInk, width: 2)),
-                    child: Text('我的工单 · 查进度',
-                        style: TextStyle(
-                            fontFamily: 'ZCOOLKuaiLe', fontSize: 14, color: cutePink)),
-                  ),
                 ),
               ]),
             ),

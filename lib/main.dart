@@ -351,6 +351,20 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   int unreadChat = 0; // 未读聊天数, 消息 tab 红点
   int shellTab = 0; // 当前底部 tab, 消息页时新消息不算未读
   final Set<String> seenMids = {}; // 已处理可靠消息 id, 防双通道/保留重投重复
+  final Set<String> timelineKeys = {}; // 游戏/心情进消息的去重键(事件+心跳补齐只一条)
+
+  /// 游戏/心情/真心话进消息时间线: 同一内容只加一次。
+  /// 旧版心跳状态先把变化吃掉, 事件再到时判无变化不加时间线,
+  /// 对方消息页什么都看不到, 也不知道同步没同步。
+  bool addTimelineOnce(String key, String text, {bool mine = false}) {
+    if (!timelineKeys.add(key)) return false;
+    if (timelineKeys.length > 400) timelineKeys.remove(timelineKeys.first);
+    timeline.add(ChatItem(text,
+        mine: mine, time: _hhmm(DateTime.now()), isReport: true));
+    if (!mine && shellTab != 1) unreadChat++;
+    save();
+    return true;
+  }
   final Set<String> declinedConsent = {}; // 已拒绝的权限, 对方重开前不反复弹窗
   bool _consentLocalSet = false; // 本机设过同意开关(区分重装后从服务端恢复)
   final Set<String> _consentDialogOpen = {};
@@ -1045,6 +1059,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       _syncCursorInit = false;
     }
     seenMids.addAll(p.getStringList('seenMids') ?? []);
+    timelineKeys.addAll(p.getStringList('timelineKeys') ?? []);
     declinedConsent.addAll(p.getStringList('declinedConsent') ?? []);
     // 后台守护默认开 (已绑定时): 旧版默认关, 关 App 就收不到推送。
     // 用户在授权中心手动关过则尊重 (keepAliveOn 已存 false 且 keepAliveSet=true)
@@ -1153,6 +1168,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     await p.remove('myWifi');
     await p.setInt('lastOpenReportAt', _lastOpenReportAt);
     await p.setStringList('seenMids', seenMids.toList());
+    await p.setStringList('timelineKeys', timelineKeys.toList());
     await p.setStringList('declinedConsent', declinedConsent.toList());
     _syncToAccount();
   }
@@ -2158,42 +2174,68 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// 心情/今日一句话: 只认今天的, 空值不许清掉对方已同步的
-  bool _applyMoodLine(Map<String, dynamic> m) {
+  bool _applyMoodLine(Map<String, dynamic> m, [String displayName = '']) {
     var changed = false;
+    final who = displayName.isEmpty ? displayTa : displayName;
     final mood = m['mood'] as String? ?? '';
     final moodDay = m['moodDay'] as String? ?? '';
-    if (mood.isNotEmpty && (moodDay.isEmpty || moodDay == todayKey) &&
-        (partnerMood != mood || partnerMoodDay != todayKey)) {
-      partnerMood = mood; partnerMoodDay = todayKey; changed = true;
+    if (mood.isNotEmpty && (moodDay.isEmpty || moodDay == todayKey)) {
+      if (partnerMood != mood || partnerMoodDay != todayKey) {
+        partnerMood = mood; partnerMoodDay = todayKey; changed = true;
+      }
+      // 心情进消息: 事件丢了靠心跳补齐时也要在消息页看得到
+      if (addTimelineOnce('rmood|$todayKey|$mood', '$who 今天心情：$mood')) {
+        changed = true;
+      }
     }
     final line = m['line'] as String? ?? '';
     final lineDay = m['lineDay'] as String? ?? '';
-    if (line.isNotEmpty && (lineDay.isEmpty || lineDay == todayKey) &&
-        (partnerDailyLine != line || partnerLineDay != todayKey)) {
-      partnerDailyLine = line; partnerLineDay = todayKey; changed = true;
+    if (line.isNotEmpty && (lineDay.isEmpty || lineDay == todayKey)) {
+      if (partnerDailyLine != line || partnerLineDay != todayKey) {
+        partnerDailyLine = line; partnerLineDay = todayKey; changed = true;
+      }
+      if (addTimelineOnce('rline|$todayKey|$line', '$who 今日一句话：$line')) {
+        changed = true;
+      }
     }
     if (changed) save();
     return changed;
   }
 
   /// 默契/真心话状态(心跳携带): 对方答案/提问/回答补齐
-  void _applyGameState(Map<String, dynamic> m) {
+  void _applyGameState(Map<String, dynamic> m, [String displayName = '']) {
     var changed = false;
+    final who = displayName.isEmpty ? displayTa : displayName;
     final qq = m['quizQ'] as String? ?? '';
     final qa = m['quizA'] as String? ?? '';
-    if (qq.isNotEmpty && qa.isNotEmpty &&
-        (quizTaQ != qq || quizTaA != qa)) {
-      quizTaQ = qq; quizTaA = qa; changed = true;
+    if (qq.isNotEmpty && qa.isNotEmpty) {
+      if (quizTaQ != qq || quizTaA != qa) {
+        quizTaQ = qq; quizTaA = qa; changed = true;
+      }
+      if (addTimelineOnce(
+          'rquiz|$qq|$qa', '$who 回答了默契问答「$qq」：$qa')) {
+        changed = true;
+      }
     }
     final tq = m['truthQ'] as String? ?? '';
-    if (tq.isNotEmpty && truthTaQ != tq) {
-      truthTaQ = tq; truthMyA = ''; changed = true;
+    if (tq.isNotEmpty) {
+      if (truthTaQ != tq) {
+        truthTaQ = tq; truthMyA = ''; changed = true;
+      }
+      if (addTimelineOnce('rtruth|$tq', '$who 发来真心话：$tq')) {
+        changed = true;
+      }
     }
     final taq = m['truthAnswerQ'] as String? ?? '';
     final taa = m['truthAnswer'] as String? ?? '';
-    if (taq.isNotEmpty && taa.isNotEmpty &&
-        (truthMyQ != taq || truthTaA != taa)) {
-      truthMyQ = taq; truthTaA = taa; changed = true;
+    if (taq.isNotEmpty && taa.isNotEmpty) {
+      if (truthMyQ != taq || truthTaA != taa) {
+        truthMyQ = taq; truthTaA = taa; changed = true;
+      }
+      if (addTimelineOnce(
+          'rtans|$taq|$taa', '$who 回答真心话「$taq」：$taa')) {
+        changed = true;
+      }
     }
     if (changed) save();
   }
@@ -2256,8 +2298,8 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
             save();
           }
         }
-        _applyMoodLine(m);
-        _applyGameState(m);
+        _applyMoodLine(m, displayName);
+        _applyGameState(m, displayName);
         final sdRaw = m['startDay'] as String? ?? '';
         if (sdRaw.isNotEmpty && startDay == null) {
           startDay = DateTime.tryParse(sdRaw);
@@ -2398,38 +2440,34 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       case 'quiz':
         final nq = m['q'] as String? ?? '';
         final na = m['answer'] as String? ?? '';
-        if (nq.isNotEmpty && na.isNotEmpty &&
-            (quizTaQ != nq || quizTaA != na)) {
+        if (nq.isNotEmpty && na.isNotEmpty) {
           quizTaQ = nq; quizTaA = na;
-          timeline.add(ChatItem('$displayName 回答了默契问答「$quizTaQ」：$quizTaA', mine: false, time: _hhmm(DateTime.now()), isReport: true));
+          addTimelineOnce('rquiz|$nq|$na', '$displayName 回答了默契问答「$nq」：$na');
           save();
         }
         break;
       case 'truth':
         final tq2 = m['q'] as String? ?? '';
-        if (tq2.isNotEmpty && truthTaQ != tq2) {
-          _notifyIfBackground('$displayName 发来真心话');
-          truthTaQ = tq2; truthMyA = '';
-          timeline.add(ChatItem('$displayName 发来真心话：$truthTaQ', mine: false, time: _hhmm(DateTime.now()), isReport: true));
+        if (tq2.isNotEmpty) {
+          if (truthTaQ != tq2) {
+            _notifyIfBackground('$displayName 发来真心话');
+            truthTaQ = tq2; truthMyA = '';
+          }
+          addTimelineOnce('rtruth|$tq2', '$displayName 发来真心话：$tq2');
           save();
         }
         break;
       case 'truth_answer':
         final taq2 = m['q'] as String? ?? truthMyQ;
         final taa2 = m['answer'] as String? ?? '';
-        if (taa2.isNotEmpty && (truthMyQ != taq2 || truthTaA != taa2)) {
+        if (taa2.isNotEmpty) {
           truthMyQ = taq2; truthTaA = taa2;
-          timeline.add(ChatItem('$displayName 回答真心话「$truthMyQ」：$truthTaA', mine: false, time: _hhmm(DateTime.now()), isReport: true));
+          addTimelineOnce('rtans|$taq2|$taa2', '$displayName 回答真心话「$taq2」：$taa2');
           save();
         }
         break;
       case 'mood':
-        final beforeMood = partnerMood;
-        if (_applyMoodLine(m) && partnerMood.isNotEmpty &&
-            partnerMood != beforeMood) {
-          timeline.add(ChatItem('$displayName 今天心情：$partnerMood', mine: false, time: _hhmm(DateTime.now()), isReport: true));
-          save();
-        }
+        _applyMoodLine(m, displayName);
         break;
       case 'meet':
         meetDay = m['day'] as String? ?? meetDay; save(); break;
@@ -2933,6 +2971,15 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
     save();
   }
+
+  /// 切主题: 立刻写全局调色板+通知重绘, 不用杀后台重进;
+  /// 官方奶油粉免费, 任何时候都能切回。
+  void setTheme(String name) {
+    themeName = name;
+    AimelyPalette.apply(accent: themeAccent, bg: appBg);
+    notifyListeners();
+    save();
+  }
 }
 
 class ChatItem {
@@ -3248,7 +3295,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
               child: child,
             ),
           ),
-          child: KeyedSubtree(key: ValueKey(tab), child: pages[tab]),
+          child: KeyedSubtree(key: ValueKey('$tab-${Store.I.themeName}'), child: pages[tab]),
         ),
         ),
       ),
@@ -3422,19 +3469,67 @@ void toast(BuildContext context, String msg) {
   );
 }
 
-/// 紧急联系一键拨打: 用保存的 Ta 手机号调起系统拨号
+/// 紧急联系一键拨打: 没填号码当场填保存, 填了确认后调起系统拨号。
+/// 旧版没填只弹一句提示去别处填, 看起来像功能没实现。
 Future<void> callPartner(BuildContext context) async {
-  final raw = Store.I.partnerPhone.replaceAll(RegExp(r'[^0-9+]'), '');
+  var raw = Store.I.partnerPhone.replaceAll(RegExp(r'[^0-9+]'), '');
   if (raw.replaceAll('+', '').length < 7) {
-    toast(context, '还没填 Ta 的手机号：到双人绑定页填好保存后就能一键拨打');
-    return;
+    final ctrl = TextEditingController(text: Store.I.partnerPhone);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('紧急联系'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('先填 Ta 的手机号，保存后就能一键拨打。'),
+          const SizedBox(height: 12),
+          TextField(
+            controller: ctrl,
+            keyboardType: TextInputType.phone,
+            autofocus: true,
+            decoration: cuteInput('Ta 的手机号'),
+          ),
+        ]),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('取消')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('保存并拨打')),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    raw = ctrl.text.replaceAll(RegExp(r'[^0-9+]'), '');
+    if (raw.replaceAll('+', '').length < 7) {
+      toast(context, '手机号好像不对，再检查一下');
+      return;
+    }
+    Store.I.update(() => Store.I.partnerPhone = ctrl.text.trim());
+  } else {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('紧急联系'),
+        content: Text('拨打 Ta 的电话 $raw？'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('取消')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('拨打')),
+        ],
+      ),
+    );
+    if (yes != true || !context.mounted) return;
   }
-  var ok = false;
+  var opened = false;
   try {
-    ok = await launchUrl(Uri.parse('tel:$raw'),
+    opened = await launchUrl(Uri.parse('tel:$raw'),
         mode: LaunchMode.externalApplication);
   } catch (_) {}
-  if (!ok && context.mounted) {
+  if (!opened && context.mounted) {
     await Clipboard.setData(ClipboardData(text: raw));
     if (context.mounted) toast(context, '没能打开拨号，号码已复制：$raw');
   }
@@ -3446,7 +3541,10 @@ void push(BuildContext context, Widget page) {
       transitionDuration: const Duration(milliseconds: 340),
       pageBuilder: (_, _, _) => ListenableBuilder(
         listenable: Store.I,
-        builder: (_, _) => page,
+        // key 带主题名: 换主题时整页重挂吃新配色, 否则 const page
+        // 实例不变 Flutter 跳过重绘, 必须杀后台重进才换色
+        builder: (_, _) =>
+            KeyedSubtree(key: ValueKey(Store.I.themeName), child: page),
       ),
       transitionsBuilder: (_, anim, _, child) => SlideTransition(
         position: Tween(
@@ -3909,6 +4007,18 @@ class HomePage extends StatelessWidget {
                       _Entry(Icons.link, '双人绑定', yellowSoft, yellow,
                           () => push(context, const BindPage())),
                     ],
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: CuteButton(
+                      secondary: true,
+                      onPressed: () => callPartner(context),
+                      icon: 'sos',
+                      child: Text(s.partnerPhone.trim().isEmpty
+                          ? '紧急联系 · 填 Ta 手机号一键拨打'
+                          : '紧急联系 · 一键拨打 Ta'),
+                    ),
                   ),
                   const SizedBox(height: 16),
                   Align(alignment: Alignment.centerLeft,
@@ -7394,6 +7504,9 @@ class _TodoPageState extends State<TodoPage> {
                             decoration: s.todoDone.contains(e.$1)
                                 ? TextDecoration.lineThrough
                                 : null,
+                            decorationColor: pink.withValues(alpha: 0.85),
+                            decorationStyle: TextDecorationStyle.wavy,
+                            decorationThickness: 2.2,
                           ),
                         ),
                         subtitle: Text(
@@ -8615,9 +8728,9 @@ class _WishPageState extends State<WishPage> {
                           // 实现横线柔和版: 粉色波浪细线, 不用生硬黑直线
                           decoration: w['done'] == true
                               ? TextDecoration.lineThrough : null,
-                          decorationColor: pink.withValues(alpha: 0.55),
+                          decorationColor: pink.withValues(alpha: 0.85),
                           decorationStyle: TextDecorationStyle.wavy,
-                          decorationThickness: 1.4))),
+                          decorationThickness: 2.2))),
                   CuteButton(secondary: true,
                       onPressed: () => s.toggleWish('${w['id']}'),
                       child: Text(w['done'] == true ? '取消' : '实现啦')),
@@ -8841,6 +8954,7 @@ class _GamesPageState extends State<GamesPage> {
           Wrap(spacing: 8, runSpacing: 8, children: [
             for (final o in q.$2) CuteButton(secondary: !(s.quizMyQ == q.$1 && s.quizMyA == o), onPressed: () {
               s.update(() { s.quizMyQ = q.$1; s.quizMyA = o; });
+              s.addTimelineOnce('mquiz|${q.$1}|$o', '我回答了默契问答「${q.$1}」：$o', mine: true);
               if (s.bound) { SyncService.I.publishReliable({'type': 'quiz', 'q': q.$1, 'answer': o}); SyncService.I.publishStatus(); }
               toast(context, s.bound ? '已同步给 Ta，等 Ta 也选' : '先绑定才能同步给 Ta');
             }, child: Text(o)),
@@ -8870,6 +8984,7 @@ class _GamesPageState extends State<GamesPage> {
             Expanded(child: CuteButton(onPressed: () {
               if (!s.bound) { toast(context, '先绑定另一半'); return; }
               s.update(() { s.truthMyQ = _truthQ; s.truthTaA = ''; });
+              s.addTimelineOnce('mtruth|$_truthQ', '我发给 Ta 真心话：$_truthQ', mine: true);
               SyncService.I.publishReliable({'type': 'truth', 'q': _truthQ}); SyncService.I.publishStatus();
               toast(context, '已发给 Ta，等 Ta 回答');
             }, child: const Text('发给 Ta'))),
@@ -8891,6 +9006,7 @@ class _GamesPageState extends State<GamesPage> {
               SizedBox(width: double.infinity, child: CuteButton(onPressed: () {
                 final t = _answerCtrl.text.trim(); if (t.isEmpty) return;
                 s.update(() => s.truthMyA = t);
+                s.addTimelineOnce('mtans|${s.truthTaQ}|$t', '我回答真心话「${s.truthTaQ}」：$t', mine: true);
                 if (s.bound) { SyncService.I.publishReliable({'type': 'truth_answer', 'q': s.truthTaQ, 'answer': t}); SyncService.I.publishStatus(); }
                 _answerCtrl.clear();
                 toast(context, '答案已同步给 Ta');
@@ -8946,6 +9062,7 @@ class _MoodPageState extends State<MoodPage> {
             for (final m in ['开心','甜甜的','平静','有点累','想 Ta','小委屈'])
               CuteButton(secondary: s.myMood != m, icon: moodKindFor(m), onPressed: () {
                 s.update(() { s.myMood = m; s.myMoodDay = s.todayKey; });
+                s.addTimelineOnce('mmood|${s.todayKey}|$m', '我今天心情：$m', mine: true);
                 if (s.bound) { SyncService.I.publishReliable({'type':'mood','mood':m,'moodDay':s.todayKey,'line':s.dailyLineDay==s.todayKey?s.dailyLine:'','lineDay':s.dailyLineDay==s.todayKey?s.dailyLineDay:''}); SyncService.I.publishStatus(); }
                 toast(context, s.bound ? '心情已告诉 Ta' : '记好啦，绑定后能告诉 Ta');
               }, child: Text(m)),
@@ -8962,6 +9079,7 @@ class _MoodPageState extends State<MoodPage> {
           SizedBox(width: double.infinity, child: CuteButton(onPressed: () {
             final t = _lineCtrl.text.trim(); if (t.isEmpty) return;
             s.update(() { s.dailyLine = t; s.dailyLineDay = s.todayKey; });
+            s.addTimelineOnce('mline|${s.todayKey}|$t', '我今日一句话：$t', mine: true);
             _lineCtrl.clear();
             if (s.bound) { SyncService.I.publishReliable({'type':'mood','mood':s.myMoodDay==s.todayKey?s.myMood:'','moodDay':s.myMoodDay==s.todayKey?s.myMoodDay:'','line':t,'lineDay':s.todayKey}); SyncService.I.publishStatus(); }
             toast(context, s.bound ? '已发给 Ta' : '记好啦');
@@ -9135,10 +9253,15 @@ class BenefitsPage extends StatelessWidget {
               Wrap(spacing: 8, runSpacing: 8, children: [
                 for (final t in Store.themeNames)
                   chip(t, s.themeName == t, t != '奶油粉' && !s.isMember, () {
-                    s.update(() => s.themeName = t);
+                    s.setTheme(t);
                     toast(context, '主题已切换为$t');
                   }),
               ]),
+              const SizedBox(height: 12),
+              CuteButton(secondary: s.themeName == '奶油粉', onPressed: () {
+                s.setTheme('奶油粉');
+                toast(context, '已恢复官方主题奶油粉');
+              }, child: const Text('恢复官方主题（奶油粉）')),
             ])),
           const SizedBox(height: 14),
           clayCard(color: pinkSoft, child: Column(
