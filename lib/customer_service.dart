@@ -568,6 +568,37 @@ class _State extends State<CustomerServicePage> {
     );
   }
 
+  // 等级名牌: 普通客服没有, 高级及以上头像下方显示等级字样
+  Color get _plateColor => const {
+        'founder': Color(0xFFE8A812),
+        'chief': Color(0xFFF0A04B),
+        'director': Color(0xFF2FBF9B),
+        'supervisor': Color(0xFF9B6DD6),
+        'senior': Color(0xFF4A90D9),
+      }[_roleKey] ??
+      cutePink;
+
+  Widget _avatarWithPlate(_Kind kind, double size) {
+    final showPlate = kind == _Kind.human && _roleKey != 'agent';
+    if (!showPlate) return _avatar(kind, size);
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      _avatar(kind, size),
+      const SizedBox(height: 3),
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
+        decoration: BoxDecoration(
+            color: _plateColor,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: Colors.white, width: 1.6)),
+        child: Text(_roleLabel,
+            style: TextStyle(
+                fontFamily: 'ZCOOLKuaiLe',
+                fontSize: size >= 50 ? 12 : 10,
+                color: Colors.white)),
+      ),
+    ]);
+  }
+
   Widget _statusDot(bool online) => Container(
         width: 10,
         height: 10,
@@ -650,27 +681,7 @@ class _State extends State<CustomerServicePage> {
                   borderRadius: BorderRadius.circular(24),
                   border: Border.all(color: cuteInk, width: 2.2)),
               child: Row(children: [
-                Stack(clipBehavior: Clip.none, children: [
-                  _avatar(human ? _Kind.human : _Kind.bot, 58),
-                  if (human && _agentNo != null)
-                    Positioned(
-                      right: -8,
-                      bottom: -6,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 7, vertical: 2),
-                        decoration: BoxDecoration(
-                            color: _roleKey == 'founder' ? const Color(0xFFE8A812) : cutePink,
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(color: Colors.white, width: 2)),
-                        child: Text('$_roleLabel $_agentNo',
-                            style: const TextStyle(
-                                fontFamily: 'ZCOOLKuaiLe',
-                                fontSize: 11,
-                                color: Colors.white)),
-                      ),
-                    ),
-                ]),
+                _avatarWithPlate(human ? _Kind.human : _Kind.bot, 58),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(
@@ -756,7 +767,7 @@ class _State extends State<CustomerServicePage> {
                         if (!m.mine) ...[
                           Padding(
                             padding: const EdgeInsets.only(right: 8, top: 2),
-                            child: _avatar(m.kind, 38),
+                            child: _avatarWithPlate(m.kind, 38),
                           ),
                         ],
                         Flexible(
