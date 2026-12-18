@@ -25,3 +25,6 @@ alter table public.support_messages enable row level security;
 -- 不建 anon/authenticated 策略: 前端只能经 Edge Function (service_role) 访问
 revoke all on public.support_sessions from anon, authenticated;
 revoke all on public.support_messages from anon, authenticated;
+grant all on public.support_sessions to service_role;
+grant all on public.support_messages to service_role;
+grant usage, select on all sequences in schema public to service_role;
