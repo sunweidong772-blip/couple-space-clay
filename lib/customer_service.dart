@@ -326,16 +326,7 @@ class _State extends State<CustomerServicePage> {
                   borderRadius: BorderRadius.circular(32),
                   border: Border.all(color: cuteInk, width: 2.2)),
               child: Row(children: [
-                Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                      color: cuteYellow,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: cuteInk, width: 2)),
-                  child: const Icon(Icons.add, color: cuteInk),
-                ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 6),
                 Expanded(
                   child: TextField(
                     controller: _input,
