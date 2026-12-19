@@ -4267,7 +4267,7 @@ class _Stat extends StatelessWidget {
           child: Text(label,
               maxLines: 1,
               softWrap: false,
-              style: TextStyle(fontSize: 11, height: 1.3, color: subInk))),
+              style: TextStyle(fontSize: 11.5, height: 1.3, color: subInk))),
     ],
   );
 }
@@ -4310,7 +4310,7 @@ class _Entry extends StatelessWidget {
             maxLines: 1,
             softWrap: false,
             style: TextStyle(
-                fontSize: 11.5, height: 1.25, color: ink, fontWeight: FontWeight.w900),
+                fontSize: 12.5, height: 1.3, color: ink, fontWeight: FontWeight.w900),
           ),
         ),
       ],

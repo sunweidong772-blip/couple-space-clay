@@ -38,8 +38,9 @@ class AimelyPalette {
     // 手绘贴纸风: 主色低饱和, 文字描边统一柔和可可棕
     accentLight = Color.lerp(accent, Colors.white, 0.28)!;
     accentSoft = Color.lerp(accent, Colors.white, 0.84)!;
-    ink = Color.lerp(const Color(0xFF6B4A3A), accent, 0.16)!;
-    sub = Color.lerp(const Color(0xFFB08A72), accent, 0.24)!;
+    // 文字颜色/大小/粗细与官方主题完全一致, 换主题不改文字
+    ink = const Color(0xFF5B4350);
+    sub = const Color(0xFFB08D9C);
     _hueDelta = HSLColor.fromColor(accent).hue - 343;
   }
   /// 辅助色固定官方彩色粉彩, 换主题不改(东东定版: 图标跟官方主题一样)。
