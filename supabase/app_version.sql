@@ -1,5 +1,5 @@
 -- Aimely 在线更新国内免 VPN: 版本信息存 Supabase(App 本就连它), RPC 供 App 检查更新
--- 执行时机: v1.5.60 Release 建好、直链实测可下之后再执行(种子即 1.5.60)
+-- 执行时机: v1.5.61 Release 建好、直链实测可下之后再执行(种子即 1.5.61)
 -- 以后每版发版: 更新本表一行(build/version/download_url/changelog), 并同步 version.json
 create table if not exists public.app_version (
   id int primary key default 1 check (id = 1),
@@ -11,11 +11,10 @@ create table if not exists public.app_version (
 alter table public.app_version enable row level security;
 
 insert into public.app_version (id, build, version, download_url, changelog)
-values (1, 70, '1.5.60',
-  'https://jduouhfpbcocthcgrvhd.supabase.co/storage/v1/object/public/downloads/Aimely-v1.5.60.apk',
-  '· 录音播报：按住录音松开发送，对方手机自动播放原声
-· 播放完发送方收到提示，去掉文字播报
-· 两台都要更新到 v1.5.60')
+values (1, 71, '1.5.61',
+  'https://jduouhfpbcocthcgrvhd.supabase.co/storage/v1/object/public/downloads/Aimely-v1.5.61.apk',
+  '· 积分兑换顺序：30积分抽奖次数、50积分补签卡、520积分 Aimely Plus
+· 直接抽50积分一次，先换次数省20积分')
 on conflict (id) do update
   set build = excluded.build, version = excluded.version,
       download_url = excluded.download_url, changelog = excluded.changelog;
@@ -31,11 +30,11 @@ as $$
     'downloadUrl', download_url,
     'downloadUrls', jsonb_build_array(
       download_url,
-      'https://sunweidong772-blip.github.io/couple-space-clay/download/Aimely-v1.5.60.apk',
-      'https://fastgit.cc/https://github.com/sunweidong772-blip/couple-space-clay/releases/download/v1.5.60/Aimely-v1.5.60.apk',
-      'https://github.ednovas.xyz/https://github.com/sunweidong772-blip/couple-space-clay/releases/download/v1.5.60/Aimely-v1.5.60.apk',
-      'https://gh-proxy.org/https://github.com/sunweidong772-blip/couple-space-clay/releases/download/v1.5.60/Aimely-v1.5.60.apk',
-      'https://github.com/sunweidong772-blip/couple-space-clay/releases/download/v1.5.60/Aimely-v1.5.60.apk'),
+      'https://sunweidong772-blip.github.io/couple-space-clay/download/Aimely-v1.5.61.apk',
+      'https://fastgit.cc/https://github.com/sunweidong772-blip/couple-space-clay/releases/download/v1.5.61/Aimely-v1.5.61.apk',
+      'https://github.ednovas.xyz/https://github.com/sunweidong772-blip/couple-space-clay/releases/download/v1.5.61/Aimely-v1.5.61.apk',
+      'https://gh-proxy.org/https://github.com/sunweidong772-blip/couple-space-clay/releases/download/v1.5.61/Aimely-v1.5.61.apk',
+      'https://github.com/sunweidong772-blip/couple-space-clay/releases/download/v1.5.61/Aimely-v1.5.61.apk'),
     'changelog', changelog)
   from public.app_version where id = 1;
 $$;
