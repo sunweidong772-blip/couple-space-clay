@@ -3122,8 +3122,8 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     if (consentEffective('手机状态')) {
       final events = await DeviceBridge.drainEvents();
       for (final e in events) {
-        final kind = e['kind'] as String? ?? '';
-        final mins = (e['durationMin'] as num?)?.toInt();
+        final kind = (e['type'] ?? e['kind']) as String? ?? '';
+        final mins = ((e['screenOnMs'] as num?) ?? (e['sinceLastMs'] as num?)) == null ? null : (((e['screenOnMs'] as num?) ?? (e['sinceLastMs'] as num?))!.toInt() ~/ 60000);
         final dur = mins == null
             ? ''
             : (mins < 1 ? '，使用时长小于1分钟' : '，使用时长 $mins 分钟');
@@ -6643,7 +6643,7 @@ class UsageStatsPage extends StatelessWidget {
                     padding: const EdgeInsets.only(bottom: 8),
                     child: clayCard(
                       child: Text(
-                          '${c['type'] == 'outgoing' ? '去电' : c['type'] == 'missed' ? '未接' : '来电'} · 尾号 ${c['tail'] ?? ''} · ${c['duration'] ?? 0} 秒'),
+                          '${c['type'] == 'outgoing' ? '去电' : c['type'] == 'missed' ? '未接' : '来电'} · ${c['number'] ?? (c['tail'] != null ? '尾号 ${c['tail']}' : '')} · ${c['duration'] ?? 0} 秒'),
                     ),
                   ),
             ],
