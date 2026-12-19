@@ -141,7 +141,10 @@ jobs:
           roles=[('999911','agent'),('999912','specialist'),('999913','senior_specialist'),
                  ('999914','supervisor'),('999915','chief'),('999916','director')]
           vals=','.join(f"('{n}','E2E{role}','{role}','active',true,'online','{salt}','{h}','default')" for n,role in roles)
-          sql(f"""delete from public.support_sessions where code='S-E2E7LV';
+          sql(f"""delete from public.support_audit_logs where actor_agent_no like '99991%';
+          delete from public.support_role_changes where agent_no like '99991%';
+          delete from public.support_agent_sessions where agent_id in (select id from public.support_agents where agent_no like '99991%');
+          delete from public.support_sessions where code='S-E2E7LV';
           delete from public.support_agents where agent_no like '99991%';
           insert into public.support_agents(agent_no,display_name,role,status,accepting,presence,password_salt,password_hash,group_key) values {vals};
           insert into public.support_sessions(code,visitor_secret_hash,nickname,human_status,assigned_agent_id,agent_no,assigned_at,last_visitor_at)
@@ -199,6 +202,9 @@ jobs:
               st,d=call('/console/stats',None,t['specialist']); assert d['myRatingCount']==0,(st,d)
               print('E2E_SEVEN_LEVEL_OK')
           finally:
-              sql("""delete from public.support_sessions where code='S-E2E7LV';
+              sql("""delete from public.support_audit_logs where actor_agent_no like '99991%';
+              delete from public.support_role_changes where agent_no like '99991%';
+              delete from public.support_agent_sessions where agent_id in (select id from public.support_agents where agent_no like '99991%');
+              delete from public.support_sessions where code='S-E2E7LV';
               delete from public.support_agents where agent_no like '99991%';""")
           PYEOF
