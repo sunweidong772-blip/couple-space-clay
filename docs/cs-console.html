@@ -146,7 +146,7 @@ button:active{transform:scale(.97)} .sess:hover{transform:translateX(2px)}
 <button onclick="refreshAll()">刷新数据</button><button onclick="logout()">退出登录</button></div></aside>
 
 <main>
-<div class="topbar"><h2 id="viewTitle">接待台</h2><span class="mut" id="permHint"></span><span class="sp"></span><span class="mut" id="clock"></span></div>
+<div id="hoursBar" style="background:#fff7e0;color:#7c5a10;padding:8px 16px;font-size:13px;font-weight:600"></div><div class="topbar"><h2 id="viewTitle">接待台</h2><span class="mut" id="permHint"></span><span class="sp"></span><span class="mut" id="clock"></span></div>
 
 <section id="view-desk" class="view on"><div class="my-strip" id="myStrip"><span>今日数据加载中…</span></div><div class="desk">
 <div class="col list-col"><div class="col-h"><b>会话</b><span class="sp" style="flex:1"></span>
@@ -197,7 +197,7 @@ async function boot(){if(!token)return;try{const d=await api('/console/me');me=d
 function setRoles(r){roles=r||[];roleName={};for(const x of roles)roleName[x.key]=x.label;}
 function enter(){$('login').style.display='none';$('app').style.display='block';
  $('avatar').src=(me.avatar||('cs-avatars/cs_avatar_'+me.role+'_v3.png'))+'?v=3';
- $('meName').textContent=me.displayName;$('mePlate').textContent=me.roleLabel;$('mePlate').style.setProperty('--pc',me.plateColor||'#64748b');
+ $('meName').textContent=me.displayName;const hb=$('hoursBar');if(hb){const h=new Date(new Date().toLocaleString('en-US',{timeZone:'Asia/Shanghai'})).getHours();hb.textContent=(h>=9&&h<18)?'人工客服服务时间 9:00-18:00 · 当前在服务时段':'人工客服服务时间 9:00-18:00 · 当前非时段，小me接待，客服不能上线，18:00自动下线';}$('mePlate').textContent=me.roleLabel;$('mePlate').style.setProperty('--pc',me.plateColor||'#64748b');
  $('meNo').textContent='工号 '+me.agentNo;$('presence').value=me.presence||'online';
  $('permHint').textContent=me.roleLabel+' · '+(me.compensationDays==null?'补天数不限额':me.compensationDays?'补天数单次≤'+me.compensationDays+'天':'无补天数权限');
  $('quick').innerHTML=Object.entries(quick).map(([k,v])=>`<button title="${esc(v)}" onclick="useQuick('${k}')">快捷${k}</button>`).join('');

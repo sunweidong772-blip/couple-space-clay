@@ -183,6 +183,7 @@ return `您好，我是 Aimely 官方客服，工号 ${agent.agent_no}。很高�
 // 分配: 已绑定+接单中+未满上限里在接最少者(总经理不参与日常分配, 只接入疑难);
 // 无人绑定时退回首位启用非总经理客服(兼容迁移期)
 async function pickAgent() {
+if(!inServiceHours()) return null;
 const agents = await listAgents();
 let bound = agents.filter((a: any) => (a.feishu_open_id || a.password_hash) && a.accepting && roleOf(a) !== "founder" && (a.presence || "online") === "online");
 // 创始人不参与自动分配接待(权限表), 无其他在线客服则排队, 创始人可手动接入
@@ -237,7 +238,11 @@ const { data } = await (await getDb()).from("support_sessions").select("id,creat
 const idx = (data ?? []).findIndex((x: any) => x.id === sess.id);
 return idx >= 0 ? idx + 1 : null;
 }
+const inServiceHours=()=>{const h=Number(new Intl.DateTimeFormat("en-US",{timeZone:"Asia/Shanghai",hour:"numeric",hour12:false}).format(new Date()));return h>=9&&h<18;};
+const SERVICE_HOURS_MSG="人工客服服务时间9:00-18:00，当前由小me为您服务，可留言或提交工单，工作时间第一时间回复";
+async function enforceServiceHours(){if(inServiceHours())return true;try{await (await getDb()).from("support_agents").update({presence:"offline",updated_at:new Date().toISOString()}).eq("presence","online");}catch(_){}return false;}
 async function anyOnlineAgent() {
+if(!(await enforceServiceHours())) return false;
 const agents = await listAgents();
 // 在线判定只看 presence+心跳新鲜度, 不看 accepting:
 // accepting 只决定自动分配(创始人不参与自动分配 accepting=false),
@@ -460,6 +465,7 @@ try { await (await getDb()).from("support_agents")
 const presenceM = text.match(/^(上线|忙碌|下线)$/);
 if (presenceM && senderAgent) {
 const presence = { "上线": "online", "忙碌": "busy", "下线": "offline" }[presenceM[1]];
+if(presence==="online"&&!inServiceHours()){if(feishuConfigured)await feishuSend("人工客服服务时间9:00-18:00，非时段不能上线，当前由小me接待。").catch(()=>{});return json({ok:true,matched:true,presence:"offline",serviceHours:false});}
 await (await getDb()).from("support_agents").update({ presence,
 last_seen_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", senderAgent.id);
 if (feishuConfigured) await feishuSend(`${ROLE_LABEL[roleOf(senderAgent)]}工号${senderAgent.agent_no} 状态已切换为${presenceM[1]}${presence === "online" ? "，开始接单" : presence === "busy" ? "，新会话不再分配给你" : "，用户转人工将排队/离线留言"}。`).catch(() => {});
@@ -898,13 +904,13 @@ async function handleConsole(req:Request,path:string):Promise<Response>{
   if(await sha256((a.password_salt||"")+pw)!==a.password_hash) return json({error:"工号或密码不对"},401);
   const token=crypto.randomUUID()+crypto.randomUUID();
   await db.from("support_agent_sessions").insert({token_hash:await sha256(token),agent_id:a.id,expires_at:new Date(Date.now()+7*86400000).toISOString()});
-  await db.from("support_agents").update({presence:"online",last_seen_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",a.id);
-  return json({ok:true,token,agent:agentPublic({...a,presence:"online"}),roles:rolesPublic(),quickReplies:QUICK_REPLIES});
+  const pres=inServiceHours()?"online":"offline";await db.from("support_agents").update({presence:pres,last_seen_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",a.id);
+  return json({ok:true,token,agent:agentPublic({...a,presence:pres}),roles:rolesPublic(),quickReplies:QUICK_REPLIES,serviceHours:inServiceHours()});
  }
  const me=await consoleAgent(req);
  if(!me) return json({error:"登录已失效，请重新登录"},401);
  const b=req.method==="POST"?await req.json().catch(()=>({})):{};
- if(path==="/console/me") return json({ok:true,agent:agentPublic(me),roles:rolesPublic(),quickReplies:QUICK_REPLIES});
+ if(path==="/console/me"){await enforceServiceHours();return json({ok:true,agent:agentPublic(inServiceHours()?me:{...me,presence:"offline"}),roles:rolesPublic(),quickReplies:QUICK_REPLIES,serviceHours:inServiceHours()});}
  if(path==="/console/logout"&&req.method==="POST"){
   const token=(req.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"").trim();
   await db.from("support_agent_sessions").delete().eq("token_hash",await sha256(token));
@@ -913,13 +919,15 @@ async function handleConsole(req:Request,path:string):Promise<Response>{
  if(path==="/console/presence"&&req.method==="POST"){
   const p=["online","busy","offline"].includes(b.presence)?b.presence:null;
   if(!p) return json({error:"状态不对"},400);
+  if(p==="online"&&!inServiceHours()) return json({error:"人工客服服务时间9:00-18:00，非时段不能上线，当前由小me接待",serviceHours:false},403);
   await db.from("support_agents").update({presence:p,last_seen_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",me.id);
   if(p==="online") await assignNextQueued({...me,presence:p}).catch(()=>{});
   return json({ok:true,presence:p});
  }
  if(path==="/console/heartbeat"&&req.method==="POST"){
+  if(!inServiceHours()){await db.from("support_agents").update({presence:"offline",last_seen_at:new Date().toISOString()}).eq("id",me.id);return json({ok:true,presence:"offline",serviceHours:false});}
   await db.from("support_agents").update({last_seen_at:new Date().toISOString()}).eq("id",me.id);
-  return json({ok:true,presence:me.presence||"online"});
+  return json({ok:true,presence:me.presence||"online",serviceHours:true});
  }
  if(path==="/console/agents"){
   const all=await listAgents();
@@ -1322,13 +1330,13 @@ await db.from("support_messages").insert({
 session_id: sess.id, sender: "system",
 content: online
 ? `客服正忙，您已进入排队${pos && pos > 1 ? "，前面还有 " + (pos - 1) + " 位" : ""}，客服接入后会显示工号。您可以先把问题发在这里，客服接入后会看到。`
-: "当前客服不在线，您可以先留言把问题发在这里，留言会保存，客服上线后会第一时间回复您；紧急问题也可以提交工单。",
+: inServiceHours() ? "当前客服不在线，您可以先留言把问题发在这里，留言会保存，客服上线后会第一时间回复您；紧急问题也可以提交工单。" : SERVICE_HOURS_MSG,
 });
 }
 if (feishuConfigured) {
 await feishuNotify(`${atAgent(agent)} 【Aimely客服】有用户转人工啦（会话 ${sess.code}${agent ? "，已分配工号 "+agent.agent_no : "，待认领"}），请引用回复这条消息接待，结束时引用回复「结束对话」。`, sess.id);
 }
-return json({ ok: true, agentNo: agent?.agent_no || null, agentName: agent?.display_name || null, agentRole: agent ? roleOf(agent) : null, humanStatus: "human", feishuConfigured, queuePosition: agent ? null : await queueInfo({ ...sess, human_status: "human", assigned_agent_id: null }), offline: !agent && !(await anyOnlineAgent())});
+return json({ ok: true, agentNo: agent?.agent_no || null, agentName: agent?.display_name || null, agentRole: agent ? roleOf(agent) : null, humanStatus: "human", feishuConfigured, queuePosition: agent ? null : await queueInfo({ ...sess, human_status: "human", assigned_agent_id: null }), offline: !agent && !(await anyOnlineAgent()), serviceHours: inServiceHours()});
 }
 
 if (path === "/human/end" && req.method === "POST") {
