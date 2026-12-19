@@ -17,6 +17,16 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px;borde
 <div id="panel" style="display:none">
 <div class="card"><h3>数据概览</h3><div class="grid" id="stats"></div>
 <button onclick="loadAll()">刷新</button></div>
+<div class="card"><h3>版本更新情况（还没更新最新版的人数）</h3>
+<p class="dim" style="margin:4px 0">口径：以账号为单位，取每人最近一次上报的 App 版本；低于最新 build 算未更新，从未上报过的单独算「版本未知」，不混进未更新数。老版本没上报功能，要等他们打开新版后才会计入。</p>
+<div class="grid" id="verStats"><div class="stat"><b>…</b>加载中</div></div>
+<p style="margin:10px 0 0">
+<button onclick="loadVersionStats()" style="background:#b08d9c">刷新版本统计</button>
+<button id="remindBtn" onclick="sendUpdateReminder()">一键发邮件提醒更新</button>
+<span id="verMsg"></span></p>
+<p class="dim" id="lastRemind" style="margin:6px 0"></p>
+<details><summary style="cursor:pointer;font-weight:700">展开未更新名单（邮箱 / 当前版本 / 最近活跃）</summary>
+<div style="overflow:auto"><table id="outdatedList"></table></div></details></div>
 <div class="card"><h3>封禁申诉（待处理在前）</h3><div id="appeals">加载中…</div></div>
 <div class="card"><h3>用户资料</h3>
 <p class="dim" style="margin:4px 0">每行可直接封禁/解封、送会员。封禁后对方 App 同步进封禁页（约1分钟内，开着 App 也会），服务端积分/会员/绑定全部拒绝；对方可在 App 封禁页申诉，申诉在上方处理。</p>
@@ -125,7 +135,7 @@ async function loadAll(){try{
  const s=await rpc('admin_stats');
  const labels={users:'注册用户',todayUsers:'今日注册',profiles:'已填资料',boundPairs:'已绑定对数',downloads:'下载记录',members:'会员(对)',expiring7:'7天内到期',codesUnused:'兑换码未用',codesUsed:'兑换码已用',invitesUsed:'邀请已生效',banned:'封禁账号',pendingAppeals:'待处理申诉'};
  $('stats').innerHTML=Object.entries(labels).map(([k,v])=>`<div class="stat"><b>${s[k]??0}</b>${v}</div>`).join('');
- loadAgents();loadTickets();
+ loadAgents();loadTickets();loadVersionStats();
  const u=await rpc('admin_users',{p_limit:100});
  window._users=u;
  $('users').innerHTML='<tr><th>邮箱</th><th>昵称</th><th>性别</th><th>生日</th><th>城市</th><th>签名</th><th>邀请码</th><th>积分</th><th>会员</th><th>状态</th><th>注册</th><th>操作</th></tr>'+
@@ -316,6 +326,49 @@ async function emailTicket(i){const t=window._tickets[i];
   if(!r.ok||!d.ok)throw new Error(d.error||('HTTP '+r.status+' '+raw.slice(0,120)));
   $('ticketMsg').textContent='邮件已直发到 '+to.trim();loadTickets();
  }catch(e){$('ticketMsg').textContent='邮件发送失败：'+(e.name==='AbortError'?'超时，请重试':e.message);}}
+async function loadVersionStats(){try{
+ const v=await rpc('admin_version_stats');window._ver=v;
+ $('verStats').innerHTML=
+  `<div class="stat"><b>v${esc(v.latestVersion)}</b>最新版本(build ${v.latestBuild})</div>`+
+  `<div class="stat"><b>${v.updated}</b>已更新人数</div>`+
+  `<div class="stat"><b>${v.outdated}</b>还没更新人数</div>`+
+  `<div class="stat"><b>${v.unknown}</b>版本未知(从未上报)</div>`+
+  `<div class="stat"><b>${v.remindable}</b>可发邮件提醒</div>`;
+ const lr=v.lastReminder;
+ $('lastRemind').textContent=lr?('上次提醒：'+String(lr.at||'').slice(0,16).replace('T',' ')+' · v'+lr.version+' · 成功 '+lr.sent+' · 失败 '+lr.failed):'还没有发过更新提醒邮件。';
+ $('outdatedList').innerHTML='<tr><th>邮箱</th><th>昵称</th><th>当前版本</th><th>最近活跃</th><th>本版本已提醒</th></tr>'+
+  (v.outdatedList||[]).map(x=>`<tr><td>${esc(x.email)}</td><td>${esc(x.nickname)}</td><td>v${esc(x.app_version||'?')} (build ${x.app_build})</td><td>${String(x.last_active_at||'—').slice(0,16).replace('T',' ')}</td><td>${x.reminded?'已发过':'未发'}</td></tr>`).join('')
+  ||'<tr><td>暂无未更新用户（或老版本还没上报）</td></tr>';
+}catch(e){$('verMsg').textContent='版本统计加载失败：'+e.message;}}
+async function sendUpdateReminder(){
+ const v=window._ver;if(!v){await loadVersionStats();return;}
+ if(!v.remindable){alert('现在没有可提醒的人：未更新用户要么已提醒过本版本，要么还没上报过版本。');return;}
+ if(!confirm('将给 '+v.remindable+' 位还没更新到 v'+v.latestVersion+' 的用户发邮件提醒更新（发到注册邮箱）。\n同一用户同一版本只发一次，失败的下次可重试。确认发送？'))return;
+ const btn=$('remindBtn');btn.disabled=true;
+ let sent=0,failed=0,exclude=[],batch=null;
+ try{
+  let {data:sess}=await sb.auth.getSession();
+  if(!sess.session||(sess.session.expires_at&&sess.session.expires_at*1000<Date.now()+60000)){
+   const rf=await sb.auth.refreshSession();sess=rf.data;}
+  if(!sess.session)throw new Error('登录已过期，请刷新页面重新登录后台');
+  while(true){
+   $('verMsg').textContent='邮件分批发送中…已成功 '+sent+'，失败 '+failed;
+   const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),90000);
+   let r;try{
+    r=await fetch('https://jduouhfpbcocthcgrvhd.supabase.co/functions/v1/studio-support/admin/update-reminder',
+     {method:'POST',signal:ctl.signal,headers:{'Content-Type':'application/json',
+      'Authorization':'Bearer '+sess.session.access_token,
+      'apikey':'sb_publishable_8Bfuno5NA5yiZwVbQBU6Hw_3uJ10yg6'},
+      body:JSON.stringify({batch:batch,exclude:exclude})});
+   }finally{clearTimeout(timer);}
+   const raw=await r.text();let d={};try{d=JSON.parse(raw);}catch(e){}
+   if(!r.ok||!d.ok)throw new Error(d.error||('HTTP '+r.status+' '+raw.slice(0,120)));
+   batch=d.batch;sent+=d.sent;failed+=d.failed;exclude=exclude.concat(d.failedIds||[]);
+   if(!d.remaining||(d.sent+d.failed)===0)break;
+  }
+  $('verMsg').textContent='提醒邮件发送完成：成功 '+sent+'，失败 '+failed+(failed?'（失败的再点一次按钮会重试，已成功的不重复发）':'');
+ }catch(e){$('verMsg').textContent='发送中断：'+(e.name==='AbortError'?'超时，已发出的已记台账，再点按钮继续发剩下的':e.message)+'（已成功 '+sent+'，失败 '+failed+'）';}
+ btn.disabled=false;loadVersionStats();}
 async function loadAppeals(){try{
  const list=await rpc('admin_list_appeals',{p_limit:100});
  window._appeals=list;

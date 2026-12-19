@@ -1288,6 +1288,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         registerMyCode();
         syncServerAssets();
         syncProfileServer();
+        reportAppVersion();
         fetchOfficial();
         // 只在刚登录成功时触发欢迎邮件; 会话恢复/刷新 token 不重复触发
         if (data.event == AuthChangeEvent.signedIn) {
@@ -1303,6 +1304,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       checkAccountStatus();
       checkBindingStatus();
       syncServerAssets();
+      reportAppVersion();
     }
   }
 
@@ -1732,6 +1734,21 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     } catch (e) {
       return _serverErr(e);
     }
+  }
+
+  DateTime? _versionReportedAt;
+  /// 上报当前 App 版本+build(后台统计未更新人数用); 每启动一次, 之后6小时节流
+  Future<void> reportAppVersion() async {
+    final sb = _sb;
+    if (sb == null || sb.auth.currentUser == null) return;
+    final now = DateTime.now();
+    if (_versionReportedAt != null &&
+        now.difference(_versionReportedAt!) < const Duration(hours: 6)) return;
+    try {
+      await sb.rpc('report_app_version',
+          params: {'p_version': appVersion, 'p_build': appBuild});
+      _versionReportedAt = now;
+    } catch (_) {}
   }
 
   Future<void> syncProfileServer() async {

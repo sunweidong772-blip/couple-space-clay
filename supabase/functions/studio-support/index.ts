@@ -1056,5 +1056,55 @@ content: `工单 ${no} 已通过邮件回复到 ${to}，请留意邮箱。`});
 return json({ ok: true, sent: true});
 }
 
+
+// 一键邮件提醒更新(仅管理员): 分批发送, 同用户同版本成功只发一次,
+// 失败记台账可重试(本轮失败名单由后台传 exclude, 避免同轮死循环)。
+// dryRun=true 只返回待发人数与模板预览, 不真发。
+if (path === "/admin/update-reminder" && req.method === "POST") {
+const admin = await requireAdmin(req);
+if (!admin) return json({ error: "需要管理员登录"}, 401);
+const b = await req.json().catch(() => ({}));
+const dryRun = b.dryRun === true;
+const exclude = Array.isArray(b.exclude) ? b.exclude.filter((x: any) => /^[0-9a-f-]{36}$/i.test(String(x))).slice(0, 500) : [];
+const db = await getDb();
+const { data: info, error: tErr } = await db.rpc("admin_update_reminder_targets",
+{ p_limit: dryRun ? 1 : 10, p_exclude: exclude});
+if (tErr) return json({ error: "查询未更新用户失败：" + tErr.message }, 500);
+const home = "https://sunweidong772-blip.github.io/couple-space-clay/";
+const subject = `Aimely 有新版本 v${info.latestVersion} 啦，记得更新哦`;
+const makeText = (t: any) =>
+`嗨${t?.nickname ? " " + t.nickname : ""}，Aimely 已经更新到 v${info.latestVersion}，你现在用的是 v${t?.app_version || "旧版本"}，建议尽快更新到最新版，两个人都要更新哦。\n\n这次更新了什么：\n${info.changelog || "修复与体验优化"}\n\n下载最新版（直达 APK）：\n${info.downloadUrl}\n\n也可以打开 Aimely 主页下载：\n${home}\n\n打开 App 也会自动提示更新。安装时提示「未验证/有风险」点继续安装即可，只从上面链接和官方群下载。\n\n—— Aimely 小方块团队`;
+if (dryRun) return json({ ok: true, dryRun: true, remaining: info.remaining,
+latestVersion: info.latestVersion, subject, preview: makeText(info.targets?.[0] || { nickname: "示例", app_version: "1.5.38" })});
+const smtpUser = Deno.env.get("SMTP_USER") || "";
+const smtpPass = Deno.env.get("SMTP_PASS") || Deno.env.get("SMTP_PASSWORD") || "";
+if (!smtpUser || !smtpPass) return json({ error: "邮件服务未配置"}, 500);
+const batch = /^[0-9a-f-]{36}$/i.test(String(b.batch || "")) ? String(b.batch) : crypto.randomUUID();
+let sent = 0, failed = 0; const failedIds: string[] = [];
+for (const t of (info.targets ?? [])) {
+const text = makeText(t);
+try {
+await Promise.race([sendMail({ host: Deno.env.get("SMTP_HOST") || "smtp.qq.com",
+port: Number(Deno.env.get("SMTP_PORT") || "465"), user: smtpUser, pass: smtpPass,
+from: Deno.env.get("SMTP_FROM") || smtpUser, fromName: "Aimely",
+to: t.email, subject, text,
+html: `<div style="font-family:sans-serif;line-height:1.8">${text.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/\n/g,"<br>")}</div>`}),
+new Promise((_, rej) => setTimeout(() => rej(new Error("smtp timeout 25s")), 25000))]);
+await db.rpc("admin_log_update_reminder", { p_batch: batch, p_user_id: t.user_id,
+p_email: t.email, p_version: info.latestVersion, p_build: info.latestBuild,
+p_status: "sent", p_error: null});
+sent++;
+} catch (e) {
+failed++; failedIds.push(t.user_id);
+await db.rpc("admin_log_update_reminder", { p_batch: batch, p_user_id: t.user_id,
+p_email: t.email, p_version: info.latestVersion, p_build: info.latestBuild,
+p_status: "failed", p_error: e instanceof Error ? e.message : String(e)}).catch(() => {});
+}
+}
+return json({ ok: true, batch, sent, failed, failedIds,
+remaining: Math.max(0, (info.remaining ?? 0) - sent - failed),
+latestVersion: info.latestVersion });
+}
+
 return json({ error: "not found"}, 404);
 });

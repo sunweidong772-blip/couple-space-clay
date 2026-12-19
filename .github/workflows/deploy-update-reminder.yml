@@ -1,0 +1,27 @@
+name: Deploy update-reminder SQL to Supabase
+on:
+  workflow_dispatch:
+  push:
+    paths: ['supabase/update_reminder.sql']
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: jduouhfpbcocthcgrvhd
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run update_reminder.sql via Management API
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, urllib.request
+          sql = open('supabase/update_reminder.sql').read()
+          req = urllib.request.Request(
+              f"https://api.supabase.com/v1/projects/{os.environ['PROJECT_REF']}/database/query",
+              data=json.dumps({'query': sql}).encode(),
+              headers={'Authorization': f"Bearer {os.environ['SUPABASE_ACCESS_TOKEN']}",
+                       'Content-Type': 'application/json'},
+              method='POST')
+          with urllib.request.urlopen(req, timeout=60) as r:
+              print(r.status, r.read()[:500])
+          PYEOF
