@@ -9279,14 +9279,24 @@ class BenefitsPage extends StatelessWidget {
       builder: (context, _) {
         final s = Store.I;
         Widget chip(String label, bool selected, bool locked, VoidCallback onTap) =>
-            CuteButton(secondary: !selected, onPressed: () {
+            SizedBox(height: 52, child: CuteButton(secondary: !selected, onPressed: () {
               if (locked) {
                 toast(context, '这是 Aimely Plus 专属权益');
                 push(context, const MemberPage());
                 return;
               }
               onTap();
-            }, child: Text(locked ? '$label 🔒' : label));
+            }, child: Text(locked ? '$label 🔒' : label,
+                textAlign: TextAlign.center, maxLines: 1, softWrap: false)));
+        Widget chipGrid(List<Widget> children, int columns) => GridView.count(
+              crossAxisCount: columns,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              mainAxisSpacing: 8,
+              crossAxisSpacing: 8,
+              mainAxisExtent: 52,
+              children: children,
+            );
         return ListView(padding: const EdgeInsets.all(16), children: [
           clayCard(color: purpleSoft, child: Column(
             crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -9296,18 +9306,19 @@ class BenefitsPage extends StatelessWidget {
               Text(s.isMember ? 'Aimely Plus 已解锁全部主题' : '奶油粉免费，其余主题 Aimely Plus 专属',
                   style: TextStyle(color: subInk, fontSize: 12)),
               const SizedBox(height: 12),
-              Wrap(spacing: 8, runSpacing: 8, children: [
+              chipGrid([
                 for (final t in Store.themeNames)
                   chip(t, s.themeName == t, t != '奶油粉' && !s.isMember, () {
                     s.setTheme(t);
                     toast(context, '主题已切换为$t');
                   }),
-              ]),
+              ], 3),
               const SizedBox(height: 12),
-              CuteButton(secondary: s.themeName == '奶油粉', onPressed: () {
-                s.setTheme('奶油粉');
-                toast(context, '已恢复官方主题奶油粉');
-              }, child: const Text('恢复官方主题（奶油粉）')),
+              SizedBox(width: double.infinity, height: 52,
+                child: CuteButton(secondary: s.themeName == '奶油粉', onPressed: () {
+                  s.setTheme('奶油粉');
+                  toast(context, '已恢复官方主题奶油粉');
+                }, child: const Text('恢复官方主题（奶油粉）'))),
             ])),
           const SizedBox(height: 14),
           clayCard(color: pinkSoft, child: Column(
@@ -9318,17 +9329,18 @@ class BenefitsPage extends StatelessWidget {
               Text(s.isMember ? '选好后情侣相册照片自动带上' : '贴纸相框为 Aimely Plus 专属',
                   style: TextStyle(color: subInk, fontSize: 12)),
               const SizedBox(height: 12),
-              Wrap(spacing: 8, runSpacing: 8, children: [
+              chipGrid([
                 for (final f in ['无相框', '爱心贴纸', '星星贴纸', '彩虹相框'])
                   chip(f, s.albumFrame == f, f != '无相框' && !s.isMember, () {
                     s.update(() => s.albumFrame = f);
                     toast(context, '相框已切换为$f');
                   }),
-              ]),
+              ], 2),
               const SizedBox(height: 12),
-              CuteButton(secondary: true,
-                  onPressed: () => push(context, const AlbumPage()),
-                  child: const Text('去情侣相册看看')),
+              SizedBox(width: double.infinity, height: 52,
+                child: CuteButton(secondary: true,
+                    onPressed: () => push(context, const AlbumPage()),
+                    child: const Text('去情侣相册看看'))),
             ])),
           const SizedBox(height: 14),
           clayCard(color: blueSoft, child: Column(
@@ -9339,9 +9351,10 @@ class BenefitsPage extends StatelessWidget {
               Text(s.isMember ? '已解锁，去定位轨迹选日期回放' : '普通用户可看今天，Aimely Plus 解锁近 7 天',
                   style: TextStyle(color: subInk, fontSize: 12)),
               const SizedBox(height: 12),
-              CuteButton(secondary: true,
-                  onPressed: () => push(context, const TrackPage()),
-                  child: const Text('去定位轨迹')),
+              SizedBox(width: double.infinity, height: 52,
+                child: CuteButton(secondary: true,
+                    onPressed: () => push(context, const TrackPage()),
+                    child: const Text('去定位轨迹'))),
             ])),
         ]);
       },
