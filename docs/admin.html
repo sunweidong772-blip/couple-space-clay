@@ -37,7 +37,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px;borde
 <label>套餐 <select id="grantPlan" style="width:auto;display:inline-block" onchange="grantPlanDays()">
 <option value="month">Aimely 初心月（30天）</option><option value="quarter">Aimely 心动季（90天）</option>
 <option value="year">Aimely 四季（365天）</option><option value="custom">自定义天数</option></select></label>
-<label>天数 <input id="grantDays" type="number" value="30" min="1" max="36500" style="width:90px;display:inline-block"></label>
+<label>天数 <input id="grantDays" type="number" value="30" min="1" max="99999" style="width:90px;display:inline-block"></label>
 <input id="grantNote" placeholder="备注（可选，如：群里已付款/发抖音奖励）">
 <button onclick="grantMember()">直接送会员</button> <span id="grantMsg"></span></div>
 <div class="card"><h3>退款 / 补天数（自动增减）</h3>
@@ -198,6 +198,7 @@ async function grantMember(){const email=$('grantEmail').value.trim();
  if(!email){alert('先填用户邮箱');return;}
  const plan=$('grantPlan').value==='custom'?'month':$('grantPlan').value;
  const days=+$('grantDays').value;
+ if(!Number.isInteger(days)||days<1||days>99999){alert('天数超出范围，请填 1-99999 天');return;}
  if(!confirm('给 '+email+' 直接送 Aimely '+planName[plan]+' '+days+' 天？\n已绑定立即生效（双人），未绑定绑定后自动开通。'))return;
  try{const r=await rpc('admin_grant_member',{p_email:email,p_plan:plan,p_days:days,p_note:$('grantNote').value.trim()});
   $('grantMsg').textContent=r.applied
@@ -208,7 +209,7 @@ async function grantMember(){const email=$('grantEmail').value.trim();
    $('grantMsg').textContent+=(!fr.error&&fr.data&&fr.data.ok)?'，到账邮件已发送':'，到账邮件待发送（函数未就绪时会排队重试）';
   }catch(e){$('grantMsg').textContent+='，到账邮件待发送（排队重试）';}
   loadAll();
- }catch(e){alert('送会员失败：'+e.message+'（确认已执行 admin_ban_member.sql，邮箱是已注册账号）');}}
+ }catch(e){alert('送会员失败：'+(String(e.message).includes('DAYS_RANGE')?'天数超出范围，请填 1-99999 天':e.message)+'（确认邮箱是已注册账号）');}}
 async function banUser(i){const x=window._users[i];
  const reason=prompt('封禁账号 '+x.email+'\n封禁后对方 App 进封禁页、服务端功能全部拒绝，可在 App 内申诉。\n封禁原因（会显示给对方，可空）：','');
  if(reason===null)return;

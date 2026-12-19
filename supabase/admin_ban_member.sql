@@ -219,7 +219,7 @@ declare u auth.users; admin_em text; code text; until timestamptz; nick text;
 begin
   if not public._is_admin() then raise exception 'NOT_ADMIN'; end if;
   if p_plan not in ('month','quarter','year') then raise exception 'PLAN_INVALID'; end if;
-  if p_days is null or p_days < 1 or p_days > 36500 then raise exception 'DAYS_RANGE'; end if;
+  if p_days is null or p_days < 1 or p_days > 99999 then raise exception 'DAYS_RANGE'; end if;
   u := public._admin_target_user(p_email);
   select email into admin_em from auth.users where id = auth.uid();
   select nickname into nick from public.profiles where user_id = u.id;
