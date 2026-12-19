@@ -57,9 +57,65 @@ th{color:var(--mut);font-size:12px}.stats{display:grid;grid-template-columns:rep
 .stat{background:#f4f8fd;border:1px solid var(--line);border-radius:12px;padding:16px}.stat b{font-size:28px;display:block}.stat span{color:var(--mut)}
 .form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}.form-grid label{font-weight:600;display:grid;gap:6px}
 .msgline{min-height:20px;color:var(--mut);margin-top:10px}.overdue{color:var(--bad);font-weight:800}
-@media(max-width:1100px){.desk{grid-template-columns:280px minmax(0,1fr)}.col.info-col{display:none}}
-@media(max-width:760px){.layout{grid-template-columns:64px 1fr}aside{padding:14px 8px}.brand small,.me div,nav button span{display:none}.me{justify-content:center;padding:8px}
-.desk{grid-template-columns:1fr}.col.list-col{max-height:38vh;border-bottom:1px solid var(--line)}}
+button{white-space:nowrap}
+.my-strip{display:flex;gap:10px;align-items:center;background:linear-gradient(90deg,#16283f,#2563eb);color:#fff;padding:10px 16px;flex-wrap:wrap}
+.my-strip .it{display:flex;align-items:baseline;gap:6px}.my-strip b{font-size:22px}.my-strip span{color:#bcd2f5;font-size:12px}
+.my-strip .prog{flex:1;min-width:180px}.my-strip .prog span{display:block;margin-bottom:4px}
+.bar{height:8px;background:rgba(255,255,255,.25);border-radius:999px;overflow:hidden}.bar i{display:block;height:100%;background:#4ade80;border-radius:999px}
+.bar.dark{background:#e2e8f0}.bar.dark i{background:var(--blue)}
+.promo-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin-bottom:14px}
+.risk-warn{background:#fff7e0;border:1px solid #f3dfae;color:#7c5a10;border-radius:10px;padding:10px 12px;margin-top:12px}
+.risk-danger{background:#fee2e2;border:1px solid #fecaca;color:#991b1b;border-radius:10px;padding:10px 12px;margin-top:12px;font-weight:700}
+#backBtn,#custBtn,#custClose{display:none}
+.me-today{color:#8fa6bf;font-size:12px;margin:-8px 0 14px;padding:0 4px;line-height:1.7}
+@media(max-width:1100px) and (min-width:761px){.desk{grid-template-columns:280px minmax(0,1fr)}.col.info-col{display:none}}
+@media(max-width:760px){
+ html,body{height:100%}
+ #app{height:100dvh}.layout{display:block;height:100dvh}
+ main{height:100dvh;padding-bottom:118px}
+ aside{position:fixed;left:0;right:0;bottom:0;z-index:50;padding:0;background:var(--side);box-shadow:0 -4px 18px rgba(15,28,46,.25)}
+ .brand,.me,.me-today{display:none}
+ nav{display:flex;order:2}
+ nav button{flex:1;text-align:center;padding:10px 2px 12px;font-size:13px;border-radius:0;line-height:1.5}
+ nav button span{display:block}
+ .side-foot{order:1;margin:0;display:flex;flex-direction:row;gap:8px;padding:8px 10px 0}
+ .side-foot select{flex:1;width:auto;padding:7px}
+ .side-foot button{padding:7px 12px}
+ aside{display:flex;flex-direction:column}
+ .topbar{padding:10px 14px}.topbar h2{white-space:nowrap;font-size:17px}
+ #permHint,#clock{display:none}
+ .my-strip{padding:9px 12px;gap:8px 14px}.my-strip b{font-size:19px}
+ .my-strip .prog{flex-basis:100%;min-width:0}
+ .desk{display:block;flex:1;min-height:0;position:relative}
+ .col{border-right:0;height:100%}
+ .col.list-col{display:flex}
+ .col.chat-col{display:none}
+ body.chat-open .col.list-col{display:none}
+ body.chat-open .col.chat-col{display:flex}
+ #backBtn,#custBtn{display:inline-block}
+ .chat-head{padding:10px 12px;flex-wrap:nowrap}
+ .chat-head b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+ #chatMeta{display:none}
+ #msgs{padding:12px}.msg{max-width:88%}
+ .composer{padding:10px 12px}.composer textarea{rows:2}
+ .quick{flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px}
+ .actions{gap:6px}.actions select{flex:1;min-width:0}
+ .col.info-col{display:block;position:fixed;top:0;right:0;bottom:0;width:min(86vw,340px);z-index:60;
+  transform:translateX(105%);transition:transform .25s;box-shadow:-8px 0 24px rgba(15,28,46,.25);background:#fff}
+ body.cust-open .col.info-col{transform:none}
+ #custClose{display:inline-block;float:right}
+ .page{padding:12px}.card{padding:14px;border-radius:12px}
+ .stats{grid-template-columns:1fr 1fr}.stat b{font-size:23px}
+ .form-grid{grid-template-columns:1fr}
+ #ticketTable,#agentTable{display:block}
+ #ticketTable tr,#agentTable tr{display:block;background:#f8fafc;border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px}
+ #ticketTable tr:first-child,#agentTable tr:first-child{display:none}
+ #ticketTable td,#agentTable td{display:flex;gap:10px;border-bottom:1px dashed var(--line);padding:7px 0;align-items:flex-start;word-break:break-word}
+ #ticketTable td:last-child,#agentTable td:last-child{border-bottom:0;flex-wrap:wrap}
+ #ticketTable td::before,#agentTable td::before{content:attr(data-label);color:var(--mut);font-size:12px;font-weight:700;flex:0 0 74px;padding-top:2px}
+ #auditBox{overflow-x:auto}#auditBox table{min-width:520px}
+ .login-card{padding:26px 20px}
+}
 </style></head><body>
 <div id="login"><div class="login-card"><h1>Aimely 客服工作台</h1><p>专业接待 · 工单 · 数据 · 权限留痕</p>
 <label>工号</label><input id="agentNo" inputmode="numeric" placeholder="如创始人 1314">
@@ -75,7 +131,7 @@ th{color:var(--mut);font-size:12px}.stats{display:grid;grid-template-columns:rep
 <button id="nav-tickets" onclick="showView('tickets')">▤ <span>工单中心</span></button>
 <button id="nav-stats" onclick="showView('stats')">▥ <span>数据统计</span></button>
 <button id="nav-manage" onclick="showView('manage')">⚙ <span>管理中心</span></button>
-</nav>
+</nav><div class="me-today" id="meToday"></div>
 <div class="side-foot"><select id="presence" onchange="setPresence()">
 <option value="online">● 在线接单</option><option value="busy">● 忙碌</option><option value="offline">● 下线</option></select>
 <button onclick="refreshAll()">刷新数据</button><button onclick="logout()">退出登录</button></div></aside>
@@ -83,14 +139,14 @@ th{color:var(--mut);font-size:12px}.stats{display:grid;grid-template-columns:rep
 <main>
 <div class="topbar"><h2 id="viewTitle">接待台</h2><span class="mut" id="permHint"></span><span class="sp"></span><span class="mut" id="clock"></span></div>
 
-<section id="view-desk" class="view on"><div class="desk">
+<section id="view-desk" class="view on"><div class="my-strip" id="myStrip"><span>今日数据加载中…</span></div><div class="desk">
 <div class="col list-col"><div class="col-h"><b>会话</b><span class="sp" style="flex:1"></span>
 <div class="seg"><button id="f-queue" onclick="setFilter('queue')">排队 <span id="nQueue"></span></button>
 <button id="f-human" class="on" onclick="setFilter('human')">接待中 <span id="nHuman"></span></button>
 <button id="f-closed" onclick="setFilter('closed')">已结束 <span id="nClosed"></span></button></div></div>
 <div class="list" id="sessions">加载中…</div></div>
 
-<div class="col"><div class="chat-head"><b id="chatTitle">选择左侧会话开始接待</b><span class="mut" id="chatMeta"></span></div>
+<div class="col chat-col"><div class="chat-head"><button id="backBtn" onclick="backToList()">‹ 会话</button><b id="chatTitle">选择左侧会话开始接待</b><span class="mut" id="chatMeta"></span><button id="custBtn" onclick="toggleCustomer(true)">客户</button></div>
 <div id="msgs"><p class="mut" style="text-align:center;margin-top:60px">排队会话点开即可认领回复；他人会话按等级质检旁听或接入。</p></div>
 <div class="composer"><div class="quick" id="quick"></div>
 <div class="row"><textarea id="reply" rows="3" placeholder="回复用户，同步到 App 原生客服页（Enter 发送，Shift+Enter 换行）"></textarea>
@@ -100,8 +156,8 @@ th{color:var(--mut);font-size:12px}.stats{display:grid;grid-template-columns:rep
 <button class="danger" id="closeBtn" onclick="closeSession()">结束会话</button><span class="mut" id="chatMsg"></span></div>
 </div></div>
 
-<div class="col info-col"><div class="info" id="customerInfo">
-<h4>客户信息</h4><p class="mut">点开会话后显示客户资料、标签与备注。</p></div></div>
+<div class="col info-col"><div class="info"><button id="custClose" onclick="toggleCustomer(false)">关闭</button><div id="customerInfo">
+<h4>客户信息</h4><p class="mut">点开会话后显示客户资料、标签与备注。</p></div></div></div>
 </div></section>
 
 <section id="view-tickets" class="view"><div class="page"><div class="card">
@@ -109,6 +165,7 @@ th{color:var(--mut);font-size:12px}.stats{display:grid;grid-template-columns:rep
 <div style="overflow:auto"><table id="ticketTable"></table></div><p class="msgline" id="ticketMsg"></p></div></div></section>
 
 <section id="view-stats" class="view"><div class="page">
+<div class="card"><h3>我的升级进度</h3><div id="promoBox"><p class="mut">加载中…</p></div></div>
 <div class="card"><h3>今日数据</h3><div class="stats" id="statBox"></div></div>
 <div class="card"><h3>客服一览</h3><div style="overflow:auto"><table id="agentTable"></table></div></div>
 <div class="card"><h3>等级升降记录</h3><div id="roleLogs"></div></div></div></section>
@@ -136,6 +193,7 @@ function enter(){$('login').style.display='none';$('app').style.display='block';
  $('permHint').textContent=me.roleLabel+' · '+(me.compensationDays==null?'补天数不限额':me.compensationDays?'补天数单次≤'+me.compensationDays+'天':'无补天数权限');
  $('quick').innerHTML=Object.entries(quick).map(([k,v])=>`<button title="${esc(v)}" onclick="useQuick('${k}')">快捷${k}</button>`).join('');
  renderManage();refreshAll();setInterval(()=>{loadSessions();if(cur)openSession(cur,true);},5000);
+ setInterval(loadStats,30000);
  setInterval(()=>$('clock').textContent=new Date().toLocaleString('zh-CN',{hour12:false}),1000);}
 function useQuick(k){$('reply').value=quick[k]||'';$('reply').focus();}
 async function logout(){try{await post('/console/logout');}catch(e){}token='';localStorage.removeItem('aimely_cs_token');location.reload();}
@@ -157,7 +215,9 @@ function renderSessions(){const list=sessions.filter(s=>filter==='queue'?s.queue
  <div class="last">${esc(s.lastMessage||'（暂无消息）')}</div>
  <div class="mut">${esc(s.code)}${s.agentNo?' · 工号'+esc(s.agentNo):''}${s.duration?' · '+esc(s.duration):''}${s.timeoutInSec!=null?' · ⚠'+s.timeoutInSec+'秒超时':''}</div></div>`).join('')
  ||'<p class="mut" style="padding:12px">暂无会话</p>';}
-async function openSession(code,quiet){cur=code;try{const d=await api('/console/session?code='+encodeURIComponent(code));curDetail=d;
+function backToList(){document.body.classList.remove('chat-open');document.body.classList.remove('cust-open');}
+function toggleCustomer(open){document.body.classList.toggle('cust-open',open);}
+async function openSession(code,quiet){cur=code;if(!quiet)document.body.classList.add('chat-open');try{const d=await api('/console/session?code='+encodeURIComponent(code));curDetail=d;
  const s=d.session;$('chatTitle').textContent=s.nickname+'（'+s.code+'）';
  $('chatMeta').textContent=(s.humanStatus==='closed'?'已结束'+(s.rating?' · ★'+s.rating:''):s.agentNo?'接待工号 '+s.agentNo:'排队待接入')
   +(s.qualityView?' · 质检旁听':'')+(s.contact?' · '+s.contact:'');
@@ -197,12 +257,12 @@ const tType={complaint:'投诉',refund:'退款',bug:'故障',account:'账号',pa
 const tStatus={open:'待处理',processing:'处理中',resolved:'已解决',closed:'已关闭'};
 async function loadTickets(){try{const d=await api('/console/tickets');window._tickets=d.tickets;
  $('ticketTable').innerHTML='<tr><th>工单号</th><th>类型</th><th>标题/描述</th><th>状态</th><th>用户/联系方式</th><th>负责/锁定</th><th>处理</th></tr>'+
- d.tickets.map((t,i)=>`<tr><td>${esc(t.ticketNo)}</td><td>${tType[t.type]||esc(t.type)}</td>
- <td><b>${esc(t.title)}</b><div class="mut">${esc(t.description)}</div>${t.resolution?'<div class="mut">说明：'+esc(t.resolution)+'</div>':''}</td>
- <td>${t.overdue?'<span class="overdue">已超时</span><br>':''}${tStatus[t.status]||esc(t.status)}</td>
- <td>${esc(t.nickname)}<div class="mut">${esc(t.contactType)} ${esc(t.contactValue||t.contact)}</div></td>
- <td>${esc(t.assignedAgentNo||'—')}${t.lockedByNo?'<div class="mut">锁定 '+esc(t.lockedByNo)+'</div>':''}</td>
- <td style="white-space:nowrap"><button onclick="claimTicket(${i})">认领锁定</button> ${['processing','resolved','closed'].map(s=>`<button onclick="updateTicket(${i},'${s}')">${tStatus[s]}</button>`).join(' ')}</td></tr>`).join('')
+ d.tickets.map((t,i)=>`<tr><td data-label="工单号">${esc(t.ticketNo)}</td><td data-label="类型">${tType[t.type]||esc(t.type)}</td>
+ <td data-label="标题/描述"><div><b>${esc(t.title)}</b><div class="mut">${esc(t.description)}</div>${t.resolution?'<div class="mut">说明：'+esc(t.resolution)+'</div>':''}</div></td>
+ <td data-label="状态"><div>${t.overdue?'<span class="overdue">已超时</span><br>':''}${tStatus[t.status]||esc(t.status)}</div></td>
+ <td data-label="用户/联系"><div>${esc(t.nickname)}<div class="mut">${esc(t.contactType)} ${esc(t.contactValue||t.contact)}</div></div></td>
+ <td data-label="负责/锁定"><div>${esc(t.assignedAgentNo||'—')}${t.lockedByNo?'<div class="mut">锁定 '+esc(t.lockedByNo)+'</div>':''}</div></td>
+ <td data-label="处理"><button onclick="claimTicket(${i})">认领锁定</button> ${['processing','resolved','closed'].map(s=>`<button onclick="updateTicket(${i},'${s}')">${tStatus[s]}</button>`).join(' ')}</td></tr>`).join('')
  ||'<tr><td colspan="7" class="mut">暂无工单</td></tr>';}
  catch(e){$('ticketMsg').textContent=e.message;}}
 async function claimTicket(i){const t=window._tickets[i];try{await post('/console/ticket/claim',{ticketNo:t.ticketNo});
@@ -210,12 +270,41 @@ async function claimTicket(i){const t=window._tickets[i];try{await post('/consol
 async function updateTicket(i,status){const t=window._tickets[i];const note=prompt('处理说明（会同步给用户，可空）','');if(note===null)return;
  try{await post('/console/ticket/update',{ticketNo:t.ticketNo,status,resolution:note});
  $('ticketMsg').textContent=t.ticketNo+' 已更新为'+tStatus[status];loadTickets();}catch(e){$('ticketMsg').textContent=e.message;}}
-async function loadStats(){try{const d=await api('/console/stats');
+function promoText(pr){if(!pr)return'';
+ if(pr.founder)return'创始人不参与升降';
+ if(pr.manualOnly)return'总监由创始人手动任命，不自动升降';
+ if(pr.capped)return'已达自动晋升封顶（首席客服），总监由创始人手动任命';
+ let t='距离升级'+pr.nextLabel+'：';
+ t+=pr.needCount>0?'还差 '+pr.needCount+' 评（需累计10评）':'评价数已够';
+ if(pr.avgGap>0)t+='，均分还差 '+pr.avgGap+'（需≥4.8）'+(pr.needFiveStar?'，约再来 '+pr.needFiveStar+' 个5星可达标':'');
+ else if(pr.ratingCount)t+='，均分已达标';
+ if(pr.cooldownDays>0)t+='，等级冷却还剩 '+pr.cooldownDays+' 天';
+ return t;}
+function renderPromo(d){const pr=d.promotion;if(!pr)return;
+ const pct=pr.founder||pr.manualOnly||pr.capped?100:Math.min(100,Math.round((Math.min(pr.ratingCount,10)/10*50)+((pr.avgRating||0)/4.8*50)));
+ $('myStrip').innerHTML=`<div class="it"><b>${d.myTodaySessions}</b><span>我今日接待</span></div>
+ <div class="it"><b>${d.myClosedToday??0}</b><span>今日已结束</span></div>
+ <div class="it"><b>${d.myTodayAvgRating??'—'}</b><span>今日均分${d.myTodayRatingCount?'（'+d.myTodayRatingCount+'评）':''}</span></div>
+ <div class="prog"><span>${esc(pr.roleLabel)} · 累计 ${pr.ratingCount} 评 · 均分 ${pr.avgRating??'—'}<br>${esc(promoText(pr))}</span>
+ <div class="bar"><i style="width:${pct}%"></i></div></div>`;
+ $('meToday').innerHTML='今日接待 '+d.myTodaySessions+' · 已结束 '+(d.myClosedToday??0)+' · 今日均分 '+(d.myTodayAvgRating??'—')+'<br>'+esc(promoText(pr));
+ let risk='';
+ if(pr.demotionRisk==='danger')risk='<div class="risk-danger">⚠ 降级风险：累计 '+pr.ratingCount+' 评均分 '+pr.avgRating+'，已到降级线（≥5评均分≤3.2 降一级），请尽快提升服务质量。</div>';
+ else if(pr.demotionRisk==='warn')risk='<div class="risk-warn">降级提醒：累计均分 '+pr.avgRating+' 接近降级线 3.2（≥5评均分≤3.2 降一级），注意服务质量。</div>';
+ $('promoBox').innerHTML=`<div class="promo-grid">
+ <div class="stat"><b style="font-size:20px">${esc(pr.roleLabel)}</b><span>当前等级</span></div>
+ <div class="stat"><b>${pr.ratingCount}</b><span>累计评价数</span></div>
+ <div class="stat"><b>${pr.avgRating??'—'}</b><span>累计均分</span></div>
+ <div class="stat"><b style="font-size:20px">${pr.nextLabel?esc(pr.nextLabel):'—'}</b><span>下一级</span></div></div>
+ <p>${esc(promoText(pr))}</p>
+ <div class="bar dark"><i style="width:${pct}%"></i></div>
+ <p class="mut" style="margin-top:8px">自动晋升规则：累计≥10评且均分≥4.8 升一级，封顶首席客服；总监由创始人手动任命；创始人不升降。降级：累计≥5评均分≤3.2 降一级（普通保底，总监/创始人锁定）。等级变更后7天冷却。</p>${risk}`;}
+async function loadStats(){try{const d=await api('/console/stats');renderPromo(d);
  $('statBox').innerHTML=[['今日接待',d.todaySessions],['我今日接待',d.myTodaySessions],['今日已结束',d.closedToday],
  ['今日均分',(d.avgRating??'—')+'（'+d.ratingCount+'评）'],['我的累计均分',(d.myAvgRating??'—')+'（'+d.myRatingCount+'评）']]
  .map(x=>`<div class="stat"><b>${x[1]}</b><span>${x[0]}</span></div>`).join('');
  $('agentTable').innerHTML=d.agents.length?'<tr><th>工号</th><th>等级</th><th>状态</th><th>今日</th><th>累计</th><th>均分</th></tr>'+
-  d.agents.map(a=>`<tr><td>${esc(a.agentNo)}</td><td><span class="plate" style="background:${esc(a.plateColor||'#64748b')}">${esc(a.roleLabel)}</span></td><td>${esc(a.presence)}</td><td>${a.todaySessions}</td><td>${a.totalSessions}</td><td>${a.avgRating??'—'}（${a.ratingCount}评）</td></tr>`).join('')
+  d.agents.map(a=>`<tr><td data-label="工号">${esc(a.agentNo)}</td><td data-label="等级"><span class="plate" style="background:${esc(a.plateColor||'#64748b')}">${esc(a.roleLabel)}</span></td><td data-label="状态">${esc(a.presence)}</td><td data-label="今日接待">${a.todaySessions}</td><td data-label="累计接待">${a.totalSessions}</td><td data-label="均分">${a.avgRating??'—'}（${a.ratingCount}评）</td></tr>`).join('')
   :'<tr><td class="mut">你的等级只看自己的数据（高级专员看本组，主管起看全部）</td></tr>';
  $('roleLogs').innerHTML=d.roleChanges.map(l=>`<p>${esc((l.createdAt||'').slice(0,16).replace('T',' '))} 工号 ${esc(l.agentNo)}：${esc(l.fromLabel)} → ${esc(l.toLabel)}</p>`).join('')||'<p class="mut">暂无等级变更</p>';}
  catch(e){$('statBox').textContent=e.message;}}

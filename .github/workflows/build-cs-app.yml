@@ -40,7 +40,7 @@ jobs:
           python3 - <<'PYEOF'
           import glob, os, urllib.request
           apk = glob.glob('cs-app/app/build/outputs/apk/release/*.apk')[0]
-          name = 'AimelyCS-v1.1.0.apk'
+          name = 'AimelyCS-v1.2.0.apk'
           data = open(apk,'rb').read(); print(name, len(data))
           base = os.environ['SUPABASE_URL']; key = os.environ['SUPABASE_SERVICE_ROLE_KEY']
           req = urllib.request.Request(base+'/storage/v1/object/downloads/'+name, data=data,

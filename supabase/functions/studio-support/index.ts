@@ -1151,7 +1151,24 @@ async function handleConsole(req:Request,path:string):Promise<Response>{
    const rr=(ss??[]).filter((s:any)=>s.rating);
    return {...agentPublic(a),todaySessions:today,totalSessions:ss?.length||0,avgRating:rr.length?+(rr.reduce((x:number,s:any)=>x+s.rating,0)/rr.length).toFixed(2):null,ratingCount:rr.length};
   })):[];
-  return json({ok:true,todaySessions:scope.length,myTodaySessions:mine.length,closedToday:scope.filter((s:any)=>s.human_status==="closed").length,avgRating:rated.length?+(rated.reduce((x:number,s:any)=>x+s.rating,0)/rated.length).toFixed(2):null,ratingCount:rated.length,myAvgRating:myRated.length?+(myRated.reduce((x:number,s:any)=>x+s.rating,0)/myRated.length).toFixed(2):null,myRatingCount:myRated.length,roleChanges:(logs??[]).map((l:any)=>({agentNo:l.agent_no,fromRole:l.from_role,toRole:l.to_role,fromLabel:ROLE_LABEL[l.from_role]||l.from_role,toLabel:ROLE_LABEL[l.to_role]||l.to_role,createdAt:l.created_at})),agents});
+  const myTodayRated=mine.filter((s:any)=>s.rating);
+  const mySum=myRated.reduce((x:number,s:any)=>x+s.rating,0);
+  const myAvg=myRated.length?mySum/myRated.length:null;
+  const myRank=rankOf(me); const myRole=roleOf(me);
+  const ladderRoles=ROLE_CONFIG.filter((r:any)=>r.rank<=5).sort((x:any,y:any)=>x.rank-y.rank);
+  const nextCfg=myRank<5?ladderRoles.find((r:any)=>r.rank===myRank+1):null;
+  const cooled=!me.last_role_change_at||Date.now()-Date.parse(me.last_role_change_at)>7*86400000;
+  const cooldownDays=cooled?0:Math.ceil((Date.parse(me.last_role_change_at)+7*86400000-Date.now())/86400000);
+  const needFiveStar=myAvg!=null&&myAvg<4.8?Math.ceil((4.8*myRated.length-mySum)/0.2):0;
+  const promotion={role:myRole,roleLabel:ROLE_LABEL[myRole]||myRole,rank:myRank,
+   nextRole:nextCfg?nextCfg.role_key:null,nextLabel:nextCfg?(ROLE_LABEL[nextCfg.role_key]||nextCfg.role_key):null,
+   ratingCount:myRated.length,avgRating:myAvg!=null?+myAvg.toFixed(2):null,
+   needCount:Math.max(0,10-myRated.length),avgGap:myAvg!=null?+Math.max(0,4.8-myAvg).toFixed(2):null,
+   needFiveStar,cooldownDays,
+   capped:myRole==="chief",manualOnly:myRole==="director",founder:myRole==="founder",
+   demotionRisk:(myRole!=="founder"&&myRole!=="director"&&myRank>1&&myRated.length>=5&&myAvg!=null&&myAvg<=3.2)?"danger":
+     (myRole!=="founder"&&myRole!=="director"&&myRank>1&&myRated.length>=3&&myAvg!=null&&myAvg<3.6)?"warn":"none"};
+  return json({ok:true,todaySessions:scope.length,myTodaySessions:mine.length,myClosedToday:mine.filter((s:any)=>s.human_status==="closed").length,myTodayAvgRating:myTodayRated.length?+(myTodayRated.reduce((x:number,s:any)=>x+s.rating,0)/myTodayRated.length).toFixed(2):null,myTodayRatingCount:myTodayRated.length,promotion,closedToday:scope.filter((s:any)=>s.human_status==="closed").length,avgRating:rated.length?+(rated.reduce((x:number,s:any)=>x+s.rating,0)/rated.length).toFixed(2):null,ratingCount:rated.length,myAvgRating:myRated.length?+(myRated.reduce((x:number,s:any)=>x+s.rating,0)/myRated.length).toFixed(2):null,myRatingCount:myRated.length,roleChanges:(logs??[]).map((l:any)=>({agentNo:l.agent_no,fromRole:l.from_role,toRole:l.to_role,fromLabel:ROLE_LABEL[l.from_role]||l.from_role,toLabel:ROLE_LABEL[l.to_role]||l.to_role,createdAt:l.created_at})),agents});
  }
  return json({error:"not found"},404);
 }
