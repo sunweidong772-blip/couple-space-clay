@@ -79,6 +79,41 @@ class DeviceBridge {
     }
   }
 
+  static Future<bool> startRecord() async {
+    try {
+      return await _ch.invokeMethod<bool>('startRecord') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 返回 {data: base64 m4a, durMs: int}，失败 null
+  static Future<Map<String, dynamic>?> stopRecord() async {
+    try {
+      return await _ch.invokeMapMethod<String, dynamic>('stopRecord');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> cancelRecord() async {
+    try {
+      await _ch.invokeMethod('cancelRecord');
+    } catch (_) {}
+  }
+
+  /// 自动播放录音，播放完才返回 true
+  static Future<bool> playAudio(String b64) async {
+    try {
+      return await _ch
+              .invokeMethod<bool>('playAudio', {'data': b64})
+              .timeout(const Duration(seconds: 90), onTimeout: () => false) ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<bool> requestScreenCapture() async {
     try {
       return await _ch.invokeMethod<bool>('requestScreenCapture') ?? false;

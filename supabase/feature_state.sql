@@ -31,13 +31,17 @@ create table if not exists public.couple_commands (
   id bigint generated always as identity primary key,
   sender uuid not null references auth.users(id) on delete cascade,
   recipient uuid not null references auth.users(id) on delete cascade,
-  command text not null check (command in ('lock','screenshot','speak','emoji_bomb')),
+  command text not null check (command in ('lock','screenshot','speak','emoji_bomb','voice')),
   status text not null default 'pending'
     check (status in ('pending','acked','failed')),
   payload jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
   ack_at timestamptz
 );
+-- 录音播报命令 voice 入白名单 (存量表约束迁移)
+alter table public.couple_commands drop constraint if exists couple_commands_command_check;
+alter table public.couple_commands add constraint couple_commands_command_check
+  check (command in ('lock','screenshot','speak','emoji_bomb','voice'));
 create index if not exists couple_feature_events_recipient_id_idx
   on public.couple_feature_events (recipient, id desc);
 create index if not exists couple_feature_events_sender_id_idx
@@ -213,7 +217,7 @@ declare uid uuid := auth.uid(); partner uuid; new_id bigint; consent_key text;
 begin
   partner := public._feature_partner(uid);
   if p_command is null
-     or p_command not in ('lock','screenshot','speak','emoji_bomb') then
+     or p_command not in ('lock','screenshot','speak','emoji_bomb','voice') then
     raise exception 'INVALID_COMMAND';
   end if;
   if p_payload is not null and jsonb_typeof(p_payload) <> 'object' then
@@ -230,11 +234,13 @@ begin
   consent_key := case p_command
                    when 'lock' then '远程锁屏'
                    when 'screenshot' then '实时截屏'
-                   when 'speak' then '语音播报'
+                   when 'voice' then '录音播报'
                    else null end;
   if consent_key is not null
-     and not (public._consent_enabled(uid, consent_key)
-              and public._consent_enabled(partner, consent_key)) then
+     and not ((public._consent_enabled(uid, consent_key)
+               or (p_command = 'voice' and public._consent_enabled(uid, '语音播报')))
+              and (public._consent_enabled(partner, consent_key)
+               or (p_command = 'voice' and public._consent_enabled(partner, '语音播报')))) then
     raise exception 'CONSENT_REQUIRED';
   end if;
   if (select count(*) from public.couple_commands

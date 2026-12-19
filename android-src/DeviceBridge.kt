@@ -19,7 +19,10 @@ import android.graphics.Bitmap
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.media.AudioAttributes
 import android.media.ImageReader
+import android.media.MediaPlayer
+import android.media.MediaRecorder
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.BatteryManager
@@ -38,6 +41,7 @@ import io.flutter.plugin.common.MethodChannel
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.Calendar
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
@@ -183,6 +187,16 @@ object DeviceBridge {
             "speak" -> {
                 val text = argMap(arguments)?.get("text") as? String ?: ""
                 result.success(speak(activity, text))
+            }
+            "startRecord" -> result.success(startRecord(activity))
+            "stopRecord" -> thread {
+                val r = try { stopRecord() } catch (_: Exception) { null }
+                postMain { result.success(r) }
+            }
+            "cancelRecord" -> result.success(cancelRecord())
+            "playAudio" -> {
+                val data = argMap(arguments)?.get("data") as? String ?: ""
+                playAudio(activity, data, result)
             }
             "requestScreenCapture" -> requestScreenCapture(activity, result)
             "captureScreen" -> thread {
@@ -566,6 +580,121 @@ object DeviceBridge {
             ) == TextToSpeech.SUCCESS
         } catch (_: Exception) {
             false
+        }
+    }
+
+    // ---------- 录音播报: 按住录音 AAC, 对方自动播放 ----------
+
+    @Volatile private var recorder: MediaRecorder? = null
+    @Volatile private var recordFile: File? = null
+    @Volatile private var recordStartAt: Long = 0
+    @Volatile private var player: MediaPlayer? = null
+
+    private fun startRecord(ctx: Context): Boolean {
+        if (!hasPermission(ctx, "android.permission.RECORD_AUDIO")) return false
+        cancelRecord()
+        return try {
+            val f = File(ctx.cacheDir, "aimely_voice_${System.currentTimeMillis()}.m4a")
+            @Suppress("DEPRECATION")
+            val rec = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(ctx) else MediaRecorder()
+            rec.setAudioSource(MediaRecorder.AudioSource.MIC)
+            rec.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            rec.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            rec.setAudioSamplingRate(16000)
+            rec.setAudioChannels(1)
+            rec.setAudioEncodingBitRate(32000)
+            rec.setMaxDuration(60000)
+            rec.setOutputFile(f.absolutePath)
+            rec.prepare()
+            rec.start()
+            recorder = rec
+            recordFile = f
+            recordStartAt = System.currentTimeMillis()
+            true
+        } catch (_: Exception) {
+            recorder = null
+            false
+        }
+    }
+
+    private fun stopRecord(): Map<String, Any?>? {
+        val rec = recorder ?: return null
+        recorder = null
+        val durMs = System.currentTimeMillis() - recordStartAt
+        try { rec.stop() } catch (_: Exception) {}
+        try { rec.release() } catch (_: Exception) {}
+        val f = recordFile
+        recordFile = null
+        if (f == null || !f.exists() || f.length() == 0L) return null
+        val bytes = f.readBytes()
+        try { f.delete() } catch (_: Exception) {}
+        return linkedMapOf(
+            "data" to Base64.encodeToString(bytes, Base64.NO_WRAP),
+            "durMs" to durMs
+        )
+    }
+
+    private fun cancelRecord(): Boolean {
+        val rec = recorder
+        recorder = null
+        if (rec != null) {
+            try { rec.stop() } catch (_: Exception) {}
+            try { rec.release() } catch (_: Exception) {}
+        }
+        try { recordFile?.delete() } catch (_: Exception) {}
+        recordFile = null
+        return true
+    }
+
+    // 播放完成才回调 result(true), 失败 result(false), Dart 侧据此发播放完提示
+    private fun playAudio(ctx: Context, b64: String, result: MethodChannel.Result) {
+        if (b64.isBlank()) { result.success(false); return }
+        thread {
+            var done = false
+            fun finish(ok: Boolean) {
+                if (done) return
+                done = true
+                postMain { result.success(ok) }
+            }
+            try {
+                val bytes = Base64.decode(b64, Base64.DEFAULT)
+                val f = File(ctx.cacheDir, "aimely_voice_play_${System.currentTimeMillis()}.m4a")
+                f.writeBytes(bytes)
+                postMain {
+                    try {
+                        player?.release()
+                        val mp = MediaPlayer()
+                        player = mp
+                        mp.setAudioAttributes(
+                            AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_MEDIA)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                .build()
+                        )
+                        mp.setDataSource(f.absolutePath)
+                        mp.setOnCompletionListener {
+                            try { it.release() } catch (_: Exception) {}
+                            if (player === it) player = null
+                            try { f.delete() } catch (_: Exception) {}
+                            finish(true)
+                        }
+                        mp.setOnErrorListener { p, _, _ ->
+                            try { p.release() } catch (_: Exception) {}
+                            if (player === p) player = null
+                            try { f.delete() } catch (_: Exception) {}
+                            finish(false)
+                            true
+                        }
+                        mp.prepare()
+                        mp.start()
+                    } catch (_: Exception) {
+                        try { f.delete() } catch (_: Exception) {}
+                        finish(false)
+                    }
+                }
+            } catch (_: Exception) {
+                finish(false)
+            }
         }
     }
 

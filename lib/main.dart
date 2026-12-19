@@ -358,7 +358,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     '通话记录': false,
     '远程锁屏': false,
     '实时截屏': false,
-    '语音播报': false,
+    '录音播报': false,
     '纪念日每天提醒': false,
     '纪念日前7天提醒': false,
     '纪念日前3天提醒': false,
@@ -369,7 +369,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   // 双方都同意才生效, 任一方关掉立即失效。
   static const consentKeys = [
     '定位共享', '自动报备', '手机状态', 'App使用统计',
-    '通话记录', '远程锁屏', '实时截屏', '语音播报',
+    '通话记录', '远程锁屏', '实时截屏', '录音播报',
   ];
   static const consentDesc = {
     '定位共享': '位置、距离、轨迹与定位提醒',
@@ -379,7 +379,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     '通话记录': '去电/来电记录（号码只显示后4位）',
     '远程锁屏': '对方可一键锁定你的手机屏幕',
     '实时截屏': '对方可截取你当前手机屏幕',
-    '语音播报': '对方发的语音在你手机上播报',
+    '录音播报': '对方按住录的语音在你手机上自动播放',
   };
   final Map<String, bool> partnerConsent = {
     for (final k in consentKeys) k: false,
@@ -656,10 +656,13 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
 
   void _onConsentMap(Object? raw) {
     if (raw is Map) {
+      // 旧版对方发的「语音播报」同意按「录音播报」认
+      final map = Map<dynamic, dynamic>.from(raw);
+      map['录音播报'] ??= map['语音播报'];
       for (final k in consentKeys) {
-        if (raw[k] is bool) {
+        if (map[k] is bool) {
           final was = partnerConsent[k] ?? false;
-          partnerConsent[k] = raw[k] as bool;
+          partnerConsent[k] = map[k] as bool;
           if (!was && (partnerConsent[k] ?? false)) {
             declinedConsent.remove(k); // 对方重新开启, 可以再问一次
           }
@@ -1216,9 +1219,17 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         toggles[key.substring(3)] = p.getBool(key) ?? false;
       }
     }
+    // 旧版「语音播报」开关迁移到「录音播报」, 已同意的不丢
+    if (!p.containsKey('tg_录音播报') && (toggles['语音播报'] ?? false)) {
+      toggles['录音播报'] = true;
+    }
     for (final k in consentKeys) {
       partnerConsent[k] = p.getBool('pc_$k') ?? false;
       if (p.containsKey('tg_$k')) _consentLocalSet = true;
+    }
+    if (!(partnerConsent['录音播报'] ?? false) &&
+        (p.getBool('pc_语音播报') ?? false)) {
+      partnerConsent['录音播报'] = true;
     }
     unreadChat = p.getInt('unreadChat') ?? 0;
     _syncCursor = p.getInt('syncCursor') ?? 0;
@@ -3355,14 +3366,20 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  Future<void> sendCommand(String command, {String text = ''}) async {
-    SyncService.I.publishReliable(
-        {'type': 'command', 'command': command, 'text': text});
-    // 后台审计: 命令入服务端台账, 未同意服务端拒绝
+  Future<void> sendCommand(String command,
+      {String text = '', String data = '', int durMs = 0}) async {
+    SyncService.I.publishReliable({
+      'type': 'command',
+      'command': command,
+      'text': text,
+      if (data.isNotEmpty) 'data': data,
+      if (durMs > 0) 'durMs': durMs,
+    });
+    // 后台审计: 命令入服务端台账, 未同意服务端拒绝 (录音数据不入台账, 只记时长)
     try {
       await _sb?.rpc('send_command', params: {
         'p_command': command,
-        'p_payload': {'text': text},
+        'p_payload': {'text': text, if (durMs > 0) 'durMs': durMs},
       });
     } catch (_) {}
   }
@@ -3399,12 +3416,24 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         }
         break;
       case 'speak':
-        if (!consentEffective('语音播报')) {
-          result = '$displayMe 未同意语音播报';
+        return; // 文字播报已去掉, 旧版本消息静默忽略
+      case 'voice':
+        if (!consentEffective('录音播报')) {
+          result = '$displayMe 未同意录音播报，录音未播放';
         } else {
-          final ok = await DeviceBridge.speak(text);
-          result = ok ? '语音已在 $displayMe 手机播报' : '语音播报失败';
-          addTimelineOnce('speak|${m['mid']}', '$displayName 语音播报：$text');
+          final data = m['data'] as String? ?? '';
+          final secs = (((m['durMs'] as num?)?.toInt() ?? 0) / 1000).ceil();
+          addTimelineOnce('voice|${m['mid']}',
+              '$displayName 发来录音播报（$secs秒），正在播放');
+          _notifyIfBackground('$displayName 发来录音播报');
+          final ok = data.isNotEmpty && await DeviceBridge.playAudio(data);
+          result = ok
+              ? '录音已在 $displayMe 手机播放完（$secs秒）'
+              : '录音播报失败';
+          if (ok) {
+            addTimelineOnce(
+                'voice_done|${m['mid']}', '$displayName 的录音播报已播放完');
+          }
         }
         break;
       default:
@@ -6865,10 +6894,64 @@ class RemoteGuardPage extends StatefulWidget {
 }
 
 class _RemoteGuardPageState extends State<RemoteGuardPage> {
-  final _speak = TextEditingController();
+  bool _recording = false;
+  bool _pressing = false;
+  int _recordSecs = 0;
+  Timer? _recordTimer;
+
+  Future<void> _startRecord() async {
+    final s = Store.I;
+    if (!s.consentEffective('录音播报')) {
+      toast(context, '双方先在双人绑定页同意「录音播报」');
+      return;
+    }
+    final st = await Permission.microphone.request();
+    if (!st.isGranted) {
+      if (mounted) toast(context, '需要麦克风权限才能录音');
+      return;
+    }
+    final ok = await DeviceBridge.startRecord();
+    if (!ok) {
+      if (mounted) toast(context, '录音启动失败');
+      return;
+    }
+    setState(() {
+      _recording = true;
+      _recordSecs = 0;
+    });
+    if (!_pressing) {
+      // 权限弹窗期间已松手: 直接结束发送, 不录个不停
+      await _stopAndSend();
+      return;
+    }
+    _recordTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) return;
+      setState(() => _recordSecs++);
+      if (_recordSecs >= 60) _stopAndSend();
+    });
+  }
+
+  Future<void> _stopAndSend() async {
+    if (!_recording) return;
+    _recordTimer?.cancel();
+    setState(() => _recording = false);
+    final r = await DeviceBridge.stopRecord();
+    final data = r?['data'] as String? ?? '';
+    final durMs = (r?['durMs'] as num?)?.toInt() ?? 0;
+    if (data.isEmpty || durMs < 800) {
+      if (mounted) toast(context, '录音太短，已取消');
+      return;
+    }
+    await Store.I.sendCommand('voice', data: data, durMs: durMs);
+    if (mounted) {
+      toast(context, '录音已发送，${Store.I.displayTa} 手机会自动播放');
+    }
+  }
+
   @override
   void dispose() {
-    _speak.dispose();
+    _recordTimer?.cancel();
+    if (_recording) DeviceBridge.cancelRecord();
     super.dispose();
   }
 
@@ -6955,38 +7038,49 @@ class _RemoteGuardPageState extends State<RemoteGuardPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('实时语音播报',
+                    Text('录音播报',
                         style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w900,
                             color: ink)),
                     const SizedBox(height: 6),
                     Text(
-                      s.consentEffective('语音播报')
-                          ? '原理：你输入的文字经你们的同步通道发到 Ta 手机，Ta 手机用系统文字转语音直接播报出来，不是录音，也不用 Ta 点播放。双方同意开关已开，任意一方关掉立即失效。'
-                          : '原理：你输入的文字经你们的同步通道发到 Ta 手机，Ta 手机用系统文字转语音直接播报出来，不是录音。双方先在双人绑定页同意「语音播报」才能发送，任意一方关掉立即失效。',
+                      s.consentEffective('录音播报')
+                          ? '按住下面按钮录音，松开就发送，Ta 手机会自动播放你的原声，不用 Ta 点播放，播放完你会收到提示。最长 60 秒。双方同意开关已开，任意一方关掉立即失效。'
+                          : '按住录音，松开发送，Ta 手机自动播放你的原声。双方先在双人绑定页同意「录音播报」才能发送，任意一方关掉立即失效。',
                       style: TextStyle(color: subInk, fontSize: 12, height: 1.5),
                     ),
-                    const SizedBox(height: 8),
-                    TextField(
-                        controller: _speak,
-                        decoration: cuteInput('想让 Ta 手机播报的话')),
-                    const SizedBox(height: 10),
-                    SizedBox(
-                      width: double.infinity,
-                      child: CuteButton(
-                        onPressed: () async {
-                          final t = _speak.text.trim();
-                          if (t.isEmpty) return;
-                          if (!s.consentEffective('语音播报')) {
-                            toast(context, '双方先同意「语音播报」');
-                            return;
-                          }
-                          await s.sendCommand('speak', text: t);
-                          _speak.clear();
-                          if (context.mounted) toast(context, '语音已发送');
-                        },
-                        child: const Text('发送语音播报'),
+                    const SizedBox(height: 12),
+                    GestureDetector(
+                      onTapDown: (_) { _pressing = true; _startRecord(); },
+                      onTapUp: (_) { _pressing = false; _stopAndSend(); },
+                      onTapCancel: () {
+                        _pressing = false;
+                        if (_recording) {
+                          _recordTimer?.cancel();
+                          setState(() => _recording = false);
+                          DeviceBridge.cancelRecord();
+                          toast(context, '录音已取消');
+                        }
+                      },
+                      child: Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(vertical: 18),
+                        decoration: BoxDecoration(
+                          color: _recording ? pink : pinkSoft,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: ink, width: 2),
+                        ),
+                        child: Text(
+                          _recording
+                              ? '正在录音 $_recordSecs 秒 · 松开发送'
+                              : '按住录音 · 松开发送',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w900,
+                              color: _recording ? Colors.white : ink),
+                        ),
                       ),
                     ),
                   ],
