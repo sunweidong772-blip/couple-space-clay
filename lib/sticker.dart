@@ -638,6 +638,9 @@ String stickerKindFor(IconData icon) {
     Icons.mood_outlined: 'mood', Icons.calendar_month_outlined: 'calendar',
     Icons.cake_outlined: 'cake', Icons.mail_outline: 'mail',
     Icons.favorite_outline: 'sunrise', Icons.emoji_emotions_outlined: 'mood',
+    Icons.bar_chart_outlined: 'usage', Icons.place_outlined: 'geoBell',
+    Icons.shield_outlined: 'guard', Icons.phone_outlined: 'callLog',
+    Icons.delete_outline: 'trash', Icons.delete: 'trash',
   };
   return m[icon] ?? 'heart';
 }
@@ -752,6 +755,11 @@ class _StickerPainter extends CustomPainter {
       case 'sunrise': _sunrise(canvas); break;
       case 'ticket': _ticket(canvas); break;
       case 'rainbow': _rainbow(canvas); break;
+      case 'usage': _usage(canvas); break;
+      case 'geoBell': _geoBell(canvas); break;
+      case 'guard': _guard(canvas); break;
+      case 'callLog': _callLog(canvas); break;
+      case 'trash': _trash(canvas); break;
       default: _heartFace(canvas, 24, 24, 17, cutePink2);
     }
   }
@@ -1585,6 +1593,49 @@ class _StickerPainter extends CustomPainter {
     shape(c, p, cuteYellow);
     c.drawLine(const Offset(30, 17), const Offset(30, 31), line..strokeWidth = 2.2);
     shape(c, heartPath(18, 24.5, 6), cutePink);
+  }
+
+  void _usage(Canvas c) {
+    final r = RRect.fromRectAndRadius(const Rect.fromLTWH(8, 7, 32, 34), const Radius.circular(10));
+    c.drawRRect(r, fill(Colors.white)); c.drawRRect(r, line);
+    for (final (x, h, col) in [(15.0, 11.0, cuteBlue), (22.5, 18.0, cutePink2), (30.0, 14.0, cuteYellow)]) {
+      final b = RRect.fromRectAndRadius(Rect.fromLTWH(x, 35 - h, 5.5, h), const Radius.circular(3));
+      c.drawRRect(b, fill(col)); c.drawRRect(b, line);
+    }
+    c.drawCircle(const Offset(35, 12), 5, fill(cuteGreen)); c.drawCircle(const Offset(35, 12), 5, line);
+    face(c, 24, 15, 0.55);
+  }
+  void _geoBell(Canvas c) {
+    _pin(c);
+    c.drawCircle(const Offset(35, 13), 8, fill(cuteYellow)); c.drawCircle(const Offset(35, 13), 8, line);
+    c.drawArc(const Rect.fromLTWH(30.5, 8.5, 9, 9), 3.5, 2.4, false, line);
+    c.drawCircle(const Offset(35, 18), 1.8, fill(cuteInk));
+  }
+  void _guard(Canvas c) {
+    final p = Path()..moveTo(24, 5)..quadraticBezierTo(34, 9, 39, 9)..quadraticBezierTo(39, 29, 24, 43)..quadraticBezierTo(9, 29, 9, 9)..quadraticBezierTo(14, 9, 24, 5)..close();
+    c.drawPath(p, fill(cutePurple)); c.drawPath(p, line);
+    c.drawPath(heartPath(24, 23, 8), fill(Colors.white));
+    c.drawPath(heartPath(24, 23, 8), line);
+    face(c, 24, 23, 0.5);
+  }
+  void _callLog(Canvas c) {
+    final r = RRect.fromRectAndRadius(const Rect.fromLTWH(10, 6, 28, 36), const Radius.circular(9));
+    c.drawRRect(r, fill(cuteGreenSoft)); c.drawRRect(r, line);
+    c.drawLine(const Offset(16, 15), const Offset(32, 15), line);
+    c.drawLine(const Offset(16, 22), const Offset(29, 22), line);
+    c.drawLine(const Offset(16, 29), const Offset(32, 29), line);
+    c.drawCircle(const Offset(34, 35), 8, fill(cuteGreen)); c.drawCircle(const Offset(34, 35), 8, line);
+    final p = Path()..moveTo(30, 31)..quadraticBezierTo(30, 38, 38, 38)..lineTo(36, 34)..quadraticBezierTo(34, 35, 32, 33)..close();
+    c.drawPath(p, fill(Colors.white));
+  }
+  void _trash(Canvas c) {
+    c.drawLine(const Offset(12, 15), const Offset(36, 15), line);
+    c.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(19, 8, 10, 7), const Radius.circular(3)), fill(cuteYellow));
+    final p = Path()..moveTo(15, 15)..lineTo(17, 40)..quadraticBezierTo(17, 43, 20, 43)..lineTo(28, 43)..quadraticBezierTo(31, 43, 31, 40)..lineTo(33, 15)..close();
+    c.drawPath(p, fill(cutePinkSoft)); c.drawPath(p, line);
+    c.drawLine(const Offset(21, 21), const Offset(22, 36), line);
+    c.drawLine(const Offset(27, 21), const Offset(26, 36), line);
+    face(c, 24, 29, 0.45);
   }
   void _rainbow(Canvas c) {
     for (final (r, col) in [(17.0, cutePink2), (12.5, cuteYellow), (8.0, cuteGreen)]) {

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 final Map<String, Uint8List> _photos = {};
 String? _meta;
+final Map<String, String> _metaByScope = {};
 
 Future<void> savePhotoBytes(String id, Uint8List bytes) async {
   _photos[id] = bytes;
@@ -19,3 +20,9 @@ Future<void> saveAlbumMeta(String json) async {
 }
 
 Future<String?> readAlbumMeta() async => _meta;
+
+Future<void> saveAlbumMetaScoped(String scope, String json) async {
+  _metaByScope[scope] = json;
+}
+
+Future<String?> readAlbumMetaScoped(String scope) async => _metaByScope[scope];

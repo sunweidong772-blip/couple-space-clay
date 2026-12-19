@@ -56,7 +56,7 @@ begin
                 'album_ids', 'food_vote', 'mood', 'meet', 'jar',
                 'avatar', 'member',
                 'usage_stats', 'device_state', 'geofence_state',
-                'bubble_state', 'typing', 'read_receipt') then
+                'typing', 'read_receipt', 'watch_state') then
     delete from public.couple_sync_messages
      where sender = uid and type = p_type;
   end if;
@@ -111,6 +111,6 @@ delete from public.couple_sync_messages m
                   'album_ids', 'food_vote', 'mood', 'meet', 'jar',
                   'avatar', 'member',
                   'usage_stats', 'device_state', 'geofence_state',
-                  'bubble_state', 'typing', 'read_receipt')
+                  'typing', 'read_receipt', 'watch_state')
    and m.id < (select max(m2.id) from public.couple_sync_messages m2
                 where m2.sender = m.sender and m2.type = m.type);

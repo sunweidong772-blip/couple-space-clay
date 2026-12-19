@@ -445,8 +445,15 @@ begin
                         'checkin', 'checkin-' || d::text);
   if (select count(distinct user_id) from public.server_checkins
       where couple_code = p_couple_code and day = d) >= 2 then
+    -- 齐签奖励两个人各一份 (旧版只给后签的人, 先签的人永远拿不到)
     bal := public._ledger(uid, case when is_member then 20 else 10 end,
                           'checkin-both', 'checkin-both-' || d::text);
+    perform public._ledger(sc.user_id,
+                           case when is_member then 20 else 10 end,
+                           'checkin-both', 'checkin-both-' || d::text)
+      from public.server_checkins sc
+     where sc.couple_code = p_couple_code and sc.day = d
+       and sc.user_id <> uid;
   end if;
   return jsonb_build_object('ok', true, 'already', false, 'points', bal);
 end $$;

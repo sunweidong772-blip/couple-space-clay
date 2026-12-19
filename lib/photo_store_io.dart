@@ -52,3 +52,20 @@ Future<String?> readAlbumMeta() async {
     return null;
   }
 }
+
+Future<void> saveAlbumMetaScoped(String scope, String json) async {
+  final dir = await _albumDir();
+  await File('${dir.path}/album-${_safe(scope)}.json')
+      .writeAsString(json, flush: true);
+}
+
+Future<String?> readAlbumMetaScoped(String scope) async {
+  try {
+    final dir = await _albumDir();
+    final f = File('${dir.path}/album-${_safe(scope)}.json');
+    if (!await f.exists()) return null;
+    return await f.readAsString();
+  } catch (_) {
+    return null;
+  }
+}

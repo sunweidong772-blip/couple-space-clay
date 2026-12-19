@@ -1,6 +1,6 @@
 // 一起看片 — 真同步播放
-// 同步通道: 公开 MQTT 服务器 broker-cn.emqx.io (EMQX 官方公共 broker),
-//           MQTT 3.1.1 over WSS, 房间码即 topic 后缀, 无需自建后端。
+// 同步通道: 自有服务器通道 (Supabase 数据库 + 实时广播, 与双人同步
+//           同一条), 不再走公开 MQTT 服务器 (部分网络连不上)。
 // 视频: video_player (BSD-3) 播放 mp4 / m3u8 直链; 预置走国内可达 CDN
 // (阿里云 alicdn / jsDelivr gcore 节点), 旧版 archive.org 国内打不开。
 // 绑定情侣码后自动配对 (房间=情侣码, 不用再输): 选片/搜片分享、
@@ -9,14 +9,13 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
-import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'sticker.dart';
+import 'sync.dart';
 
 Color get _cream => AimelyPalette.bg;
 Color get _ink => cuteInk;
@@ -24,196 +23,6 @@ Color get _subInk => cuteSub;
 Color get _pink => cutePink;
 Color get _pinkSoft => cutePinkSoft;
 Color get _yellowSoft => cuteYellowSoft;
-
-// ---------- 极简 MQTT 3.1.1 客户端 (QoS 0, over WebSocket) ----------
-
-class _Mqtt {
-  _Mqtt({required this.onMessage, required this.onStatus});
-  final void Function(Map<String, dynamic>) onMessage;
-  final void Function(bool connected) onStatus;
-
-  WebSocketChannel? _ch;
-  StreamSubscription? _sub;
-  Timer? _ping;
-  Timer? _connTimeout;
-  String _topic = '';
-  String _room = '';
-  String _clientId = '';
-  int _brokerIdx = 0;
-  bool _connacked = false;
-  bool _closed = false;
-  final List<int> _buf = [];
-  // 双节点: 国内节点连不上自动切全球节点 (旧版只连 broker-cn,
-  // WSS 挂住不报错就永远「正在连接同步服务器」)
-  static const _brokers = [
-    'wss://broker-cn.emqx.io:8084/mqtt',
-    'wss://broker.emqx.io:8084/mqtt',
-  ];
-
-  static List<int> _encLen(int n) {
-    final out = <int>[];
-    var v = n;
-    do {
-      var b = v % 128;
-      v ~/= 128;
-      if (v > 0) b |= 0x80;
-      out.add(b);
-    } while (v > 0);
-    return out;
-  }
-
-  static List<int> _encStr(String s) {
-    final b = utf8.encode(s);
-    return [b.length >> 8, b.length & 0xFF, ...b];
-  }
-
-  static Uint8List _packet(int type, List<int> payload) =>
-      Uint8List.fromList([type, ..._encLen(payload.length), ...payload]);
-
-  void connect(String room, String clientId) {
-    _room = room;
-    _clientId = clientId;
-    _brokerIdx = 0;
-    _closed = false;
-    _tryConnect();
-  }
-
-  void _tryConnect() {
-    _connTimeout?.cancel();
-    _ping?.cancel();
-    _sub?.cancel();
-    try { _ch?.sink.close(); } catch (_) {}
-    _ch = null;
-    _connacked = false;
-    _topic = 'xfk-couple-watch/$_room';
-    _buf.clear();
-    try {
-      _ch = WebSocketChannel.connect(
-        Uri.parse(_brokers[_brokerIdx]),
-        protocols: ['mqtt'],
-      );
-    } catch (_) {
-      _failover();
-      return;
-    }
-    _sub = _ch!.stream.listen(
-      (data) {
-        if (data is List<int>) _feed(data);
-      },
-      onError: (_) => _failover(),
-      onDone: () => _failover(),
-    );
-    final vh = [..._encStr('MQTT'), 4, 2, 0, 60];
-    try {
-      _ch!.sink.add(_packet(0x10, [...vh, ..._encStr(_clientId)]));
-    } catch (_) {
-      _failover();
-      return;
-    }
-    // 连接超时: 8秒没 CONNACK 就切下一个节点, 两个都失败报断开触发重试
-    _connTimeout = Timer(const Duration(seconds: 8), () {
-      if (!_connacked && !_closed) _failover();
-    });
-    _ping = Timer.periodic(const Duration(seconds: 30), (_) {
-      try {
-        _ch?.sink.add(Uint8List.fromList([0xC0, 0x00]));
-      } catch (_) {}
-    });
-  }
-
-  void _failover() {
-    if (_closed) return;
-    if (_connacked) {
-      // 已连上后断线: 直接报断开, 页面自动重连
-      _connacked = false;
-      onStatus(false);
-      return;
-    }
-    _brokerIdx++;
-    if (_brokerIdx < _brokers.length) {
-      _tryConnect();
-    } else {
-      onStatus(false);
-    }
-  }
-
-  void _feed(List<int> data) {
-    _buf.addAll(data);
-    while (true) {
-      if (_buf.length < 2) return;
-      var idx = 1, mult = 1, rem = 0, complete = false;
-      while (idx < _buf.length && idx <= 5) {
-        final b = _buf[idx++];
-        rem += (b & 0x7F) * mult;
-        mult *= 128;
-        if (b & 0x80 == 0) {
-          complete = true;
-          break;
-        }
-      }
-      if (!complete || _buf.length < idx + rem) return;
-      final type = _buf[0];
-      final payload = _buf.sublist(idx, idx + rem);
-      _buf.removeRange(0, idx + rem);
-      _handle(type, payload);
-    }
-  }
-
-  void _handle(int type, List<int> p) {
-    if (type == 0x20) {
-      _connacked = true;
-      _connTimeout?.cancel();
-      // CONNACK -> SUBSCRIBE
-      _ch?.sink.add(_packet(0x82, [0, 1, ..._encStr(_topic), 1]));
-      onStatus(true);
-    } else if (type & 0xF0 == 0x30) {
-      // PUBLISH
-      if (p.length < 2) return;
-      final tlen = (p[0] << 8) | p[1];
-      var off = 2 + tlen;
-      final qos = (type >> 1) & 0x3;
-      if (qos > 0) {
-        if (off + 2 > p.length) return;
-        final pid = (p[off] << 8) | p[off + 1];
-        off += 2;
-        try {
-          _ch?.sink.add(Uint8List.fromList([0x40, 2, pid >> 8, pid & 0xFF]));
-        } catch (_) {}
-      }
-      if (off > p.length) return;
-      try {
-        final msg = jsonDecode(utf8.decode(p.sublist(off)));
-        if (msg is Map<String, dynamic>) onMessage(msg);
-      } catch (_) {}
-    }
-  }
-
-  int _pid = 0;
-
-  /// 控制类消息 QoS1 保证送达 (旧版 QoS0 丢包就不同步)
-  void publish(Map<String, dynamic> msg) {
-    try {
-      _pid = (_pid + 1) & 0xFFFF;
-      if (_pid == 0) _pid = 1;
-      _ch?.sink.add(_packet(0x32, [
-        ..._encStr(_topic),
-        _pid >> 8, _pid & 0xFF,
-        ...utf8.encode(jsonEncode(msg)),
-      ]));
-    } catch (_) {}
-  }
-
-  void close() {
-    _closed = true;
-    _connTimeout?.cancel();
-    _ping?.cancel();
-    _sub?.cancel();
-    try {
-      _ch?.sink.close();
-    } catch (_) {}
-    _ch = null;
-  }
-}
 
 // ---------- 一起看片页面 ----------
 
@@ -283,10 +92,7 @@ class _WatchPageState extends State<WatchPage> {
   final _chatCtrl = TextEditingController();
   final _chatScroll = ScrollController();
 
-  _Mqtt? _mqtt;
   bool _connected = false;
-  bool _connectFailed = false;
-  int _connectAttempts = 0;
   bool _partnerOnline = false;
   DateTime? _partnerSeen;
 
@@ -339,7 +145,9 @@ class _WatchPageState extends State<WatchPage> {
   void dispose() {
     _heartbeat?.cancel();
     _reconnect?.cancel();
-    _mqtt?.close();
+    if (identical(SyncService.watchHandler, _onRemote)) {
+      SyncService.watchHandler = null;
+    }
     _vc?.removeListener(_onVc);
     _vc?.dispose();
     _roomCtrl.dispose();
@@ -352,36 +160,27 @@ class _WatchPageState extends State<WatchPage> {
 
   // ----- 同步 -----
 
+  void _publishWatch(Map<String, dynamic> msg) {
+    // 状态心跳走 watch_state (服务端只留最新), 控制/弹幕走 watch_event 不丢
+    SyncService.I.publishOwnOnly({
+      'type': msg['type'] == 'state' ? 'watch_state' : 'watch_event',
+      'watch': msg,
+    });
+  }
+
   void _joinRoom() {
-    final room = _roomCtrl.text.trim().replaceAll(RegExp(r'\s+'), '');
-    if (room.isEmpty) return;
+    final room = widget.defaultRoom.trim();
+    SyncService.watchHandler = _onRemote;
     setState(() {
-      _connected = false;
-      _connectFailed = false;
-      _connectAttempts++;
+      _connected = room.isNotEmpty && SyncService.I.active;
       _partnerOnline = false;
     });
-    _mqtt?.close();
-    _mqtt = _Mqtt(onMessage: _onRemote, onStatus: (ok) {
-      if (!mounted) return;
-      setState(() {
-        _connected = ok;
-        _connectFailed = !ok;
-        if (ok) _connectAttempts = 0;
-      });
-      if (ok) {
-        _reconnect?.cancel();
-        _mqtt?.publish({'type': 'hello', 'from': _myId, 'name': widget.me});
-        _sysChat('已按情侣码自动配对，${widget.ta} 打开一起看片就会进同一房间');
-      } else {
-        // 断线自动重连 (旧版断了就再也不同步)
-        _reconnect?.cancel();
-        _reconnect = Timer(const Duration(seconds: 5), () {
-          if (mounted && !_connected) _joinRoom();
-        });
-      }
-    });
-    _mqtt!.connect(room, 'xfk-$_myId');
+    if (!_connected) {
+      _sysChat('还没绑定另一半，绑定后一起看片走你们自己的同步通道自动配对');
+      return;
+    }
+    _publishWatch({'type': 'hello', 'from': _myId, 'name': widget.me});
+    _sysChat('已按情侣码自动配对（自有同步通道），${widget.ta} 打开一起看片就会进同一房间');
   }
 
   Map<String, dynamic> _base(String type) {
@@ -406,7 +205,7 @@ class _WatchPageState extends State<WatchPage> {
 
   void _sendState() {
     final vc = _vc;
-    _mqtt?.publish({
+    _publishWatch({
       ..._base('state'),
       'url': _curUrl,
       'title': _curTitle,
@@ -419,7 +218,7 @@ class _WatchPageState extends State<WatchPage> {
     final vc = _vc;
     if (vc == null) return;
     _lastControlAt = DateTime.now().millisecondsSinceEpoch;
-    _mqtt?.publish({
+    _publishWatch({
       ..._base(type),
       'pos': vc.value.position.inMilliseconds,
       'playing': vc.value.isPlaying,
@@ -541,7 +340,7 @@ class _WatchPageState extends State<WatchPage> {
       if (mounted) setState(() => _loading = false);
       if (share) {
         _lastControlAt = DateTime.now().millisecondsSinceEpoch;
-        _mqtt?.publish(
+        _publishWatch(
             {..._base('video'), 'url': url, 'title': title});
         _sysChat('你选了《$title》，已同步给对方');
         _sendState();
@@ -660,7 +459,7 @@ class _WatchPageState extends State<WatchPage> {
       return false;
     }
     if (!_connected) {
-      _setInputHint('还没连上同步服务器，这条没发出去，文字还留在输入框里');
+      _setInputHint('还没绑定另一半，这条没发出去，文字还留在输入框里');
       return false;
     }
     return true;
@@ -678,7 +477,7 @@ class _WatchPageState extends State<WatchPage> {
     _chatCtrl.clear();
     final msg = {..._base('watch_danmaku'), 'text': text};
     _alreadySeen(msg['mid'] as String);
-    _mqtt?.publish(msg);
+    _publishWatch(msg);
     _addChat(_Chat(widget.me, text, true));
     _fireDanmaku(text, mine: true);
     _afterSend();
@@ -716,7 +515,7 @@ class _WatchPageState extends State<WatchPage> {
     _chatCtrl.clear();
     final msg = {..._base('watch_voice'), 'text': text};
     _alreadySeen(msg['mid'] as String);
-    _mqtt?.publish(msg);
+    _publishWatch(msg);
     _addChat(_Chat(widget.me, text, true, voice: true));
     _fireDanmaku(text, mine: true, voice: true);
     _afterSend();
@@ -887,9 +686,7 @@ class _WatchPageState extends State<WatchPage> {
                           ? (_partnerOnline
                               ? '已连接 · ${widget.ta} 也在看'
                               : '已连接 · 等 ${widget.ta} 打开一起看片自动进来')
-                          : _connectFailed
-                              ? '同步服务器连接失败，5秒后自动重试（第 $_connectAttempts 次）'
-                              : '正在连接同步服务器…',
+                          : '还没绑定另一半，绑定后自动配对',
                       style: TextStyle(color: _subInk, fontSize: 12),
                     ),
                   ),
@@ -1294,7 +1091,7 @@ class _WatchPageState extends State<WatchPage> {
             Padding(
               padding: EdgeInsets.fromLTRB(16, 0, 16, 10),
               child: Text(
-                '说明：绑定后自动配对，同步走公开服务器，情侣码别告诉外人；预置片走国内 CDN，爱优腾等平台页面链接放不了，可粘贴 mp4 / m3u8 直链。语音为文字转语音播报，对方手机不支持播报时只显示文字弹幕。',
+                '说明：绑定后自动配对，同步走 Aimely 自有服务器通道，不经公开服务器；预置片走国内 CDN，爱优腾等平台页面链接放不了，可粘贴 mp4 / m3u8 直链。语音为文字转语音播报，对方手机不支持播报时只显示文字弹幕。',
                 style: TextStyle(color: _subInk, fontSize: 11),
               ),
             ),

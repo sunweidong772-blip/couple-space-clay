@@ -254,12 +254,10 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   Map<String, dynamic> partnerUsage = {};
   List<Map<String, dynamic>> partnerCalls = [];
   final List<Map<String, dynamic>> geofences = [];
+  final Set<String> deletedGeofenceIds = {};
   final Map<String, bool> _geofenceInside = {};
-  int myBubbleColor = 0xFFF06A93;
-  int partnerBubbleColor = 0xFFFFFFFF;
   int partnerTypingAt = 0;
   int partnerReadAt = 0;
-  int emojiBombAt = 0;
   String partnerScreenB64 = '';
   int _offlineNotifiedFor = 0;
   int _lastUsageSyncAt = 0;
@@ -403,6 +401,22 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     save();
     return true;
   }
+  /// 对方签到补通知: 一次性 checkin 消息丢了, 靠心跳/服务端兜底
+  /// 发现新签到日期时也要进消息并通知, 只补今天和昨天, 不刷旧账。
+  void _notePartnerCheckins(Set<String> before, [String who = '']) {
+    final name = who.isEmpty ? displayTa : who;
+    final yesterday =
+        dayKey(DateTime.now().subtract(const Duration(days: 1)));
+    for (final d in partnerCheckins.difference(before)) {
+      if (d != todayKey && d != yesterday) continue;
+      final text = d == todayKey ? '$name 已签到打卡' : '$name 补签了昨天';
+      if (addTimelineOnce('rcheckin|$d', text)) {
+        _notifyIfBackground(text);
+        if (shellTab != 1) unreadChat++;
+      }
+    }
+  }
+
   /// 提醒进消息时间线: 真实数据判定, 每类每天最多一条, 不刷屏。
   /// mid='remind:<类>:<日期>' 标识, 条件消失时更新/移除同一条。
   void refreshReminders() {
@@ -1209,6 +1223,13 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     unreadChat = p.getInt('unreadChat') ?? 0;
     _syncCursor = p.getInt('syncCursor') ?? 0;
     _syncCursorInit = p.getBool('syncCursorInit') ?? false;
+    // 历史消息看不到自愈: 本地时间线为空但游标已推进时回退重拉近7天,
+    // 旧版游标推进后事件被跳过, 历史永久丢失; 去重键也清, 否则补不回来
+    if (timeline.isEmpty && _syncCursor > 0 && coupleCode.isNotEmpty) {
+      _syncCursor = 0;
+      _syncCursorInit = false;
+      timelineKeys.clear();
+    }
     _syncRewindDone = p.getBool('syncRewindV1528') ?? false;
     myWifi = ''; // 网络状态不持久化, 旧 WiFi 名不许冒充实时
     p.remove('myWifi');
@@ -1220,7 +1241,9 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       _syncCursorInit = false;
     }
     seenMids.addAll(p.getStringList('seenMids') ?? []);
-    timelineKeys.addAll(p.getStringList('timelineKeys') ?? []);
+    if (timeline.isNotEmpty) {
+      timelineKeys.addAll(p.getStringList('timelineKeys') ?? []);
+    }
     declinedConsent.addAll(p.getStringList('declinedConsent') ?? []);
     // 后台守护默认开 (已绑定时): 旧版默认关, 关 App 就收不到推送。
     // 用户在授权中心手动关过则尊重 (keepAliveOn 已存 false 且 keepAliveSet=true)
@@ -1232,12 +1255,11 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     try {
       geofences.addAll((jsonDecode(p.getString('geofences') ?? '[]') as List)
           .whereType<Map>().map((e) => Map<String, dynamic>.from(e)));
+      deletedGeofenceIds.addAll(p.getStringList('deletedGeofenceIds') ?? []);
       partnerUsage = Map<String, dynamic>.from(
           jsonDecode(p.getString('partnerUsage') ?? '{}') as Map);
       partnerCalls = (jsonDecode(p.getString('partnerCalls') ?? '[]') as List)
           .whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
-      myBubbleColor = p.getInt('myBubbleColor') ?? myBubbleColor;
-      partnerBubbleColor = p.getInt('partnerBubbleColor') ?? partnerBubbleColor;
     } catch (_) {}
     loaded = true;
     refreshReminders();
@@ -1344,10 +1366,9 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     await p.setStringList('timelineKeys', timelineKeys.toList());
     await p.setStringList('declinedConsent', declinedConsent.toList());
     await p.setString('geofences', jsonEncode(geofences));
+    await p.setStringList('deletedGeofenceIds', deletedGeofenceIds.toList());
     await p.setString('partnerUsage', jsonEncode(partnerUsage));
     await p.setString('partnerCalls', jsonEncode(partnerCalls));
-    await p.setInt('myBubbleColor', myBubbleColor);
-    await p.setInt('partnerBubbleColor', partnerBubbleColor);
     _syncToAccount();
   }
 
@@ -1393,7 +1414,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     todayDish = null; myVote = ''; myVoteDay = ''; partnerVote = ''; partnerVoteDay = '';
     myAvatarB64 = ''; partnerAvatarB64 = '';
     todoDone.clear(); todoDeleted.clear(); todoCustom.clear();
-    myTrack.clear(); partnerTrack.clear(); album.clear();
+    myTrack.clear(); partnerTrack.clear(); album.clear(); deletedPhotoIds.clear(); _albumScope = '';
     for (final k in toggles.keys.toList()) { toggles[k] = false; }
     for (final k in consentKeys) { partnerConsent[k] = false; }
     final p = await SharedPreferences.getInstance();
@@ -1432,6 +1453,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     final sb = _sb;
     if (sb == null) return;
     accountEmail = sb.auth.currentUser?.email ?? '';
+    _loadAlbum();
     // 每分钟查一次账号状态+资产: 后台封禁/直送会员不用重登, 1分钟内同步到 App
     _statusTimer ??= Timer.periodic(const Duration(seconds: 60), (_) async {
       // 同步自愈 + 在线过期判定(心跳30秒, 90秒没消息判离线)
@@ -1459,7 +1481,21 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       }
     });
     sb.auth.onAuthStateChange.listen((data) {
-      accountEmail = data.session?.user.email ?? '';
+      final newEmail = data.session?.user.email ?? '';
+      if (newEmail.toLowerCase() != accountEmail.toLowerCase() &&
+          accountEmail.isNotEmpty) {
+        album.clear();
+        deletedPhotoIds.clear();
+        _albumScope = '';
+        timeline.clear();
+        timelineKeys.clear();
+        seenMids.clear();
+        partnerCheckins.clear();
+        _syncCursor = 0;
+        _syncCursorInit = false;
+      }
+      accountEmail = newEmail;
+      _loadAlbum();
       if (data.session != null) {
         _restoreFromAccount(data.session!.user);
         checkAccountStatus();
@@ -1623,12 +1659,32 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     setInt('lotteryTickets', lotteryTickets, (v) => lotteryTickets = v);
     final plan = data['memberPlan'] as String?;
     final until = DateTime.tryParse('${data['memberUntil'] ?? ''}');
+    if (data.containsKey('memberUntil') && until == null &&
+        memberUntil != null) {
+      memberUntil = null;
+      memberPlan = '';
+      changed = true;
+    }
     if (until != null) {
       // plan 为空也不能挡住到期时间生效 (服务端已开通为准)
       final newPlan = (plan != null && plan.isNotEmpty) ? plan : 'month';
       if (newPlan != memberPlan) { memberPlan = newPlan; changed = true; }
       if (memberUntil == null || !until.isAtSameMomentAs(memberUntil!)) {
         memberUntil = until;
+        changed = true;
+      }
+    }
+    // 会员权益真执行: 过期/无会员时专属主题与相框自动回收,
+    // 不能靠本地残留继续用 (旧版只在选择时拦截, 过期后一直生效)
+    if (!isMember) {
+      if (themeName != '奶油粉') {
+        themeName = '奶油粉';
+        AimelyPalette.apply(
+            accent: themeAccent, bg: appBg, official: true);
+        changed = true;
+      }
+      if (albumFrame != '无相框') {
+        albumFrame = '无相框';
         changed = true;
       }
     }
@@ -1843,9 +1899,10 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     try {
       final data = await sb.rpc('get_partner_checkins');
       if (data is List) {
-        final before = partnerCheckins.length;
+        final before = Set<String>.of(partnerCheckins);
         partnerCheckins.addAll(data.map((e) => e.toString()));
-        if (partnerCheckins.length != before) {
+        if (partnerCheckins.length != before.length) {
+          _notePartnerCheckins(before);
           _settleCheckinRewards();
           notifyListeners();
           save();
@@ -2255,7 +2312,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
           'status', 'hello', 'consent_state', 'checkin_state', 'profile',
           'avatar', 'todo_state', 'wish_state', 'member', 'album_ids',
           'food_vote', 'mood', 'meet', 'jar', 'quiz', 'truth', 'truth_answer',
-          'usage_stats', 'call_log', 'geofence_state', 'bubble_state', 'device_state',
+          'usage_stats', 'call_log', 'geofence_state', 'device_state', 'watch_state',
         };
         for (final e in msgs) {
           if (e is! Map) continue;
@@ -2293,6 +2350,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
 
   void _startSync() {
     if (coupleCode.isEmpty) return;
+    _loadAlbum();
     _startBatteryWatch();
     // 网络切换立刻重新采集上报: WiFi 切移动网络对方马上看到, 不等每分钟定时
     _connSub ??= Connectivity().onConnectivityChanged.listen((_) {
@@ -2332,7 +2390,6 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
           'truthQ': truthMyQ, 'truthAnswerQ': truthTaQ,
           'truthAnswer': truthMyA,
           'device': consentEffective('手机状态') ? myDeviceState : const {},
-          'bubbleColor': myBubbleColor,
         };
     SyncService.I.onConn = (ok) {
       syncConnected = ok;
@@ -2507,10 +2564,11 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         partnerStatusAt = sts > 0 ? sts : DateTime.now().millisecondsSinceEpoch;
         _onConsentMap(m['consent']);
         if (m['checkins'] is List) {
-          final before = partnerCheckins.length;
+          final before = Set<String>.of(partnerCheckins);
           partnerCheckins.addAll(
               (m['checkins'] as List).map((e) => e.toString()));
-          if (partnerCheckins.length != before) {
+          if (partnerCheckins.length != before.length) {
+            _notePartnerCheckins(before, displayName);
             _settleCheckinRewards();
             save();
           }
@@ -2524,9 +2582,6 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         _applyGameState(m, displayName);
         if (m['device'] is Map) {
           partnerDeviceState = Map<String, dynamic>.from(m['device'] as Map);
-        }
-        if (m['bubbleColor'] is num) {
-          partnerBubbleColor = (m['bubbleColor'] as num).toInt();
         }
         final sdRaw = m['startDay'] as String? ?? '';
         if (sdRaw.isNotEmpty && startDay == null) {
@@ -2614,21 +2669,28 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         }
         break;
       case 'checkin':
-        if (_seenMid(m['mid'] as String? ?? '')) break;
+        _seenMid(m['mid'] as String? ?? '');
         final d = m['date'] as String? ?? '';
-        if (d.isNotEmpty && !partnerCheckins.contains(d)) {
-          _notifyIfBackground('$displayName 已签到打卡');
+        if (d.isNotEmpty) {
+          final before = Set<String>.of(partnerCheckins);
           partnerCheckins.add(d);
           final msg = _settleCheckinRewards();
-          timeline.add(ChatItem(
-              msg ?? '$displayName 已签到打卡',
-              mine: false, time: _hhmm(DateTime.now()), isReport: true));
+          // 以日期去重进消息: 已记签到但消息没落盘时也能补显示+通知
+          final text = msg ?? '$displayName 已签到打卡';
+          if (addTimelineOnce('rcheckin|$d', text)) {
+            _notifyIfBackground('$displayName 已签到打卡');
+            if (shellTab != 1) unreadChat++;
+          } else if (!before.contains(d)) {
+            _notifyIfBackground('$displayName 已签到打卡');
+          }
           save();
         }
         break;
       case 'checkin_state':
         final ds = (m['dates'] as List?)?.map((e) => e.toString()) ?? [];
+        final beforeDs = Set<String>.of(partnerCheckins);
         partnerCheckins.addAll(ds);
+        _notePartnerCheckins(beforeDs, displayName);
         _settleCheckinRewards();
         save();
         break;
@@ -2817,13 +2879,27 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         }
         break;
       case 'geofence_state':
+        if (m['deleted'] is List) {
+          deletedGeofenceIds
+              .addAll((m['deleted'] as List).map((e) => e.toString()));
+          geofences.removeWhere(
+              (g) => deletedGeofenceIds.contains(g['id']?.toString()));
+        }
         if (m['places'] is List) {
-          geofences
-            ..clear()
-            ..addAll((m['places'] as List)
-                .whereType<Map>()
-                .map((e) => Map<String, dynamic>.from(e)));
+          // 按 id 合并, 不整表覆盖: 旧版对方旧列表晚到会把刚添加的提醒冲掉
+          for (final e in (m['places'] as List).whereType<Map>()) {
+            final place = Map<String, dynamic>.from(e);
+            final id = place['id']?.toString() ?? '';
+            if (id.isEmpty || deletedGeofenceIds.contains(id)) continue;
+            final i = geofences.indexWhere((g) => g['id']?.toString() == id);
+            if (i >= 0) {
+              geofences[i] = place;
+            } else {
+              geofences.add(place);
+            }
+          }
           save();
+          _checkGeofences(announceInitial: true);
         }
         break;
       case 'geofence_event':
@@ -2841,16 +2917,8 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
             DateTime.now().millisecondsSinceEpoch;
         break;
       case 'bubble_state':
-        if (m['color'] is num) {
-          partnerBubbleColor = (m['color'] as num).toInt();
-          save();
-        }
-        break;
       case 'emoji_bomb':
-        emojiBombAt = DateTime.now().millisecondsSinceEpoch;
-        addTimelineOnce('bomb|${m['mid']}', '$displayName 给你发了表情轰炸');
-        _notifyIfBackground('$displayName 给你发了表情轰炸');
-        break;
+        break; // 已移除功能: 旧版本消息静默忽略
       case 'command':
         _executeCommand(m, displayName);
         break;
@@ -2872,6 +2940,13 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         break;
       case 'todo_state':
         _onTodoState(m);
+        break;
+      case 'watch_event':
+      case 'watch_state':
+        final w = m['watch'];
+        if (w is Map) {
+          SyncService.watchHandler?.call(Map<String, dynamic>.from(w));
+        }
         break;
     }
     notifyListeners();
@@ -3185,10 +3260,8 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  void _checkGeofences() {
-    if (!consentEffective('定位共享') || myLat == null || myLng == null) {
-      return;
-    }
+  void _checkGeofences({bool announceInitial = false}) {
+    if (myLat == null || myLng == null) return;
     for (final g in geofences) {
       if (g['enabled'] == false) continue;
       final lat = (g['lat'] as num?)?.toDouble();
@@ -3200,21 +3273,86 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       final id = g['id']?.toString() ?? '';
       final was = _geofenceInside[id];
       _geofenceInside[id] = inside;
-      if (was != null && was != inside) {
-        SyncService.I.publish({
-          'type': 'geofence_event',
-          'text': inside
-              ? '$displayMe 到达了「${g['name']}」'
-              : '$displayMe 离开了「${g['name']}」',
-        });
+      final changed = was != null && was != inside;
+      final initialInside = announceInitial && was == null && inside;
+      if (changed || initialInside) {
+        final text = inside
+            ? '$displayMe 到达了「${g['name']}」'
+            : '$displayMe 离开了「${g['name']}」';
+        addTimelineOnce(
+            'geo-self|$id|$inside|${DateTime.now().millisecondsSinceEpoch ~/ 60000}',
+            text,
+            mine: true);
+        // 到达/离开属于位置信息, 双方同意定位共享才发给对方
+        if (consentEffective('定位共享')) {
+          SyncService.I.publishReliable(
+              {'type': 'geofence_event', 'text': text});
+        }
       }
     }
   }
 
   void publishGeofences() {
-    SyncService.I.publish({'type': 'geofence_state', 'places': geofences});
+    SyncService.I.publishReliable({
+      'type': 'geofence_state',
+      'places': geofences,
+      'deleted': deletedGeofenceIds.toList(),
+    });
     save();
     notifyListeners();
+  }
+
+  /// 添加定位提醒: 用缓存位置秒加, 服务端登记后台跑, 不等定位刷新
+  String? addGeofenceHere(String name, double radius) {
+    if (myLat == null || myLng == null) return null;
+    final place = <String, dynamic>{
+      'id': 'g${DateTime.now().millisecondsSinceEpoch}',
+      'name': name.trim().isEmpty ? '地点' : name.trim(),
+      'lat': myLat,
+      'lng': myLng,
+      'radius': radius,
+      'enabled': true,
+    };
+    geofences.add(place);
+    publishGeofences();
+    _checkGeofences(announceInitial: true);
+    () async {
+      try {
+        final r = await _sb?.rpc('upsert_geofence', params: {
+          'p_id': null,
+          'p_name': place['name'],
+          'p_lat': place['lat'],
+          'p_lng': place['lng'],
+          'p_radius': radius.toInt(),
+          'p_enabled': true,
+        });
+        if (r is Map && r['id'] != null) {
+          place['serverId'] = r['id'];
+          save();
+        }
+      } catch (_) {}
+      await refreshMyStatus();
+      _checkGeofences(announceInitial: true);
+    }();
+    return consentEffective('定位共享')
+        ? '定位提醒已添加并同步，你现在就在提醒范围内会立即通知'
+        : '定位提醒已添加；双方同意「定位共享」后，到达/离开才会通知对方';
+  }
+
+  void deleteGeofence(Map<String, dynamic> g) {
+    final id = g['id']?.toString() ?? '';
+    if (id.isNotEmpty) deletedGeofenceIds.add(id);
+    geofences.remove(g);
+    _geofenceInside.remove(id);
+    publishGeofences();
+    final serverId = g['serverId'];
+    if (serverId != null) {
+      () async {
+        try {
+          await _sb?.rpc('delete_geofence', params: {'p_id': serverId});
+        } catch (_) {}
+      }();
+    }
   }
 
   Future<void> sendCommand(String command, {String text = ''}) async {
@@ -3305,21 +3443,6 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     });
   }
 
-  void sendEmojiBomb() {
-    if (!bound) return;
-    emojiBombAt = DateTime.now().millisecondsSinceEpoch;
-    SyncService.I.publish({'type': 'emoji_bomb'});
-    addTimelineOnce('mybomb|$emojiBombAt', '你给 $displayTa 发了表情轰炸',
-        mine: true);
-    notifyListeners();
-  }
-
-  void setBubbleColor(int color) {
-    myBubbleColor = color;
-    SyncService.I.publish({'type': 'bubble_state', 'color': color});
-    notifyListeners();
-    save();
-  }
 
   // ---------- 头像 ----------
   /// 设置我的头像(裁剪后的 jpeg 字节): 本地存 + 同步缩略图给对方
@@ -3336,26 +3459,74 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   // ---------- 情侣相册 ----------
+  String _albumScope = '';
+  String get _currentAlbumScope {
+    final email = accountEmail.trim().toLowerCase();
+    if (email.isEmpty) return '';
+    // 账号 + 情侣码双隔离: 换账号或换绑定对象都看不到旧相册
+    var h = 5381;
+    final raw = '$email|${coupleCode.trim()}';
+    for (final c in raw.codeUnits) {
+      h = ((h << 5) + h + c) & 0x7fffffff;
+    }
+    return 's$h';
+  }
+
   Future<void> _loadAlbum() async {
+    final scope = _currentAlbumScope;
+    if (scope.isEmpty) {
+      album.clear();
+      deletedPhotoIds.clear();
+      return;
+    }
+    if (scope == _albumScope) return;
+    _albumScope = scope;
     try {
-      final raw = await readAlbumMeta();
-      if (raw == null) return;
+      var raw = await readAlbumMetaScoped(scope);
+      var legacy = false;
+      if (raw == null) {
+        raw = await readAlbumMeta();
+        legacy = raw != null;
+      }
+      if (raw == null) {
+        album.clear();
+        deletedPhotoIds.clear();
+        notifyListeners();
+        return;
+      }
       final j = jsonDecode(raw) as Map<String, dynamic>;
+      var photos = (j['photos'] as List? ?? [])
+          .whereType<Map>()
+          .map((e) => AlbumPhoto.fromJson(Map<String, dynamic>.from(e)))
+          .toList();
+      if (legacy) {
+        // 旧版元数据没记账号, 全量加载会串号。只认领 owner 与当前
+        // 我/对方称呼一致的照片, 其余留在旧文件里不展示、不删除。
+        final names = {displayMe, displayTa, me, ta}
+            .map((e) => e.trim())
+            .where((e) => e.isNotEmpty)
+            .toSet();
+        photos = photos.where((e) => names.contains(e.owner.trim())).toList();
+      }
       album
         ..clear()
-        ..addAll((j['photos'] as List? ?? [])
-            .map((e) => AlbumPhoto.fromJson(e as Map<String, dynamic>)));
+        ..addAll(photos);
       deletedPhotoIds
         ..clear()
         ..addAll((j['deleted'] as List? ?? []).map((e) => e.toString()));
       album.sort((a, b) => b.ts.compareTo(a.ts));
       notifyListeners();
+      if (legacy) await _saveAlbum();
     } catch (_) {}
   }
 
   Future<void> _saveAlbum() async {
+    final scope = _currentAlbumScope;
+    if (scope.isEmpty) return;
+    _albumScope = scope;
     try {
-      await saveAlbumMeta(jsonEncode({
+      await saveAlbumMetaScoped(scope, jsonEncode({
+        'scope': scope,
         'photos': album.map((e) => e.toJson()).toList(),
         'deleted': deletedPhotoIds.toList(),
       }));
@@ -3403,6 +3574,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _onAlbumPhoto(Map<String, dynamic> j) {
+    if (!bound || accountEmail.isEmpty) return;
     final photo = AlbumPhoto.fromJson(j);
     if (photo.id.isEmpty || deletedPhotoIds.contains(photo.id)) return;
     if (album.any((e) => e.id == photo.id)) return;
@@ -3498,9 +3670,17 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   /// 切主题: 立刻写全局调色板+通知重绘, 不用杀后台重进;
   /// 官方奶油粉免费, 任何时候都能切回。
   void setTheme(String name) {
+    if (name != '奶油粉' && !isMember) name = '奶油粉';
     themeName = name;
     AimelyPalette.apply(accent: themeAccent, bg: appBg,
         official: name == '奶油粉');
+    notifyListeners();
+    save();
+  }
+
+  void setAlbumFrame(String frame) {
+    if (frame != '无相框' && !isMember) frame = '无相框';
+    albumFrame = frame;
     notifyListeners();
     save();
   }
@@ -4539,13 +4719,13 @@ class HomePage extends StatelessWidget {
                     mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 0.82,
                     children: [
                       _Entry(Icons.bar_chart_outlined, 'App使用统计', blueSoft, blue,
-                          () => push(context, const UsageStatsPage())),
+                          () => push(context, const UsageStatsPage()), kind: 'usage'),
                       _Entry(Icons.place_outlined, '定位提醒', pinkSoft, pink,
-                          () => push(context, const GeofencePage())),
+                          () => push(context, const GeofencePage()), kind: 'geoBell'),
                       _Entry(Icons.shield_outlined, '远程守护', purpleSoft, purple,
-                          () => push(context, const RemoteGuardPage())),
+                          () => push(context, const RemoteGuardPage()), kind: 'guard'),
                       _Entry(Icons.phone_outlined, '通话记录', greenSoft, green,
-                          () => push(context, const UsageStatsPage())),
+                          () => push(context, const UsageStatsPage()), kind: 'callLog'),
                     ],
                   ),
                   const SizedBox(height: 12),
@@ -4732,11 +4912,7 @@ class _ReportPageState extends State<ReportPage> {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         constraints: const BoxConstraints(maxWidth: 300),
         decoration: BoxDecoration(
-          color: b.mine
-              ? Color(Store.I.myBubbleColor)
-              : (b.isReport
-                  ? yellowSoft
-                  : Color(Store.I.partnerBubbleColor)),
+          color: b.mine ? pink : (b.isReport ? yellowSoft : Colors.white),
           borderRadius: BorderRadius.only(
             topLeft: const Radius.circular(26),
             topRight: const Radius.circular(26),
@@ -4789,10 +4965,7 @@ class _ReportPageState extends State<ReportPage> {
       builder: (context, _) {
         final s = Store.I;
         final items = s.timeline;
-        final bombActive =
-            DateTime.now().millisecondsSinceEpoch - s.emojiBombAt < 3000;
-        return Stack(children: [
-          Column(
+        return Column(
           children: [
             pageTitle(
                 '消息',
@@ -4837,31 +5010,6 @@ class _ReportPageState extends State<ReportPage> {
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
               child: Row(
                 children: [
-                  IconButton(
-                    tooltip: '表情轰炸',
-                    onPressed: s.bound ? s.sendEmojiBomb : null,
-                    icon: const Icon(Icons.celebration_outlined),
-                  ),
-                  PopupMenuButton<int>(
-                    tooltip: '气泡颜色',
-                    icon: const Icon(Icons.palette_outlined),
-                    onSelected: s.setBubbleColor,
-                    itemBuilder: (_) => [
-                      for (final c in const [
-                        0xFFF06A93, 0xFF4A90D9, 0xFF3FA97C,
-                        0xFF8B5CF6, 0xFFF08A4B, 0xFF2AA8B5,
-                      ])
-                        PopupMenuItem(
-                          value: c,
-                          child: Row(children: [
-                            CircleAvatar(
-                                radius: 10, backgroundColor: Color(c)),
-                            const SizedBox(width: 8),
-                            const Text('气泡颜色'),
-                          ]),
-                        ),
-                    ],
-                  ),
                   Expanded(
                     child: TextField(
                       controller: _ctrl,
@@ -4883,23 +5031,7 @@ class _ReportPageState extends State<ReportPage> {
               ),
             ),
           ],
-          ),
-          if (bombActive)
-            Positioned.fill(
-              child: IgnorePointer(
-                child: Center(
-                  child: TweenAnimationBuilder<double>(
-                    tween: Tween(begin: 0.4, end: 1.6),
-                    duration: const Duration(milliseconds: 900),
-                    builder: (_, v, child) =>
-                        Transform.scale(scale: v, child: child),
-                    child: const Text('💗✨💗',
-                        style: TextStyle(fontSize: 72)),
-                  ),
-                ),
-              ),
-            ),
-        ]);
+        );
       },
     );
   }
@@ -5364,8 +5496,6 @@ class _DailyPageState extends State<DailyPage> {
     '一起吃一顿火锅', '去看一次日落', '互写一封信', '一起拍一组照片',
     '为对方做一顿饭', '一起去旅行', '看同一场电影', '养一盆植物',
   ];
-  final List<String> _notes = [];
-  final _ctrl = TextEditingController();
   int _hearts = 0;
 
   @override
@@ -5448,42 +5578,6 @@ class _DailyPageState extends State<DailyPage> {
                         }),
                       ),
                     ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              Text(
-                '留言',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: ink),
-              ),
-              const SizedBox(height: 10),
-              if (_notes.isEmpty)
-                Padding(
-                  padding: EdgeInsets.only(bottom: 10),
-                  child: Text('还没有留言，写一句想对 Ta 说的话吧。',
-                      style: TextStyle(color: subInk)),
-                ),
-              for (final n in _notes)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: clayCard(child: Text(n, style: TextStyle(color: ink))),
-                ),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _ctrl,
-                      decoration: cuteInput('写一句想对 Ta 说的话'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  CuteButton(
-                    onPressed: () {
-                      if (_ctrl.text.trim().isEmpty) return;
-                      setState(() => _notes.insert(0, _ctrl.text.trim()));
-                      _ctrl.clear();
-                    },
-                    child: const Text('留言'),
-                  ),
                 ],
               ),
             ],
@@ -5823,6 +5917,7 @@ class _TrackPageState extends State<TrackPage> {
         listenable: Store.I,
         builder: (context, _) {
           final s = Store.I;
+          if (!s.isMember && _dayOffset > 0) _dayOffset = 0;
           final selDay = DateTime.now().subtract(Duration(days: _dayOffset));
           final selKey =
               '${selDay.year}-${selDay.month.toString().padLeft(2, '0')}-${selDay.day.toString().padLeft(2, '0')}';
@@ -6681,7 +6776,9 @@ class _GeofencePageState extends State<GeofencePage> {
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              Text('添加地点后，对方到达或离开提醒范围，你们都会在消息里收到通知。',
+              Text(s.consentEffective('定位共享')
+                      ? '添加地点后，到达或离开提醒范围，你们都会在消息里收到通知。现在就在范围内也会立即通知一次。'
+                      : '添加地点后，到达或离开提醒范围会通知。双方先同意「定位共享」，通知才会发给对方。',
                   style: TextStyle(color: subInk, height: 1.5)),
               const SizedBox(height: 12),
               clayCard(
@@ -6705,35 +6802,21 @@ class _GeofencePageState extends State<GeofencePage> {
                       width: double.infinity,
                       child: CuteButton(
                         onPressed: () async {
-                          await s.refreshMyStatus();
-                          if (s.myLat == null || s.myLng == null) {
+                          // 有缓存位置秒加; 没有才等一次定位刷新
+                          var msg = s.addGeofenceHere(_name.text, _radius);
+                          if (msg == null) {
+                            toast(context, '正在读本机位置…');
+                            await s.refreshMyStatus();
+                            msg = s.addGeofenceHere(_name.text, _radius);
+                          }
+                          if (msg == null) {
                             if (context.mounted) {
                               toast(context, '还没读到本机位置，先开定位权限');
                             }
                             return;
                           }
-                          s.geofences.add({
-                            'id': 'g${DateTime.now().millisecondsSinceEpoch}',
-                            'name': _name.text.trim().isEmpty
-                                ? '地点'
-                                : _name.text.trim(),
-                            'lat': s.myLat,
-                            'lng': s.myLng,
-                            'radius': _radius,
-                            'enabled': true,
-                          });
                           _name.clear();
-                          s.publishGeofences();
-                          try {
-                            await s._sb?.rpc('upsert_geofence', params: {
-                              'p_id': null,
-                              'p_name': s.geofences.last['name'],
-                              'p_lat': s.myLat,
-                              'p_lng': s.myLng,
-                              'p_radius': _radius.toInt(),
-                            });
-                          } catch (_) {}
-                          if (context.mounted) toast(context, '定位提醒已添加并同步');
+                          if (context.mounted) toast(context, msg);
                         },
                         child: const Text('以当前位置添加提醒'),
                       ),
@@ -6759,11 +6842,9 @@ class _GeofencePageState extends State<GeofencePage> {
                         },
                       ),
                       IconButton(
-                        icon: const Icon(Icons.delete_outline),
-                        onPressed: () {
-                          s.geofences.remove(g);
-                          s.publishGeofences();
-                        },
+                        tooltip: '删除提醒',
+                        icon: const StickerIcon('trash', size: 40),
+                        onPressed: () => s.deleteGeofence(g),
                       ),
                     ]),
                   ),
@@ -6879,6 +6960,13 @@ class _RemoteGuardPageState extends State<RemoteGuardPage> {
                             fontSize: 16,
                             fontWeight: FontWeight.w900,
                             color: ink)),
+                    const SizedBox(height: 6),
+                    Text(
+                      s.consentEffective('语音播报')
+                          ? '原理：你输入的文字经你们的同步通道发到 Ta 手机，Ta 手机用系统文字转语音直接播报出来，不是录音，也不用 Ta 点播放。双方同意开关已开，任意一方关掉立即失效。'
+                          : '原理：你输入的文字经你们的同步通道发到 Ta 手机，Ta 手机用系统文字转语音直接播报出来，不是录音。双方先在双人绑定页同意「语音播报」才能发送，任意一方关掉立即失效。',
+                      style: TextStyle(color: subInk, fontSize: 12, height: 1.5),
+                    ),
                     const SizedBox(height: 8),
                     TextField(
                         controller: _speak,
@@ -9492,7 +9580,7 @@ class _MemberPageState extends State<MemberPage> {
                 ('断签补签', '补签卡或50积分', '免费补签'),
                 ('定位轨迹', '今日轨迹点', '近7天轨迹回放'),
                 ('情侣相册', '双人可见', '双人可见 · 专属贴纸相框'),
-                ('一起看片', '同步播放', '异地同步 · 弹幕互动'),
+                ('一起看片', '同步播放 · 弹幕互动', '同步播放 · 弹幕互动'),
                 ('专属主题', '默认奶油粉', '心动专属主题与贴纸'),
               ])
                 Padding(
@@ -10300,7 +10388,7 @@ class BenefitsPage extends StatelessWidget {
               chipGrid([
                 for (final f in ['无相框', '爱心贴纸', '星星贴纸', '彩虹相框'])
                   chip(f, s.albumFrame == f, f != '无相框' && !s.isMember, () {
-                    s.update(() => s.albumFrame = f);
+                    s.setAlbumFrame(f);
                     toast(context, '相框已切换为$f');
                   }),
               ], 2),

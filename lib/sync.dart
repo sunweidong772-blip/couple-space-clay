@@ -248,6 +248,8 @@ class SyncService {
   Timer? _heartbeat;
 
   void Function(Map<String, dynamic> msg)? onPartner;
+  /// 一起看片页接收回调 (Store 收到 watch_event 时转发)
+  static void Function(Map<String, dynamic>)? watchHandler;
   void Function(bool connected)? onConn;
   /// 备用通道钩子: 每条发出的消息同时经 Supabase 实时广播发一份,
   /// MQTT 两条节点都被挡时聊天/在线/定位还能到 (接收端按 mid/ts 去重)
@@ -393,6 +395,23 @@ class SyncService {
     };
     _mqtt?.publish(full);
     onPublish?.call(full); // Realtime + 数据库通道同步一份
+  }
+
+  /// 只走自有服务器通道 (Supabase 数据库 + 实时广播), 不经公开 MQTT。
+  /// 一起看片用: 公开 broker 在部分网络连不上, 自有通道与登录同域名。
+  void publishOwnOnly(Map<String, dynamic> msg) {
+    if (!active) return;
+    final ts = DateTime.now().millisecondsSinceEpoch;
+    final full = {
+      ...msg,
+      'from': myId,
+      'name': me,
+      'ts': ts,
+      'mid': (msg['mid'] as String?)?.isNotEmpty == true
+          ? msg['mid']
+          : '$myId-$ts-${_seq++}',
+    };
+    onPublish?.call(full);
   }
 
   void publishStatus() {

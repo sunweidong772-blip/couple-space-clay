@@ -1,0 +1,40 @@
+name: Deploy member benefits fix SQL to Supabase
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'supabase/member_benefits_fix.sql'
+      - 'supabase/couple_sync.sql'
+      - '.github/workflows/deploy-member-benefits.yml'
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: jduouhfpbcocthcgrvhd
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply member benefits + couple sync SQL and verify
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, urllib.request, urllib.error
+          def query(sql):
+              req = urllib.request.Request(
+                  f"https://api.supabase.com/v1/projects/{os.environ['PROJECT_REF']}/database/query",
+                  data=json.dumps({'query': sql}).encode(),
+                  headers={'Authorization': f"Bearer {os.environ['SUPABASE_ACCESS_TOKEN']}",
+                           'Content-Type': 'application/json'}, method='POST')
+              try:
+                  with urllib.request.urlopen(req, timeout=120) as r:
+                      return json.loads(r.read() or b'[]')
+              except urllib.error.HTTPError as e:
+                  print('HTTP', e.code, e.read().decode()[:2000]); raise
+          for f in ('supabase/member_benefits_fix.sql', 'supabase/couple_sync.sql'):
+              query(open(f).read()); print('applied', f)
+          rows = query("select pg_get_functiondef(oid) as def from pg_proc where proname='server_checkin' limit 1")
+          assert rows and 'sc.user_id <> uid' in rows[0]['def'], rows
+          rows = query("select pg_get_functiondef(oid) as def from pg_proc where proname='send_couple_message' limit 1")
+          assert rows and 'watch_state' in rows[0]['def'], rows
+          print('MEMBER_BENEFITS_AND_WATCH_STATE_OK')
+          PYEOF
