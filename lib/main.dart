@@ -162,6 +162,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   String myCall = ''; // 希望 Ta 怎么称呼我(同步给对方)
   String partnerCallMe = ''; // Ta 对我的称呼(对方同步过来)
   String myBirthday = ''; // 我的生日 yyyy-MM-dd
+  String partnerBirthday = ''; // 对方生日(心跳同步, 生日提醒用)
   String myCity = '';
   String mySignature = '';
   int? get myAge {
@@ -365,6 +366,114 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     if (!mine && shellTab != 1) unreadChat++;
     save();
     return true;
+  }
+  /// 提醒进消息时间线: 真实数据判定, 每类每天最多一条, 不刷屏。
+  /// mid='remind:<类>:<日期>' 标识, 条件消失时更新/移除同一条。
+  void refreshReminders() {
+    if (!bound || !loaded) return;
+    final now = DateTime.now();
+    final today = _dateOnly(now);
+    final desired = <String, String>{};
+    String when(int d) => d == 0 ? '就是今天' : '还有 $d 天';
+    // 对方今天没签到: 9点后提醒一次; 签到后把同一条更新成已签到
+    if (!partnerCheckedToday && now.hour >= 9) {
+      desired['remind:partner-checkin:$todayKey'] =
+          '$displayTa 今天还没签到，提醒 Ta 一起来打卡吧';
+    } else if (partnerCheckedToday &&
+        timeline.any((e) => e.mid == 'remind:partner-checkin:$todayKey' &&
+            e.text.contains('还没签到'))) {
+      desired['remind:partner-checkin:$todayKey'] =
+          '$displayTa 今天已签到啦';
+    }
+    // 我今天没签到: 20点后提醒自己, 签完自动消失
+    if (!checkedToday && now.hour >= 20) {
+      desired['remind:my-checkin:$todayKey'] =
+          '你今天还没签到，别断了连续打卡哦';
+    }
+    // 纪念日/整百天临近: 7/3/1/0 天各提醒一次
+    final ann = toAnniversary;
+    if (ann != null && [7, 3, 1, 0].contains(ann)) {
+      desired['remind:anniversary:$todayKey'] =
+          '在一起周年纪念日${when(ann)}，提前准备小惊喜吧';
+    } else if (showDays && [7, 3, 1, 0].contains(to100)) {
+      desired['remind:hundred:$todayKey'] =
+          '在一起 $nextHundredDay 天纪念日${when(to100)}';
+    }
+    // 见面倒计时临近
+    final meet = DateTime.tryParse(meetDay);
+    if (meet != null) {
+      final d = _dateOnly(meet).difference(today).inDays;
+      if ([7, 3, 1, 0].contains(d)) {
+        desired['remind:meet:$todayKey'] = '见面日${when(d)}，期待见面';
+      }
+    }
+    // 对方生日临近
+    final pb = DateTime.tryParse(partnerBirthday);
+    if (pb != null) {
+      var next = DateTime(today.year, pb.month, pb.day);
+      if (next.isBefore(today)) next = DateTime(today.year + 1, pb.month, pb.day);
+      final d = next.difference(today).inDays;
+      if ([7, 3, 1, 0].contains(d)) {
+        desired['remind:partner-birthday:$todayKey'] =
+            '$displayTa 的生日${when(d)}，别忘了准备祝福';
+      }
+    }
+    // 会员快到期/刚过期: 7/3/1 天与过期3天内各提醒
+    if (isMember && memberDaysLeft != null &&
+        [7, 3, 1].contains(memberDaysLeft)) {
+      desired['remind:member:$todayKey'] =
+          'Aimely Plus 还有 $memberDaysLeft 天到期，一人续费两个人一起生效';
+    } else if (memberExpired && memberUntil != null &&
+        today.difference(_dateOnly(memberUntil!)).inDays <= 3) {
+      desired['remind:member:$todayKey'] =
+          'Aimely Plus 已到期，续费后两个人一起恢复会员权益';
+    }
+    // 365打卡里程碑临近: 还差3/2/1天
+    if (coupleStreak > 0) {
+      final left = nextMilestoneDay - streakInCycle;
+      if (left >= 1 && left <= 3) {
+        desired['remind:milestone:$todayKey'] =
+            '连续双人打卡 $coupleStreak 天，再坚持 $left 天就到 $nextMilestoneDay 天里程碑啦';
+      }
+    }
+    // 愿望/100件小事进度: 每周一提醒一次未完成, 不天天刷
+    if (now.weekday == DateTime.monday) {
+      final undoneWishes = wishes.where((w) => w['done'] != true).length;
+      if (undoneWishes > 0) {
+        desired['remind:wish:$todayKey'] =
+            '愿望清单还有 $undoneWishes 个没实现，这周挑一个一起完成吧';
+      }
+      if (checked.isNotEmpty && checked.length < 100) {
+        desired['remind:hundred-things:$todayKey'] =
+            '100件小事已完成 ${checked.length}/100，这周再一起做一件吧';
+      }
+    }
+    var changed = false;
+    // 条件消失的今日提醒移除(历史日期的保留为记录)
+    timeline.removeWhere((e) {
+      if (!e.mid.startsWith('remind:')) return false;
+      if (!e.mid.endsWith(':$todayKey')) return false;
+      if (desired.containsKey(e.mid)) return false;
+      changed = true;
+      return true;
+    });
+    desired.forEach((key, text) {
+      final i = timeline.indexWhere((e) => e.mid == key);
+      if (i < 0) {
+        timeline.add(ChatItem(text,
+            mine: false, time: _hhmm(now), isReport: true, mid: key));
+        if (shellTab != 1) unreadChat++;
+        changed = true;
+      } else if (timeline[i].text != text) {
+        timeline[i] = ChatItem(text,
+            mine: false, time: timeline[i].time, isReport: true, mid: key);
+        changed = true;
+      }
+    });
+    if (changed) {
+      notifyListeners();
+      save();
+    }
   }
   final Set<String> declinedConsent = {}; // 已拒绝的权限, 对方重开前不反复弹窗
   bool _consentLocalSet = false; // 本机设过同意开关(区分重装后从服务端恢复)
@@ -967,6 +1076,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     myCall = p.getString('myCall') ?? '';
     partnerCallMe = p.getString('partnerCallMe') ?? '';
     myBirthday = p.getString('myBirthday') ?? '';
+    partnerBirthday = p.getString('partnerBirthday') ?? '';
     myCity = p.getString('myCity') ?? '';
     mySignature = p.getString('mySignature') ?? '';
     myMood = p.getString('myMood') ?? ''; myMoodDay = p.getString('myMoodDay') ?? '';
@@ -1072,6 +1182,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       AimelyKeepAlive.start();
     }
     loaded = true;
+    refreshReminders();
     notifyListeners();
     _initAuth();
     fetchOfficial();
@@ -1107,6 +1218,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     await p.setString('myCall', myCall);
     await p.setString('partnerCallMe', partnerCallMe);
     await p.setString('myBirthday', myBirthday);
+    await p.setString('partnerBirthday', partnerBirthday);
     await p.setString('myCity', myCity);
     await p.setString('mySignature', mySignature);
     await p.setString('myMood', myMood); await p.setString('myMoodDay', myMoodDay);
@@ -1195,7 +1307,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     appealStatus = ''; appealReviewNote = '';
     me = ''; ta = ''; myGender = 'secret'; partnerGender = '';
     taCall = ''; myCall = ''; partnerCallMe = '';
-    myBirthday = ''; myCity = ''; mySignature = '';
+    myBirthday = ''; partnerBirthday = ''; myCity = ''; mySignature = '';
     myMood = ''; myMoodDay = ''; partnerMood = ''; partnerMoodDay = '';
     dailyLine = ''; dailyLineDay = ''; meetDay = ''; partnerDailyLine = ''; partnerLineDay = '';
     inviteCode = ''; inviteRedeemed = false;
@@ -1245,6 +1357,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       }
       checkBindingStatus();
       syncServerAssets(force: true);
+      refreshReminders();
     }
   }
 
@@ -1279,6 +1392,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       if (!accountBanned) {
         await checkBindingStatus();
         await syncPartnerCheckins();
+        refreshReminders();
       }
     });
     sb.auth.onAuthStateChange.listen((data) {
@@ -2142,6 +2256,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
           },
           // 打卡随心跳同步: 对方签了这边最迟30秒看到 (旧版只靠一次性消息, 丢了永远未签)
           'checkins': myCheckins.toList(),
+          'birthday': myBirthday,
           'startDay': startDay?.toIso8601String() ?? '',
           // 心情/今日一句话/默契真心话随心跳反复同步: 一次性消息丢了
           // 对方最迟下轮心跳补齐, 不再发了对方永远没收到
@@ -2333,6 +2448,11 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
             _settleCheckinRewards();
             save();
           }
+        }
+        final pb = (m['birthday'] as String? ?? '').trim();
+        if (pb.isNotEmpty && pb != partnerBirthday) {
+          partnerBirthday = pb;
+          save();
         }
         _applyMoodLine(m, displayName);
         _applyGameState(m, displayName);
