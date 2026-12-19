@@ -144,6 +144,8 @@ jobs:
           sql(f"""delete from public.support_audit_logs where actor_agent_no like '99991%';
           delete from public.support_role_changes where agent_no like '99991%';
           delete from public.support_agent_sessions where agent_id in (select id from public.support_agents where agent_no like '99991%');
+          delete from public.support_messages where session_id in (select id from public.support_sessions where code='S-E2E7LV') or agent_id in (select id from public.support_agents where agent_no like '99991%');
+          update public.support_sessions set assigned_agent_id=null,rated_agent_id=null where assigned_agent_id in (select id from public.support_agents where agent_no like '99991%') or rated_agent_id in (select id from public.support_agents where agent_no like '99991%');
           delete from public.support_sessions where code='S-E2E7LV';
           delete from public.support_agents where agent_no like '99991%';
           insert into public.support_agents(agent_no,display_name,role,status,accepting,presence,password_salt,password_hash,group_key) values {vals};
@@ -205,6 +207,8 @@ jobs:
               sql("""delete from public.support_audit_logs where actor_agent_no like '99991%';
               delete from public.support_role_changes where agent_no like '99991%';
               delete from public.support_agent_sessions where agent_id in (select id from public.support_agents where agent_no like '99991%');
-              delete from public.support_sessions where code='S-E2E7LV';
+              delete from public.support_messages where session_id in (select id from public.support_sessions where code='S-E2E7LV') or agent_id in (select id from public.support_agents where agent_no like '99991%');
+          update public.support_sessions set assigned_agent_id=null,rated_agent_id=null where assigned_agent_id in (select id from public.support_agents where agent_no like '99991%') or rated_agent_id in (select id from public.support_agents where agent_no like '99991%');
+          delete from public.support_sessions where code='S-E2E7LV';
               delete from public.support_agents where agent_no like '99991%';""")
           PYEOF

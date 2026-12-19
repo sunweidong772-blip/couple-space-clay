@@ -1321,7 +1321,7 @@ const pos = await queueInfo({ ...sess, human_status: "human", assigned_agent_id:
 await db.from("support_messages").insert({
 session_id: sess.id, sender: "system",
 content: online
-? `客服正忙，您已进入排队${pos ? "，前面还有 " + Math.max(0, pos - 1) + " 位" : ""}，轮到您会自动接入并显示工号。您可以先把问题发在这里，客服接入后会看到。`
+? `客服正忙，您已进入排队${pos && pos > 1 ? "，前面还有 " + (pos - 1) + " 位" : ""}，客服接入后会显示工号。您可以先把问题发在这里，客服接入后会看到。`
 : "当前客服不在线，您可以先留言把问题发在这里，留言会保存，客服上线后会第一时间回复您；紧急问题也可以提交工单。",
 });
 }
