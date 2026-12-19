@@ -76,6 +76,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px;borde
 <label><input type="checkbox" id="agentAccepting" checked style="width:auto"> 接单中</label>
 <label>同时最多接 <input id="agentMax" type="number" value="5" min="1" max="50" style="width:70px;display:inline-block"> 个</label>
 <input id="agentNote" placeholder="备注（可选）">
+<label>客服后台初始密码 <input id="agentPassword" type="password" style="width:220px;display:inline-block" placeholder="至少8位，留空不改；新建客服必填"></label> <span class="dim">客服用工号+此密码登录独立客服后台 cs-console.html / Aimely客服 App；创始人1314也在这里设置。</span>
 <p style="margin:8px 0"><button onclick="saveAgent(false)">保存客服</button>
 <button onclick="saveAgent(true)" style="background:#3fa97c">保存并生成绑定码</button>
 <button onclick="resetAgentForm()" style="background:#b08d9c">新建/清空</button> <span id="agentMsg"></span></p>
@@ -222,9 +223,10 @@ async function unbanUser(i){const x=window._users[i];
 
 async function loadAgents(){try{
  const r=await rpc('admin_list_agents');window._agents=r.agents;
- $('agents').innerHTML='<tr><th>工号</th><th>姓名</th><th>权限</th><th>飞书绑定</th><th>状态</th><th>在接/上限</th><th>累计会话</th><th>评分</th><th>最近活跃</th><th>操作</th></tr>'+
+ $('agents').innerHTML='<tr><th>工号</th><th>姓名</th><th>权限</th><th>飞书绑定</th><th>后台密码</th><th>状态</th><th>在接/上限</th><th>累计会话</th><th>评分</th><th>最近活跃</th><th>操作</th></tr>'+
   r.agents.map((a,i)=>`<tr><td><img src="cs-avatars/cs_avatar_${({founder:'founder',chief:'chief',director:'director',supervisor:'supervisor',senior:'senior',agent:'agent',gm:'founder'})[a.role]||'agent'}.png" style="width:34px;height:34px;border-radius:50%;vertical-align:middle;margin-right:6px" alt=""> <b>${esc(a.agent_no)}</b></td><td>${esc(a.display_name)}</td><td>${({founder:'创始人',chief:'首席客服',director:'总监',supervisor:'主管',senior:'高级客服',agent:'普通客服'})[a.role]||a.role}</td>
    <td>${a.feishu_open_id?'已绑定':'未绑定'+(a.has_bind_code?'（绑定码已生成）':'')}</td>
+   <td>${a.has_password?'已设置':'未设置'}</td>
    <td>${a.status==='active'?({online:'在线接单',busy:'忙碌',offline:'下线'})[a.presence||'online']+(a.accepting?'':'·暂停接单'):'已停用'}</td>
    <td>${a.active_sessions}/${a.max_concurrent}</td><td>${a.total_sessions}</td>
    <td>${a.rating_count?('★'+a.avg_rating+'（'+a.rating_count+'评）'):'—'}</td>
@@ -238,11 +240,11 @@ async function loadAgents(){try{
 }catch(e){$('agents').innerHTML='<tr><td>客服列表加载失败：'+esc(e.message)+'</td></tr>';}}
 function resetAgentForm(){$('agentId').value='';$('agentNo').value='';$('agentNo').disabled=false;
  $('agentName').value='';$('agentOpenId').value='';$('agentRole').value='agent';$('agentStatus').value='active';
- $('agentAccepting').checked=true;$('agentMax').value=5;$('agentNote').value='';}
+ $('agentAccepting').checked=true;$('agentMax').value=5;$('agentNote').value='';$('agentPassword').value='';}
 function editAgent(i){const a=window._agents[i];$('agentId').value=a.id;$('agentNo').value=a.agent_no;
  $('agentNo').disabled=true;$('agentName').value=a.display_name;$('agentOpenId').value=a.feishu_open_id||'';
  $('agentRole').value=a.role||'agent';$('agentStatus').value=a.status;$('agentAccepting').checked=a.accepting;$('agentMax').value=a.max_concurrent;
- $('agentNote').value=a.note||'';$('agentMsg').textContent='正在编辑工号 '+a.agent_no;}
+ $('agentNote').value=a.note||'';$('agentPassword').value='';$('agentMsg').textContent='正在编辑工号 '+a.agent_no;}
 function fillCandidate(i){$('agentOpenId').value=window._candidates[i].feishu_open_id;
  $('agentMsg').textContent='已填入候选 open_id，保存即绑定';}
 async function saveAgent(genCode){
@@ -253,7 +255,8 @@ async function saveAgent(genCode){
   p_display_name:$('agentName').value.trim(),p_feishu_open_id:$('agentOpenId').value.trim(),
   p_status:$('agentStatus').value,p_accepting:$('agentAccepting').checked,
   p_max_concurrent:+$('agentMax').value,p_note:$('agentNote').value.trim(),p_gen_bind_code:genCode,p_role:$('agentRole').value});
- $('agentMsg').textContent='已保存工号 '+r.agent_no+(r.bind_code?('，绑定码 '+r.bind_code+'（让客服在飞书群发「绑定客服 '+r.bind_code+'」）'):'');
+ if($('agentPassword').value){await rpc('admin_set_agent_password',{p_id:r.id,p_password:$('agentPassword').value});}
+ $('agentMsg').textContent='已保存工号 '+r.agent_no+($('agentPassword').value?'，后台密码已设置':'')+(r.bind_code?('，绑定码 '+r.bind_code+'（让客服在飞书群发「绑定客服 '+r.bind_code+'」）'):'');
  resetAgentForm();loadAgents();loadTickets();
 }catch(e){$('agentMsg').textContent='保存失败：'+e.message;}}
 async function genBindCode(i){editAgent(i);

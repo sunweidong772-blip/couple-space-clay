@@ -1,0 +1,59 @@
+name: Build Aimely客服 App
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['cs-app/**', '.github/workflows/build-cs-app.yml']
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_URL: https://jduouhfpbcocthcgrvhd.supabase.co
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - uses: gradle/actions/setup-gradle@v4
+        with: {gradle-version: '8.7'}
+      - name: icon + fixed signing (same key as Aimely)
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          mkdir -p cs-app/app/src/main/res
+          cp -r android-icons/mipmap-* cs-app/app/src/main/res/
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > cs-app/app/release.jks
+          cat > cs-app/key.properties <<EOF
+          storePassword=$KEYSTORE_PASSWORD
+          keyPassword=$KEY_PASSWORD
+          keyAlias=$KEY_ALIAS
+          storeFile=app/release.jks
+          EOF
+      - name: build release apk
+        working-directory: cs-app
+        run: gradle assembleRelease --no-daemon
+      - name: upload to Supabase downloads + verify
+        run: |
+          python3 - <<'PYEOF'
+          import glob, os, urllib.request
+          apk = glob.glob('cs-app/app/build/outputs/apk/release/*.apk')[0]
+          name = 'AimelyCS-v1.0.0.apk'
+          data = open(apk,'rb').read(); print(name, len(data))
+          base = os.environ['SUPABASE_URL']; key = os.environ['SUPABASE_SERVICE_ROLE_KEY']
+          req = urllib.request.Request(base+'/storage/v1/object/downloads/'+name, data=data,
+              headers={'Authorization':f'Bearer {key}','apikey':key,
+                       'Content-Type':'application/vnd.android.package-archive','x-upsert':'true'},
+              method='POST')
+          with urllib.request.urlopen(req, timeout=300) as r: print('upload', r.status)
+          pub = base+'/storage/v1/object/public/downloads/'+name
+          req = urllib.request.Request(pub, headers={'Range':'bytes=0-1023'})
+          with urllib.request.urlopen(req, timeout=60) as r:
+              print('public check', r.status, r.headers.get('Content-Range'), pub)
+          PYEOF
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aimely-cs-apk
+          path: cs-app/app/build/outputs/apk/release/*.apk

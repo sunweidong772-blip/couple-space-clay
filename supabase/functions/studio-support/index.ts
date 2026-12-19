@@ -128,7 +128,7 @@ return `您好，我是 Aimely 官方客服，工号 ${agent.agent_no}。很高�
 // 无人绑定时退回首位启用非总经理客服(兼容迁移期)
 async function pickAgent() {
 const agents = await listAgents();
-let bound = agents.filter((a: any) => a.feishu_open_id && a.accepting && roleOf(a) !== "founder" && (a.presence || "online") === "online");
+let bound = agents.filter((a: any) => (a.feishu_open_id || a.password_hash) && a.accepting && roleOf(a) !== "founder" && (a.presence || "online") === "online");
 if (!bound.length) {
   // 现在只有创始人一个客服时创始人兜底接待(绑定前也算, 通知 @所有人, 引用回复可接起), 不误报不在线
   bound = agents.filter((a: any) => roleOf(a) === "founder" && (a.presence || "online") === "online"); // 创始人 accepting=false 是日常不分配标记, 兜底时忽略
@@ -187,10 +187,10 @@ return idx >= 0 ? idx + 1 : null;
 async function anyOnlineAgent() {
 const agents = await listAgents();
 return agents.some((a: any) => (a.presence || "online") === "online"
-  && ((a.accepting && a.feishu_open_id) || roleOf(a) === "founder"));
+  && ((a.accepting && (a.feishu_open_id || a.password_hash)) || roleOf(a) === "founder"));
 }
 async function assignNextQueued(agent: any) {
-if (!agent || !agent.accepting || !agent.feishu_open_id || (agent.presence || "online") !== "online") return;
+if (!agent || !agent.accepting || !(agent.feishu_open_id || agent.password_hash) || (agent.presence || "online") !== "online") return;
 const db = await getDb();
 const { count } = await db.from("support_sessions").select("id", { count: "exact", head: true })
 .eq("assigned_agent_id", agent.id).eq("human_status", "human");
@@ -574,8 +574,8 @@ return json({ ok: true, matched: false, forbidden: true});
 }
 const agents2 = await listAgents();
 const target = agents2.find((a: any) => a.agent_no === transferM[1]);
-if (!target || !target.feishu_open_id) {
-if (feishuConfigured) await feishuSend(`转接失败：工号 ${transferM[1]} 不存在、已停用或还没绑定飞书。`).catch(() => {});
+if (!target || !(target.feishu_open_id || target.password_hash)) {
+if (feishuConfigured) await feishuSend(`转接失败：工号 ${transferM[1]} 不存在、已停用或还没绑定飞书/设置后台密码。`).catch(() => {});
 return json({ ok: true, matched: false});
 }
 const db3 = await getDb();
@@ -798,6 +798,161 @@ const { data: adm } = await (await getDb()).from("admins").select("email")
 return adm ? data.user : null;
 } catch (_) { return null; }
 }
+// ---------- 独立客服后台(网页/App共用): 工号+密码登录, 服务端权限校验 ----------
+const agentPublic = (a:any)=>a?{id:a.id,agentNo:a.agent_no,displayName:a.display_name,role:roleOf(a),roleLabel:ROLE_LABEL[roleOf(a)],presence:a.presence||"online",accepting:a.accepting,status:a.status,maxConcurrent:a.max_concurrent}:null;
+async function consoleAgent(req:Request){
+ const token=(req.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"").trim();
+ if(!token) return null;
+ const db=await getDb();
+ const {data:s}=await db.from("support_agent_sessions").select("*").eq("token_hash",await sha256(token)).maybeSingle();
+ if(!s||Date.parse(s.expires_at)<Date.now()) return null;
+ const {data:a}=await db.from("support_agents").select("*").eq("id",s.agent_id).maybeSingle();
+ if(!a||a.status!=="active") return null;
+ db.from("support_agent_sessions").update({last_seen_at:new Date().toISOString()}).eq("token_hash",s.token_hash).then(()=>{});
+ return a;
+}
+async function handleConsole(req:Request,path:string):Promise<Response>{
+ const db=await getDb();
+ if(path==="/console/login"&&req.method==="POST"){
+  const b=await req.json().catch(()=>({}));
+  const no=clean(b.agentNo,10), pw=String(b.password||"");
+  const {data:a}=await db.from("support_agents").select("*").eq("agent_no",no).maybeSingle();
+  if(!a||a.status!=="active"||!a.password_hash) return json({error:"工号不存在、已停用，或还没设置后台密码（请管理员在后台设置）"},401);
+  if(await sha256((a.password_salt||"")+pw)!==a.password_hash) return json({error:"工号或密码不对"},401);
+  const token=crypto.randomUUID()+crypto.randomUUID();
+  await db.from("support_agent_sessions").insert({token_hash:await sha256(token),agent_id:a.id,expires_at:new Date(Date.now()+7*86400000).toISOString()});
+  await db.from("support_agents").update({last_seen_at:new Date().toISOString()}).eq("id",a.id);
+  return json({ok:true,token,agent:agentPublic(a),quickReplies:QUICK_REPLIES});
+ }
+ const me=await consoleAgent(req);
+ if(!me) return json({error:"登录已失效，请重新登录"},401);
+ const b=req.method==="POST"?await req.json().catch(()=>({})):{};
+ if(path==="/console/me") return json({ok:true,agent:agentPublic(me),quickReplies:QUICK_REPLIES});
+ if(path==="/console/logout"&&req.method==="POST"){
+  const token=(req.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"").trim();
+  await db.from("support_agent_sessions").delete().eq("token_hash",await sha256(token));
+  return json({ok:true});
+ }
+ if(path==="/console/presence"&&req.method==="POST"){
+  const p=["online","busy","offline"].includes(b.presence)?b.presence:null;
+  if(!p) return json({error:"状态不对"},400);
+  await db.from("support_agents").update({presence:p,last_seen_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",me.id);
+  if(p==="online") await assignNextQueued({...me,presence:p}).catch(()=>{});
+  return json({ok:true,presence:p});
+ }
+ if(path==="/console/agents"){
+  const agents=(await listAgents()).map(agentPublic);
+  return json({ok:true,agents});
+ }
+ if(path==="/console/sessions"){
+  let {data}=await db.from("support_sessions").select("*").in("human_status",["human","closed"]).order("created_at",{ascending:false}).limit(200);
+  const out:any[]=[];
+  for(let s of data??[]){
+   if(s.human_status==="human") s=await checkHumanTimeout(s);
+   const visible=isManager(me)||!s.assigned_agent_id||s.assigned_agent_id===me.id;
+   if(!visible) continue;
+   const {data:last}=await db.from("support_messages").select("content,sender,created_at").eq("session_id",s.id).order("id",{ascending:false}).limit(1).maybeSingle();
+   out.push({code:s.code,nickname:s.nickname,contact:s.contact,humanStatus:s.human_status,agentNo:s.agent_no,assignedAgentId:s.assigned_agent_id,mine:s.assigned_agent_id===me.id,queue:!s.assigned_agent_id&&s.human_status==="human",createdAt:s.created_at,assignedAt:s.assigned_at,closedBy:s.closed_by,closedAt:s.closed_at,rating:s.rating,ratingComment:s.rating_comment==="__skipped__"?"":s.rating_comment,lastVisitorAt:s.last_visitor_at,lastAgentAt:s.last_agent_at,lastMessage:last?.content||"",duration:s.human_status==="human"?durationText(s):null,timeoutInSec:s.human_status==="human"&&s.last_visitor_at&&(!s.last_agent_at||Date.parse(s.last_agent_at)<Date.parse(s.last_visitor_at))?Math.max(0,180-Math.round((Date.now()-Math.max(Date.parse(s.assigned_at||s.last_visitor_at),Date.parse(s.last_visitor_at)))/1000)):null});
+  }
+  return json({ok:true,sessions:out});
+ }
+ const sessByCode=async(code:string)=>{
+  const {data}=await db.from("support_sessions").select("*").eq("code",clean(code,20)).maybeSingle();
+  return data?await checkHumanTimeout(data):null;
+ };
+ if(path==="/console/session"){
+  const u=new URL(req.url); const s=await sessByCode(u.searchParams.get("code")||"");
+  if(!s) return json({error:"没找到会话"},404);
+  if(!canAccessSession(me,s)) return json({error:"这个会话由其他客服接待，你无权查看"},403);
+  const {data:msgs}=await db.from("support_messages").select("id,sender,content,created_at,agent_id,agent_no,agent_role").eq("session_id",s.id).order("id").limit(500);
+  const amap=new Map((await listAgents()).map((a:any)=>[a.id,a]));
+  return json({ok:true,session:{code:s.code,nickname:s.nickname,contact:s.contact,humanStatus:s.human_status,agentNo:s.agent_no,mine:s.assigned_agent_id===me.id,rating:s.rating,closedBy:s.closed_by,duration:durationText(s)},messages:(msgs??[]).map((m:any)=>({...m,agentNo:m.agent_no||amap.get(m.agent_id)?.agent_no||null,agentRole:m.agent_role||(amap.get(m.agent_id)?roleOf(amap.get(m.agent_id)):null)}))});
+ }
+ if(path==="/console/reply"&&req.method==="POST"){
+  const s=await sessByCode(b.code||""); if(!s) return json({error:"没找到会话"},404);
+  if(s.human_status==="closed") return json({error:"会话已结束，不能回复"},409);
+  if(!canAccessSession(me,s)) return json({error:"这个会话由其他客服接待，你的回复不会送达"},403);
+  let content=clean(b.content,1000);
+  const q=content.match(/^\/?快捷([1-6])$/); if(q) content=QUICK_REPLIES[q[1]];
+  content=maskSensitive(content).text; if(!content) return json({error:"消息不能为空"},400);
+  if(!s.assigned_agent_id){
+   await db.from("support_sessions").update({assigned_agent_id:me.id,agent_no:me.agent_no,assigned_at:new Date().toISOString(),human_status:"human"}).eq("id",s.id);
+   await db.from("support_messages").insert({session_id:s.id,sender:"system",content:transferCopy(me)});
+  }
+  const {data:msg,error}=await db.from("support_messages").insert({session_id:s.id,sender:"agent",content,...snapOf(me)}).select("id,created_at").single();
+  if(error) return json({error:"发送失败"},500);
+  await db.from("support_sessions").update({last_agent_at:new Date().toISOString()}).eq("id",s.id);
+  return json({ok:true,id:msg.id});
+ }
+ if(path==="/console/takeover"&&req.method==="POST"){
+  const s=await sessByCode(b.code||""); if(!s) return json({error:"没找到会话"},404);
+  if(s.human_status==="closed") return json({error:"会话已结束，不能接入"},409);
+  if(s.assigned_agent_id===me.id) return json({error:"这个会话已经由你接待"},409);
+  if(!canAccessSession(me,s)) return json({error:"普通客服不能接入他人会话"},403);
+  const prev=s.assigned_agent_id?await sessionAgent(s):null;
+  await db.from("support_sessions").update({human_status:"human",assigned_agent_id:me.id,agent_no:me.agent_no,assigned_at:new Date().toISOString(),closed_by:null,closed_at:null}).eq("id",s.id);
+  await db.from("support_messages").insert([{session_id:s.id,sender:"system",content:transferCopy(me)},{session_id:s.id,sender:"agent",...snapOf(me),content:prev?TAKEOVER_APOLOGY:welcomeOf(me)}]);
+  if(feishuConfigured&&prev) await feishuSend(`${atAgent(prev)} 【强行接入提醒】会话 ${s.code} 已被${ROLE_LABEL[roleOf(me)]}工号 ${me.agent_no} 在客服后台接入，请停止回复该用户。`).catch(()=>{});
+  return json({ok:true});
+ }
+ if(path==="/console/transfer"&&req.method==="POST"){
+  const s=await sessByCode(b.code||""); if(!s) return json({error:"没找到会话"},404);
+  if(s.human_status==="closed") return json({error:"会话已结束，不能转接"},409);
+  if(!canAccessSession(me,s)) return json({error:"普通客服不能转接他人会话"},403);
+  const target=(await listAgents()).find((a:any)=>a.agent_no===clean(b.agentNo,10));
+  if(!target) return json({error:"目标工号不存在或已停用"},400);
+  await db.from("support_sessions").update({human_status:"human",assigned_agent_id:target.id,agent_no:target.agent_no,assigned_at:new Date().toISOString(),closed_by:null,closed_at:null}).eq("id",s.id);
+  await db.from("support_messages").insert([{session_id:s.id,sender:"system",content:transferCopy(target)},{session_id:s.id,sender:"agent",...snapOf(target),content:TAKEOVER_APOLOGY}]);
+  if(feishuConfigured) await feishuSend(`${atAgent(target)} 会话 ${s.code} 已在客服后台转接给你（${ROLE_LABEL[roleOf(target)]}工号 ${target.agent_no}），请在客服后台或引用回复接待。`).catch(()=>{});
+  return json({ok:true,agentNo:target.agent_no});
+ }
+ if(path==="/console/close"&&req.method==="POST"){
+  const s=await sessByCode(b.code||""); if(!s) return json({error:"没找到会话"},404);
+  if(!canAccessSession(me,s)) return json({error:"普通客服不能结束他人会话"},403);
+  await closeHuman(s,"agent");
+  if(feishuConfigured) await feishuSend(`会话 ${s.code} 已由${ROLE_LABEL[roleOf(me)]}工号 ${me.agent_no} 在客服后台结束，用户端正在邀请评分。`).catch(()=>{});
+  return json({ok:true});
+ }
+ if(path==="/console/tickets"){
+  const {data}=await db.from("support_tickets").select("*").order("created_at",{ascending:false}).limit(200);
+  const amap=new Map((await listAgents()).map((a:any)=>[a.id,a.agent_no]));
+  return json({ok:true,tickets:(data??[]).filter((t:any)=>canAccessTicket(me,t)).map((t:any)=>({ticketNo:t.ticket_no,type:t.type,title:t.title,description:t.description,status:t.status,priority:t.priority,source:t.source,nickname:t.nickname,contact:t.contact,contactType:t.contact_type,contactValue:t.contact_value,resolution:t.resolution,assignedAgentNo:amap.get(t.assigned_agent_id)||null,createdAt:t.created_at,slaDueAt:t.sla_due_at,overdue:["open","processing"].includes(t.status)&&t.sla_due_at&&Date.parse(t.sla_due_at)<Date.now()}))});
+ }
+ if(path==="/console/ticket/update"&&req.method==="POST"){
+  const {data:t}=await db.from("support_tickets").select("*").eq("ticket_no",clean(b.ticketNo,30)).maybeSingle();
+  if(!t) return json({error:"没找到工单"},404);
+  if(!canAccessTicket(me,t)) return json({error:"这个工单由其他客服负责"},403);
+  const status=["open","processing","resolved","closed"].includes(b.status)?b.status:null;
+  if(!status) return json({error:"状态不对"},400);
+  const note=clean(b.resolution,1000);
+  await db.from("support_tickets").update({status,resolution:note||t.resolution,assigned_agent_id:t.assigned_agent_id||me.id,first_response_at:t.first_response_at||new Date().toISOString(),resolved_at:["resolved","closed"].includes(status)?new Date().toISOString():null,updated_at:new Date().toISOString()}).eq("id",t.id);
+  if(t.session_id) await db.from("support_messages").insert({session_id:t.session_id,sender:"system",content:`您的工单 ${t.ticket_no} 状态更新为「${{open:"待处理",processing:"处理中",resolved:"已解决",closed:"已关闭"}[status]}」${note?"："+note:""}`});
+  return json({ok:true});
+ }
+ if(path==="/console/stats"){
+  const now=new Date(); const cn=new Date(now.getTime()+8*3600000);
+  const start=new Date(Date.UTC(cn.getUTCFullYear(),cn.getUTCMonth(),cn.getUTCDate())-8*3600000).toISOString();
+  let q=db.from("support_sessions").select("id,assigned_agent_id,rating,created_at,closed_at,human_status").gte("created_at",start);
+  const {data}=await q;
+  const mine=(data??[]).filter((s:any)=>s.assigned_agent_id===me.id);
+  const scope=isManager(me)?(data??[]):mine;
+  const rated=scope.filter((s:any)=>s.rating);
+  const {data:allRated}=await db.from("support_sessions").select("rating,assigned_agent_id").not("rating","is",null);
+  const myRated=(allRated??[]).filter((s:any)=>s.assigned_agent_id===me.id);
+  let logsQ=db.from("support_role_changes").select("*").order("created_at",{ascending:false}).limit(50);
+  if(!isManager(me)) logsQ=logsQ.eq("agent_id",me.id);
+  const {data:logs}=await logsQ;
+  const agents=isManager(me)?await Promise.all((await listAgents()).map(async(a:any)=>{
+   const {data:ss}=await db.from("support_sessions").select("rating,created_at").eq("assigned_agent_id",a.id);
+   const today=(ss??[]).filter((s:any)=>s.created_at>=start).length;
+   const rr=(ss??[]).filter((s:any)=>s.rating);
+   return {...agentPublic(a),todaySessions:today,totalSessions:ss?.length||0,avgRating:rr.length?+(rr.reduce((x:number,s:any)=>x+s.rating,0)/rr.length).toFixed(2):null,ratingCount:rr.length};
+  })):[];
+  return json({ok:true,todaySessions:scope.length,myTodaySessions:mine.length,closedToday:scope.filter((s:any)=>s.human_status==="closed").length,avgRating:rated.length?+(rated.reduce((x:number,s:any)=>x+s.rating,0)/rated.length).toFixed(2):null,ratingCount:rated.length,myAvgRating:myRated.length?+(myRated.reduce((x:number,s:any)=>x+s.rating,0)/myRated.length).toFixed(2):null,myRatingCount:myRated.length,roleChanges:(logs??[]).map((l:any)=>({agentNo:l.agent_no,fromRole:l.from_role,toRole:l.to_role,fromLabel:ROLE_LABEL[l.from_role]||l.from_role,toLabel:ROLE_LABEL[l.to_role]||l.to_role,createdAt:l.created_at})),agents});
+ }
+ return json({error:"not found"},404);
+}
+
 // ---------- 主入口 ----------
 Deno.serve(async (req) => {
 if (req.method === "OPTIONS") return new Response("ok", { headers: cors});
@@ -805,6 +960,7 @@ const path = new URL(req.url).pathname.replace(/^.*studio-support/, "") || "/";
 
 if (path === "/health") return json({ ok: true, feishuConfigured, smtpConfigured: !!(Deno.env.get("SMTP_USER") && (Deno.env.get("SMTP_PASS") || Deno.env.get("SMTP_PASSWORD")))});
 if (path === "/feishu/event" && req.method === "POST") return handleFeishuEvent(req);
+if (path.startsWith("/console/")) return handleConsole(req, path);
 
 if (path === "/session" && req.method === "POST") {
 const b = await req.json().catch(() => ({}));

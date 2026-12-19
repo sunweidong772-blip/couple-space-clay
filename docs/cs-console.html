@@ -1,0 +1,148 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Aimely客服后台</title>
+<style>
+@font-face{font-family:ZCOOL;src:url(fonts/ZCOOLKuaiLe-subset.woff2) format('woff2');font-display:swap}
+*{box-sizing:border-box}body{margin:0;font-family:ZCOOL,system-ui,sans-serif;background:linear-gradient(160deg,#fff3f6,#fff9f1 55%,#fff6fb);color:#5b4350;min-height:100vh}
+button{font-family:inherit;background:#f06a93;color:#fff;border:3px solid #5b4350;border-radius:999px;padding:8px 16px;font-weight:700;cursor:pointer;box-shadow:2px 2px 0 #5b4350}
+button:active{transform:translate(1px,1px);box-shadow:1px 1px 0 #5b4350}
+button.alt{background:#fff;color:#5b4350}button.green{background:#6fd68f;color:#23402e}button.blue{background:#7cc7ff;color:#173a52}button.purple{background:#b8a7f5}
+input,textarea,select{font-family:inherit;width:100%;padding:11px;border:3px solid #5b4350;border-radius:16px;background:#fff;color:#5b4350;margin:6px 0}
+.card{background:#fff;border:3px solid #5b4350;border-radius:24px;padding:16px;margin:12px;box-shadow:4px 4px 0 #f3c6d4}
+#login{max-width:420px;margin:8vh auto;text-align:center}.logo{font-size:34px;color:#f06a93;letter-spacing:1px}
+header{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 16px;background:#fff;border-bottom:3px solid #5b4350;position:sticky;top:0;z-index:5}
+header img{width:46px;height:46px;border-radius:50%;border:3px solid #5b4350;background:#ffe3ec}
+.tabs{display:flex;gap:8px;padding:10px 12px;flex-wrap:wrap}.tabs button.on{background:#ffcf6b;color:#5b4350}
+.grid{display:grid;grid-template-columns:340px 1fr;gap:0;align-items:start}@media(max-width:820px){.grid{grid-template-columns:1fr}}
+.sess{border:3px solid #5b4350;border-radius:18px;padding:10px;margin:10px 0;background:#fff;cursor:pointer}.sess.on{background:#ffe3ec}
+.badge{display:inline-block;border:2px solid #5b4350;border-radius:999px;padding:1px 9px;font-size:12px;background:#ffcf6b;margin-right:5px}
+.badge.q{background:#7cc7ff}.badge.c{background:#ddd}.badge.r{background:#f06a93;color:#fff}
+.dim{color:#b08d9c;font-size:13px}.msg{max-width:82%;padding:10px 13px;border:3px solid #5b4350;border-radius:18px;margin:8px 0;white-space:pre-wrap;word-break:break-word}
+.msg.visitor{background:#fff;margin-right:auto}.msg.agent{background:#ffe3ec;margin-left:auto}.msg.system,.msg.bot{background:#fff3cf;margin:8px auto;text-align:center;font-size:13px}
+#msgs{max-height:52vh;overflow:auto;padding:4px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.quick{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}.quick button{padding:5px 11px;font-size:13px}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:7px;border-bottom:2px dashed #f0c9d6;text-align:left;vertical-align:top}
+.stat{display:inline-block;background:#ffe3ec;border:3px solid #5b4350;border-radius:18px;padding:12px 18px;margin:6px;text-align:center}.stat b{font-size:26px;display:block}
+</style></head><body>
+<div id="login" class="card">
+<div class="logo">Aimely客服</div><p>客服后台登录</p>
+<input id="agentNo" inputmode="numeric" placeholder="工号（如创始人 1314）">
+<input id="password" type="password" placeholder="后台密码（管理员设置）">
+<button onclick="login()" style="width:100%">登录接待</button><p id="loginMsg" class="dim"></p>
+<p class="dim">没有密码请管理员在 Aimely 后台「人工客服」里给你的工号设置初始密码。</p></div>
+
+<div id="app" style="display:none">
+<header><img id="avatar" alt=""><div><b id="meName"></b><div class="dim" id="meRole"></div></div>
+<span style="flex:1"></span>
+<select id="presence" style="width:auto;margin:0" onchange="setPresence()">
+<option value="online">在线接单</option><option value="busy">忙碌</option><option value="offline">下线</option></select>
+<button class="alt" onclick="refreshAll()">刷新</button><button class="alt" onclick="logout()">退出</button></header>
+<div class="tabs">
+<button id="tab-desk" class="on" onclick="showTab('desk')">接待台</button>
+<button id="tab-tickets" onclick="showTab('tickets')">工单</button>
+<button id="tab-stats" onclick="showTab('stats')">数据</button></div>
+
+<section id="desk"><div class="grid">
+<div class="card"><h3>会话</h3><div class="row">
+<button class="alt" onclick="filter='queue';renderSessions()">排队 <span id="nQueue"></span></button>
+<button class="alt" onclick="filter='human';renderSessions()">正在接待 <span id="nHuman"></span></button>
+<button class="alt" onclick="filter='closed';renderSessions()">已结束 <span id="nClosed"></span></button></div>
+<div id="sessions">加载中…</div></div>
+<div class="card" id="chatCard"><h3 id="chatTitle">点左侧会话开始接待</h3>
+<div class="dim" id="chatMeta"></div><div id="msgs"></div>
+<div class="quick" id="quick"></div>
+<textarea id="reply" rows="3" placeholder="回复用户（同步到 App 原生客服页）"></textarea>
+<div class="row"><button onclick="sendReply()">发送回复</button>
+<button class="blue" onclick="takeover()">接入</button>
+<select id="transferNo" style="width:auto;margin:0"></select>
+<button class="purple" onclick="transfer()">转接</button>
+<button class="green" onclick="closeSession()">结束会话</button></div>
+<p class="dim" id="chatMsg"></p></div></div></section>
+
+<section id="tickets" style="display:none"><div class="card"><h3>客服工单</h3>
+<div style="overflow:auto"><table id="ticketTable"></table></div><p class="dim" id="ticketMsg"></p></div></section>
+
+<section id="stats" style="display:none"><div class="card"><h3>今日数据</h3><div id="statBox"></div>
+<h3>客服一览（主管及以上可见全部）</h3><div style="overflow:auto"><table id="agentTable"></table></div>
+<h3>等级升降记录</h3><div id="roleLogs"></div></div></section>
+</div>
+<script>
+const API='https://jduouhfpbcocthcgrvhd.supabase.co/functions/v1/studio-support';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let token=localStorage.getItem('aimely_cs_token')||'',me=null,sessions=[],cur=null,filter='human',quick={};
+async function api(path,opt={}){const r=await fetch(API+path,{...opt,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})}});
+ const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||('请求失败 '+r.status));return d;}
+async function login(){try{const d=await api('/console/login',{method:'POST',body:JSON.stringify({agentNo:$('agentNo').value.trim(),password:$('password').value})});
+ token=d.token;localStorage.setItem('aimely_cs_token',token);if(window.AimelyCS)window.AimelyCS.saveToken(token);
+ me=d.agent;quick=d.quickReplies||{};enter();}catch(e){$('loginMsg').textContent=e.message;}}
+async function boot(){if(!token)return;try{const d=await api('/console/me');me=d.agent;quick=d.quickReplies||{};enter();}
+ catch(e){token='';localStorage.removeItem('aimely_cs_token');}}
+function enter(){$('login').style.display='none';$('app').style.display='block';
+ $('avatar').src='cs-avatars/cs_avatar_'+(me.role||'agent')+'.png';
+ $('meName').textContent=me.displayName;$('meRole').textContent=me.roleLabel+' · 工号 '+me.agentNo;
+ $('presence').value=me.presence||'online';
+ $('quick').innerHTML=Object.entries(quick).map(([k,v])=>`<button class="alt" title="${esc(v)}" onclick="useQuick('${k}')">快捷${k}</button>`).join('');
+ refreshAll();setInterval(()=>{loadSessions();if(cur)openSession(cur,true);},5000);}
+function useQuick(k){$('reply').value=quick[k]||'';$('reply').focus();}
+async function logout(){try{await api('/console/logout',{method:'POST',body:'{}'});}catch(e){}
+ token='';localStorage.removeItem('aimely_cs_token');if(window.AimelyCS)window.AimelyCS.saveToken('');location.reload();}
+async function setPresence(){try{await api('/console/presence',{method:'POST',body:JSON.stringify({presence:$('presence').value})});}
+ catch(e){alert(e.message);}}
+function showTab(t){for(const x of['desk','tickets','stats']){$(x).style.display=x===t?'block':'none';$('tab-'+x).classList.toggle('on',x===t);}
+ if(t==='tickets')loadTickets();if(t==='stats')loadStats();}
+async function refreshAll(){await loadSessions();loadAgents();loadTickets();loadStats();}
+async function loadSessions(){try{const d=await api('/console/sessions');sessions=d.sessions;
+ $('nQueue').textContent='('+sessions.filter(s=>s.queue).length+')';
+ $('nHuman').textContent='('+sessions.filter(s=>s.humanStatus==='human'&&!s.queue).length+')';
+ $('nClosed').textContent='('+sessions.filter(s=>s.humanStatus==='closed').length+')';
+ renderSessions();}catch(e){$('sessions').textContent=e.message;}}
+function renderSessions(){const list=sessions.filter(s=>filter==='queue'?s.queue:filter==='closed'?s.humanStatus==='closed':s.humanStatus==='human'&&!s.queue);
+ $('sessions').innerHTML=list.map(s=>`<div class="sess ${cur===s.code?'on':''}" onclick="openSession('${s.code}')">
+ <span class="badge ${s.queue?'q':s.humanStatus==='closed'?'c':''}">${s.queue?'排队中':s.humanStatus==='closed'?'已结束':'接待中'}</span>
+ ${s.mine?'<span class="badge">我的</span>':''}${s.rating?`<span class="badge r">${'★'.repeat(s.rating)}</span>`:''}
+ <b>${esc(s.nickname)}</b> <span class="dim">${esc(s.code)}${s.agentNo?' · 工号'+esc(s.agentNo):''}</span>
+ <div class="dim">${esc((s.lastMessage||'').slice(0,60))}</div>
+ <div class="dim">${s.duration?'接待 '+esc(s.duration)+' · ':''}${s.timeoutInSec!=null?'⚠ '+s.timeoutInSec+'秒后超时结束 · ':''}${esc((s.createdAt||'').slice(5,16).replace('T',' '))}</div></div>`).join('')||'<p class="dim">暂无会话</p>';}
+const roleName={founder:'创始人',chief:'首席客服',director:'总监',supervisor:'主管',senior:'高级客服',agent:'客服'};
+async function openSession(code,quiet){cur=code;try{const d=await api('/console/session?code='+encodeURIComponent(code));
+ const s=d.session;$('chatTitle').textContent=s.nickname+'（'+s.code+'）';
+ $('chatMeta').textContent=(s.humanStatus==='closed'?'已结束'+(s.rating?' · 评分 '+'★'.repeat(s.rating):''):s.agentNo?'接待工号 '+s.agentNo:'排队待接入')+(s.contact?' · 联系方式 '+s.contact:'');
+ $('msgs').innerHTML=d.messages.map(m=>`<div class="msg ${esc(m.sender)}">${m.sender==='agent'?`<div class="dim">${esc(roleName[m.agentRole]||'客服')} · 工号 ${esc(m.agentNo||'')}</div>`:''}${esc(m.content)}<div class="dim">${esc((m.created_at||'').slice(5,16).replace('T',' '))}</div></div>`).join('');
+ $('msgs').scrollTop=$('msgs').scrollHeight;renderSessions();}
+ catch(e){if(!quiet)$('chatMsg').textContent=e.message;}}
+async function act(path,body,ok){if(!cur){alert('先点一个会话');return;}
+ try{await api(path,{method:'POST',body:JSON.stringify({code:cur,...body})});$('chatMsg').textContent=ok;await loadSessions();openSession(cur,true);}
+ catch(e){$('chatMsg').textContent=e.message;}}
+async function sendReply(){const v=$('reply').value.trim();if(!v)return;await act('/console/reply',{content:v},'已发送，用户 App 客服页同步可见');$('reply').value='';}
+const takeover=()=>act('/console/takeover',{},'已接入');
+const transfer=()=>act('/console/transfer',{agentNo:$('transferNo').value},'已转接');
+const closeSession=()=>{if(confirm('结束本次会话？用户端会收到评分邀请。'))act('/console/close',{},'已结束');};
+async function loadAgents(){try{const d=await api('/console/agents');
+ $('transferNo').innerHTML=d.agents.filter(a=>a.agentNo!==me.agentNo).map(a=>`<option value="${esc(a.agentNo)}">${esc(a.roleLabel)} ${esc(a.agentNo)}</option>`).join('');}catch(e){}}
+const tType={complaint:'投诉',refund:'退款',bug:'故障',account:'账号',payment:'支付',other:'其他'};
+const tStatus={open:'待处理',processing:'处理中',resolved:'已解决',closed:'已关闭'};
+async function loadTickets(){try{const d=await api('/console/tickets');window._tickets=d.tickets;
+ $('ticketTable').innerHTML='<tr><th>工单号</th><th>类型</th><th>标题/描述</th><th>状态</th><th>用户/联系方式</th><th>负责</th><th>处理</th></tr>'+
+ d.tickets.map((t,i)=>`<tr><td>${esc(t.ticketNo)}</td><td>${tType[t.type]||esc(t.type)}</td>
+ <td><b>${esc(t.title)}</b><div class="dim">${esc(t.description)}</div>${t.resolution?'<div class="dim">说明：'+esc(t.resolution)+'</div>':''}</td>
+ <td>${t.overdue?'<b style="color:#d81b60">已超时</b><br>':''}${tStatus[t.status]||esc(t.status)}</td>
+ <td>${esc(t.nickname)}<div class="dim">${esc(t.contactType)} ${esc(t.contactValue||t.contact)}</div></td>
+ <td>${esc(t.assignedAgentNo||'—')}</td>
+ <td style="white-space:nowrap">${['processing','resolved','closed'].map(s=>`<button class="alt" onclick="updateTicket(${i},'${s}')">${tStatus[s]}</button>`).join(' ')}</td></tr>`).join('')||'<tr><td colspan="7">暂无工单</td></tr>';
+}catch(e){$('ticketMsg').textContent=e.message;}}
+async function updateTicket(i,status){const t=window._tickets[i];const note=prompt('处理说明（会同步给用户，可空）','');if(note===null)return;
+ try{await api('/console/ticket/update',{method:'POST',body:JSON.stringify({ticketNo:t.ticketNo,status,resolution:note})});
+ $('ticketMsg').textContent=t.ticketNo+' 已更新为'+tStatus[status];loadTickets();}catch(e){$('ticketMsg').textContent=e.message;}}
+async function loadStats(){try{const d=await api('/console/stats');
+ $('statBox').innerHTML=`<span class="stat"><b>${d.todaySessions}</b>今日接待</span>
+ <span class="stat"><b>${d.myTodaySessions}</b>我今日接待</span>
+ <span class="stat"><b>${d.closedToday}</b>今日已结束</span>
+ <span class="stat"><b>${d.avgRating??'—'}</b>今日评分均分（${d.ratingCount}评）</span>
+ <span class="stat"><b>${d.myAvgRating??'—'}</b>我的累计均分（${d.myRatingCount}评）</span>`;
+ $('agentTable').innerHTML=d.agents.length?'<tr><th>工号</th><th>等级</th><th>状态</th><th>今日</th><th>累计</th><th>均分</th></tr>'+
+  d.agents.map(a=>`<tr><td>${esc(a.agentNo)}</td><td>${esc(a.roleLabel)}</td><td>${esc(a.presence)}</td><td>${a.todaySessions}</td><td>${a.totalSessions}</td><td>${a.avgRating??'—'}（${a.ratingCount}评）</td></tr>`).join(''):'<tr><td>普通客服只看自己的数据</td></tr>';
+ $('roleLogs').innerHTML=d.roleChanges.map(l=>`<p>${esc((l.createdAt||'').slice(0,16).replace('T',' '))} 工号 ${esc(l.agentNo)}：${esc(l.fromLabel)} → ${esc(l.toLabel)}</p>`).join('')||'<p class="dim">暂无等级变更</p>';
+}catch(e){$('statBox').textContent=e.message;}}
+boot();
+</script></body></html>

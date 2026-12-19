@@ -109,7 +109,7 @@ begin
     'agents', coalesce((select jsonb_agg(row_to_json(t) order by t.agent_no) from (
       select a.id, a.agent_no, a.display_name, a.feishu_open_id, a.status,
              a.accepting, a.max_concurrent, a.note, a.bound_at, a.last_seen_at,
-             (a.bind_code_hash is not null) as has_bind_code,
+             (a.bind_code_hash is not null) as has_bind_code, (a.password_hash is not null) as has_password,
              (select count(*) from public.support_sessions s
                where s.assigned_agent_id=a.id and s.human_status='human') as active_sessions,
              (select count(*) from public.support_sessions s
@@ -316,7 +316,7 @@ begin
     'agents', coalesce((select jsonb_agg(row_to_json(t) order by t.agent_no) from (
       select a.id, a.agent_no, a.display_name, a.role, a.presence, a.feishu_open_id, a.status,
              a.accepting, a.max_concurrent, a.note, a.bound_at, a.last_seen_at,
-             (a.bind_code_hash is not null) as has_bind_code,
+             (a.bind_code_hash is not null) as has_bind_code, (a.password_hash is not null) as has_password,
              (select count(*) from public.support_sessions s
                where s.assigned_agent_id=a.id and s.human_status='human') as active_sessions,
              (select count(*) from public.support_sessions s
@@ -538,3 +538,57 @@ begin
   return jsonb_build_object('ok',true,'ticket_no',r.ticket_no,'status',r.status);
 end $$;
 grant execute on function public.admin_update_ticket(text,text,text,text,text) to authenticated;
+
+-- ===== 独立客服后台: 工号+密码登录 / 令牌 / 等级变更记录 =====
+alter table public.support_agents add column if not exists password_salt text;
+alter table public.support_agents add column if not exists password_hash text;
+create table if not exists public.support_agent_sessions (
+  token_hash text primary key,
+  agent_id uuid not null references public.support_agents(id) on delete cascade,
+  expires_at timestamptz not null,
+  created_at timestamptz not null default now(),
+  last_seen_at timestamptz not null default now()
+);
+create table if not exists public.support_role_changes (
+  id bigint generated always as identity primary key,
+  agent_id uuid not null references public.support_agents(id) on delete cascade,
+  agent_no text not null,
+  from_role text not null,
+  to_role text not null,
+  reason text not null default '',
+  created_at timestamptz not null default now()
+);
+alter table public.support_agent_sessions enable row level security;
+alter table public.support_role_changes enable row level security;
+revoke all on public.support_agent_sessions from anon, authenticated;
+revoke all on public.support_role_changes from anon, authenticated;
+grant all on public.support_agent_sessions to service_role;
+grant all on public.support_role_changes to service_role;
+create or replace function public._log_agent_role_change()
+returns trigger language plpgsql security definer set search_path=public as $$
+begin
+  if old.role is distinct from new.role then
+    insert into public.support_role_changes(agent_id,agent_no,from_role,to_role,reason)
+    values(new.id,new.agent_no,old.role,new.role,'等级变更');
+  end if;
+  return new;
+end $$;
+drop trigger if exists support_agents_role_log on public.support_agents;
+create trigger support_agents_role_log after update of role on public.support_agents
+for each row execute function public._log_agent_role_change();
+-- 管理员给客服设/重置后台登录密码(初始密码); 明文不落库, 改密后旧令牌失效
+create or replace function public.admin_set_agent_password(p_id uuid, p_password text)
+returns jsonb language plpgsql security definer set search_path=public as $$
+declare salt text; r public.support_agents;
+begin
+  if not public._is_admin() then raise exception '没有管理员权限'; end if;
+  if length(coalesce(p_password,'')) < 8 then raise exception '客服密码至少8位'; end if;
+  salt := md5(random()::text||clock_timestamp()::text||p_id::text);
+  update public.support_agents set password_salt=salt,
+    password_hash=encode(sha256((salt||p_password)::bytea),'hex'), updated_at=now()
+  where id=p_id returning * into r;
+  if r.id is null then raise exception '没找到这个客服'; end if;
+  delete from public.support_agent_sessions where agent_id=r.id;
+  return jsonb_build_object('ok',true,'agent_no',r.agent_no);
+end $$;
+grant execute on function public.admin_set_agent_password(uuid,text) to authenticated;
