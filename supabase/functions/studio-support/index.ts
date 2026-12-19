@@ -192,7 +192,7 @@ return `您好，我是 Aimely ${ROLE_LABEL[roleOf(agent)]||"见习客服"}。�
 async function pickAgent() {
 if(!inServiceHours()) return null;
 const agents = await listAgents();
-let bound = agents.filter((a: any) => (a.feishu_open_id || a.password_hash) && a.accepting && roleOf(a) !== "founder" && (a.presence || "online") === "online");
+let bound = agents.filter((a: any) => (a.feishu_open_id || a.password_hash) && a.accepting && roleOf(a) !== "founder" && a.presence === "online");
 // 创始人不参与自动分配接待(权限表), 无其他在线客服则排队, 创始人可手动接入
 if (!bound.length) return null; // 无在线客服 -> 排队/离线留言, 不假分配
 const db = await getDb();
@@ -247,7 +247,11 @@ return idx >= 0 ? idx + 1 : null;
 }
 const inServiceHours=()=>{const h=Number(new Intl.DateTimeFormat("en-US",{timeZone:"Asia/Shanghai",hour:"numeric",hour12:false}).format(new Date()));return h>=9&&h<18;};
 const SERVICE_HOURS_MSG="您好，人工客服工作时间为每日 9:00–18:00，非工作时间由智能客服小me接待。您的留言与工单将在工作时间优先处理，感谢理解。";
-async function enforceServiceHours(){if(inServiceHours())return true;try{await (await getDb()).from("support_agents").update({presence:"offline",updated_at:new Date().toISOString()}).eq("presence","online");}catch(_){}return false;}
+async function enforceServiceHours(){if(inServiceHours())return true;try{const db=await getDb();await db.from("support_agents").update({presence:"offline",updated_at:new Date().toISOString()}).neq("presence","offline");
+const {data:humans}=await db.from("support_sessions").select("id").eq("human_status","human").limit(200);
+for(const h of humans??[]){await db.from("support_sessions").update({human_status:"closed",closed_by:"service_hours",closed_at:new Date().toISOString()}).eq("id",h.id).eq("human_status","human");
+await db.from("support_messages").insert({session_id:h.id,sender:"system",content:SERVICE_HOURS_MSG+" 本次人工接待已结束，接下来由小me继续为您服务，您可以留言或提交工单。"});}
+}catch(_){}return false;}
 async function anyOnlineAgent() {
 if(!(await enforceServiceHours())) return false;
 const agents = await listAgents();
@@ -264,7 +268,8 @@ return agents.some((a: any) => {
 });
 }
 async function assignNextQueued(agent: any) {
-if (!agent || roleOf(agent)==="founder" || !agent.accepting || !(agent.feishu_open_id || agent.password_hash) || (agent.presence || "online") !== "online") return;
+if (!inServiceHours()) return;
+if (!agent || roleOf(agent)==="founder" || !agent.accepting || !(agent.feishu_open_id || agent.password_hash) || agent.presence !== "online") return;
 const db = await getDb();
 const { count } = await db.from("support_sessions").select("id", { count: "exact", head: true })
 .eq("assigned_agent_id", agent.id).eq("human_status", "human");
@@ -387,6 +392,7 @@ return { ...sess, human_status: "closed", closed_by: by };
 const HUMAN_TIMEOUT_MS = 3 * 60 * 1000;
 async function checkHumanTimeout(sess: any) {
 if (!sess || sess.human_status !== "human") return sess;
+if (!inServiceHours()) { await enforceServiceHours(); return { ...sess, human_status: "closed", closed_by: "service_hours" }; }
 const assignedAt = sess.assigned_at ? Date.parse(sess.assigned_at) : 0;
 const lastVisitor = sess.last_visitor_at ? Date.parse(sess.last_visitor_at) : 0;
 const lastAgent = sess.last_agent_at ? Date.parse(sess.last_agent_at) : 0;
@@ -472,7 +478,7 @@ try { await (await getDb()).from("support_agents")
 const presenceM = text.match(/^(上线|忙碌|下线)$/);
 if (presenceM && senderAgent) {
 const presence = { "上线": "online", "忙碌": "busy", "下线": "offline" }[presenceM[1]];
-if(presence==="online"&&!inServiceHours()){if(feishuConfigured)await feishuSend("人工客服服务时间9:00-18:00，非时段不能上线，当前由小me接待。").catch(()=>{});return json({ok:true,matched:true,presence:"offline",serviceHours:false});}
+if(presence!=="offline"&&!inServiceHours()){if(feishuConfigured)await feishuSend("人工客服服务时间9:00-18:00，非时段不能上线，当前由小me接待。").catch(()=>{});return json({ok:true,matched:true,presence:"offline",serviceHours:false});}
 await (await getDb()).from("support_agents").update({ presence,
 last_seen_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", senderAgent.id);
 if (feishuConfigured) await feishuSend(`${ROLE_LABEL[roleOf(senderAgent)]}工号${senderAgent.agent_no} 状态已切换为${presenceM[1]}${presence === "online" ? "，开始接单" : presence === "busy" ? "，新会话不再分配给你" : "，用户转人工将排队/离线留言"}。`).catch(() => {});
@@ -604,6 +610,18 @@ if (agents.some((a: any) => a.feishu_open_id)) {
 if (feishuConfigured) await feishuSend("你还没绑定客服工号，回复不会送达用户。请让管理员在后台为你建工号并生成绑定码，在群里发「绑定客服 绑定码」完成绑定。").catch(() => {});
 return json({ ok: true, matched: false, unbound: true});
 }
+}
+if (sess && senderAgent && !inServiceHours()) {
+if (feishuConfigured) await feishuSend("人工客服服务时间9:00-18:00，非时段不能认领/接入/回复/结束会话，当前由小me接待，留言与工单工作时间优先处理。").catch(()=>{});
+return json({ok:true,matched:true,serviceHours:false});
+}
+if (sess && senderAgent && senderAgent.presence === "offline") {
+if (feishuConfigured) await feishuSend("你已下线，不能认领/接入/回复/结束会话。切到在线接单后才分配新会话，忙碌只能处理现有会话。").catch(()=>{});
+return json({ok:true,matched:true,presence:"offline"});
+}
+if (sess && senderAgent && !sess.assigned_agent_id && senderAgent.presence !== "online") {
+if (feishuConfigured) await feishuSend("忙碌状态不分配新会话，只能处理现有会话；认领新会话请先切到在线接单。").catch(()=>{});
+return json({ok:true,matched:true,presence:senderAgent.presence||"offline"});
 }
 // 接入/接管: 总经理/主管可直接接入任意会话; 见习客服只能认领未分配会话
 if (sess && senderAgent && /^(接入|接管|我来处理)$/.test(reply)) {
@@ -911,7 +929,7 @@ async function handleConsole(req:Request,path:string):Promise<Response>{
   if(await sha256((a.password_salt||"")+pw)!==a.password_hash) return json({error:"工号或密码不对"},401);
   const token=crypto.randomUUID()+crypto.randomUUID();
   await db.from("support_agent_sessions").insert({token_hash:await sha256(token),agent_id:a.id,expires_at:new Date(Date.now()+7*86400000).toISOString()});
-  const pres=inServiceHours()?"online":"offline";await db.from("support_agents").update({presence:pres,last_seen_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",a.id);
+  const pres="offline"; // 登录默认下线, 时段内手动上线接单await db.from("support_agents").update({presence:pres,last_seen_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",a.id);
   return json({ok:true,token,agent:agentPublic({...a,presence:pres}),roles:rolesPublic(),quickReplies:QUICK_REPLIES,serviceHours:inServiceHours()});
  }
  const me=await consoleAgent(req);
@@ -926,7 +944,7 @@ async function handleConsole(req:Request,path:string):Promise<Response>{
  if(path==="/console/presence"&&req.method==="POST"){
   const p=["online","busy","offline"].includes(b.presence)?b.presence:null;
   if(!p) return json({error:"状态不对"},400);
-  if(p==="online"&&!inServiceHours()) return json({error:"人工客服服务时间9:00-18:00，非时段不能上线，当前由小me接待",serviceHours:false},403);
+  if(p!=="offline"&&!inServiceHours()) return json({error:"人工客服服务时间9:00-18:00，非时段不能上线/忙碌，只能下线，当前由小me接待",serviceHours:false},403);
   await db.from("support_agents").update({presence:p,last_seen_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",me.id);
   if(p==="online") await assignNextQueued({...me,presence:p}).catch(()=>{});
   return json({ok:true,presence:p});
@@ -934,7 +952,7 @@ async function handleConsole(req:Request,path:string):Promise<Response>{
  if(path==="/console/heartbeat"&&req.method==="POST"){
   if(!inServiceHours()){await db.from("support_agents").update({presence:"offline",last_seen_at:new Date().toISOString()}).eq("id",me.id);return json({ok:true,presence:"offline",serviceHours:false});}
   await db.from("support_agents").update({last_seen_at:new Date().toISOString()}).eq("id",me.id);
-  return json({ok:true,presence:me.presence||"online",serviceHours:true});
+  return json({ok:true,presence:me.presence||"offline",serviceHours:true});
  }
  if(path==="/console/avatar"&&req.method==="POST"){
   const avatar=String(b.avatar||"");
@@ -953,7 +971,7 @@ async function handleConsole(req:Request,path:string):Promise<Response>{
   const visible=all.filter((a:any)=>a.id===me.id||rankOf(a)>rankOf(me)||
     (rankOf(me)===4&&sameGroup(me,a.id))||(rankOf(me)===6&&rankOf(a)<=4)||roleOf(me)==="founder");
   return json({ok:true,agents:visible.map(agentPublic),
-    transferTargets:all.filter((a:any)=>rankOf(a)>rankOf(me)&&(a.presence||"online")==="online").map(agentPublic)});
+    transferTargets:all.filter((a:any)=>rankOf(a)>rankOf(me)&&a.presence==="online").map(agentPublic)});
  }
  if(path==="/console/sessions"){
   let {data}=await db.from("support_sessions").select("*").in("human_status",["human","closed"]).order("created_at",{ascending:false}).limit(200);
@@ -981,9 +999,12 @@ async function handleConsole(req:Request,path:string):Promise<Response>{
   return json({ok:true,session:{code:s.code,nickname:s.nickname,contact:s.contact,humanStatus:s.human_status,agentNo:s.agent_no,mine:s.assigned_agent_id===me.id,assignedAgentId:s.assigned_agent_id,canReply:canReplySession(me,s),canTakeover:canTakeoverSession(me,s),canTransfer:canTransferSession(me,s),canClose:canCloseSession(me,s),qualityView:s.human_status!=="closed"&&!!s.assigned_agent_id&&s.assigned_agent_id!==me.id,closedBy:s.closed_by,closedAt:s.closed_at,customerNote:{tags:note?.tags||[],remark:note?.remark||''},rating:s.rating,closedBy:s.closed_by,duration:durationText(s)},messages:(msgs??[]).map((m:any)=>{const ma=amap.get(m.agent_id);return {...m,agentNo:m.agent_no||ma?.agent_no||null,agentRole:m.agent_role||(ma?roleOf(ma):null),agentAvatar:ma?avatarOf(ma):null,agentAvatarVersion:ma?.avatar_version||0};})});
  }
  if(path==="/console/reply"&&req.method==="POST"){
+  if(!inServiceHours()){await enforceServiceHours();return json({error:"人工客服服务时间9:00-18:00，非时段不能认领/接入/回复/结束会话，当前由小me接待",serviceHours:false},403);}
   const s=await sessByCode(b.code||""); if(!s) return json({error:"没找到会话"},404);
   if(s.human_status==="closed") return json({error:"会话已结束，不能回复"},409);
   if(!canReplySession(me,s)) return json({error:roleOf(me)==="founder"&&!s.assigned_agent_id?"创始人不参与自动分配，请先点接入再回复":"这个会话由其他客服接待，你只能质检旁听，回复不会送达"},403);
+  if(me.presence==="offline") return json({error:"你已下线，不能认领或回复会话，请先切到在线接单",presence:"offline"},403);
+  if(!s.assigned_agent_id&&me.presence!=="online") return json({error:"忙碌状态不分配新会话，只能处理现有会话；认领新会话请切到在线接单",presence:me.presence},403);
   let content=clean(b.content,1000);
   const q=content.match(/^\/?快捷([1-6])$/); if(q) content=QUICK_REPLIES[q[1]];
   content=maskSensitive(content).text; if(!content) return json({error:"消息不能为空"},400);
@@ -997,9 +1018,11 @@ async function handleConsole(req:Request,path:string):Promise<Response>{
   return json({ok:true,id:msg.id});
  }
  if(path==="/console/takeover"&&req.method==="POST"){
+  if(!inServiceHours()){await enforceServiceHours();return json({error:"人工客服服务时间9:00-18:00，非时段不能认领/接入/回复/结束会话，当前由小me接待",serviceHours:false},403);}
   const s=await sessByCode(b.code||""); if(!s) return json({error:"没找到会话"},404);
   if(s.human_status==="closed") return json({error:"会话已结束，不能接入"},409);
   if(s.assigned_agent_id===me.id) return json({error:"这个会话已经由你接待"},409);
+  if(me.presence!=="online") return json({error:"只有在线接单状态才能接入会话，忙碌/下线不能认领新会话",presence:me.presence||"offline"},403);
   await listAgents(); if(!canTakeoverSession(me,s)) return json({error:"强行接入必须比当前接待客服等级高（主管起），同级或低级不能接入"},403);
   const prev=s.assigned_agent_id?await sessionAgent(s):null;
   await db.from("support_sessions").update({human_status:"human",assigned_agent_id:me.id,agent_no:me.agent_no,assigned_at:new Date().toISOString(),closed_by:null,closed_at:null}).eq("id",s.id);
@@ -1009,12 +1032,14 @@ async function handleConsole(req:Request,path:string):Promise<Response>{
   return json({ok:true});
  }
  if(path==="/console/transfer"&&req.method==="POST"){
+  if(!inServiceHours()){await enforceServiceHours();return json({error:"人工客服服务时间9:00-18:00，非时段不能认领/接入/回复/结束会话，当前由小me接待",serviceHours:false},403);}
   const s=await sessByCode(b.code||""); if(!s) return json({error:"没找到会话"},404);
   if(s.human_status==="closed") return json({error:"会话已结束，不能转接"},409);
   if(!canTransferSession(me,s)) return json({error:"你不能转接他人会话（主管起可转任意会话）"},403);
   const target=(await listAgents()).find((a:any)=>a.agent_no===clean(b.agentNo,10));
   if(!target) return json({error:"目标工号不存在或已停用"},400);
   if(rankOf(target)<=rankOf(me)) return json({error:"不能同级或向下转接，只能转接比自己等级高的客服"},403);
+  if(target.presence!=="online") return json({error:"转接目标当前不是在线接单状态（忙碌/下线不分配新会话），请转给在线客服"},403);
   if(s.assigned_agent_id&&s.assigned_agent_id!==me.id&&rankOf(target)<=(AGENT_RANK[s.assigned_agent_id]||1))
    return json({error:"转接目标等级必须高于当前接待客服"},403);
   await db.from("support_sessions").update({human_status:"human",assigned_agent_id:target.id,agent_no:target.agent_no,assigned_at:new Date().toISOString(),closed_by:null,closed_at:null}).eq("id",s.id);
@@ -1024,7 +1049,9 @@ async function handleConsole(req:Request,path:string):Promise<Response>{
   return json({ok:true,agentNo:target.agent_no});
  }
  if(path==="/console/close"&&req.method==="POST"){
+  if(!inServiceHours()){await enforceServiceHours();return json({error:"人工客服服务时间9:00-18:00，非时段不能认领/接入/回复/结束会话，当前由小me接待",serviceHours:false},403);}
   const s=await sessByCode(b.code||""); if(!s) return json({error:"没找到会话"},404);
+  if(me.presence==="offline") return json({error:"你已下线，不能结束会话，请先切到在线接单或忙碌处理现有会话",presence:"offline"},403);
   if(!canCloseSession(me,s)) return json({error:"你不能结束他人会话（主管起可结束任意会话）"},403);
   await auditLog(me,"session_close","session",s.code,{});
   await closeHuman(s,"agent");
@@ -1290,7 +1317,7 @@ const { data: msg, error} = await (await getDb()).from("support_messages")
 .select("id,created_at").single();
 if (error) return json({ error: "发送失败"}, 500);
 await (await getDb()).from("support_sessions").update({ last_visitor_at: new Date().toISOString()}).eq("id", sess.id);
-await pushToFeishu(sess, content, msg.id);
+if (sess.human_status === "human" && inServiceHours()) await pushToFeishu(sess, content, msg.id); // 非时段留言只保存不推送飞书
 const autoT = await autoTicketFromMessage(sess, content).catch(() => null);
 return json({ ok: true, id: msg.id, feishuConfigured, ticketNo: autoT?.ticket_no || null});
 }
@@ -1324,13 +1351,18 @@ return json({ ok: true, messages: msgs, feishuConfigured,
 humanStatus: sess.human_status || "bot", agentNo: sess.agent_no || null,
 agentName: curAgent?.display_name || null, agentRole: curAgent ? roleOf(curAgent) : null,
 agentAvatar: curAgent ? avatarOf(curAgent) : null, agentAvatarVersion: curAgent?.avatar_version || 0, agentAvatars,
-rating: sess.rating ?? null, queuePosition: await queueInfo(sess), duration: sess.human_status === "human" ? durationText(sess) : null});
+rating: sess.rating ?? null, closedBy: sess.closed_by || null, serviceHours: inServiceHours(), queuePosition: await queueInfo(sess), duration: sess.human_status === "human" ? durationText(sess) : null});
 }
 
 if (path === "/human/start" && req.method === "POST") {
 const b = await req.json().catch(() => ({}));
-const sess = await getSession(clean(b.sessionCode, 20), clean(b.visitorSecret, 100));
+let sess = await getSession(clean(b.sessionCode, 20), clean(b.visitorSecret, 100));
 if (!sess) return json({ error: "会话无效，请刷新重试"}, 401);
+if (!inServiceHours()) {
+sess = await checkHumanTimeout(sess);
+await (await getDb()).from("support_messages").insert({ session_id: sess.id, sender: "system", content: SERVICE_HOURS_MSG });
+return json({ ok: true, agentNo: null, humanStatus: "bot", feishuConfigured, offline: true, serviceHours: false, message: SERVICE_HOURS_MSG });
+}
 if (sess.human_status === "human" && sess.agent_no) {
 const cur = await sessionAgent(sess);
 return json({ ok: true, agentNo: sess.agent_no, agentName: cur?.display_name || null, agentRole: cur ? roleOf(cur) : null, agentAvatar: cur ? avatarOf(cur) : null, agentAvatarVersion: cur?.avatar_version || 0, humanStatus: "human", feishuConfigured});
@@ -1384,6 +1416,7 @@ const b = await req.json().catch(() => ({}));
 const sess = await getSession(clean(b.sessionCode, 20), clean(b.visitorSecret, 100));
 if (!sess) return json({ error: "会话无效"}, 401);
 if (sess.human_status !== "closed") return json({ error: "对话结束后才能评分"}, 409);
+if (sess.closed_by === "service_hours") return json({ ok: true, skipped: true, serviceHours: false }); // 非时段自动结束不评分
 if (sess.rating) return json({ ok: true, alreadyRated: true, rating: sess.rating});
 if (b.skip === true) { // 跳过评价: 机器人推飞书未评价, 只推一次
 if (sess.rating_comment === "__skipped__") return json({ ok: true, skipped: true, already: true});

@@ -214,22 +214,24 @@ async function resetAvatar(){if(!confirm('恢复等级默认头像？'))return;
 async function login(){try{const d=await post('/console/login',{agentNo:$('agentNo').value.trim(),password:$('password').value});
  token=d.token;localStorage.setItem('aimely_cs_token',token);me=d.agent;quick=d.quickReplies||{};setRoles(d.roles);enter();}
  catch(e){$('loginMsg').textContent=e.message;}}
-async function boot(){if(!token)return;try{const d=await api('/console/me');me=d.agent;quick=d.quickReplies||{};setRoles(d.roles);enter();}
+async function boot(){if(!token)return;try{const d=await api('/console/me');me=d.agent;serviceHours=d.serviceHours!==false;quick=d.quickReplies||{};setRoles(d.roles);enter();}
  catch(e){token='';localStorage.removeItem('aimely_cs_token');}}
 function setRoles(r){roles=r||[];roleName={};for(const x of roles)roleName[x.key]=x.label;}
 const avatarSrc=a=>!a?'':a.startsWith('data:')?a:a+(a.includes('?')?'&':'?')+'v='+(me?.avatarVersion||4);
 function enter(){$('login').style.display='none';$('app').style.display='block';
  $('avatar').src=avatarSrc(me.avatar||('cs-avatars/cs_avatar_'+me.role+'_v4.png'));
  $('meName').textContent=me.displayName;const hb=$('hoursBar');if(hb){const h=new Date(new Date().toLocaleString('en-US',{timeZone:'Asia/Shanghai'})).getHours();hb.textContent=(h>=9&&h<18)?'人工客服服务时间 9:00-18:00 · 当前在服务时段':'人工客服服务时间 9:00-18:00 · 当前非时段，小me接待，客服不能上线，18:00自动下线';}$('mePlate').textContent=me.roleLabel;$('mePlate').style.setProperty('--pc',me.plateColor||'#64748b');
- $('meNo').textContent='工号 '+me.agentNo;$('presence').value=me.presence||'online';
+ $('meNo').textContent='工号 '+me.agentNo;$('presence').value=me.presence||'offline';applyServiceHours();
  $('permHint').textContent=me.roleLabel+' · '+(me.compensationDays==null?'补天数不限额':me.compensationDays?'补天数单次≤'+me.compensationDays+'天':'无补天数权限');
  $('quick').innerHTML=Object.entries(quick).map(([k,v])=>`<button title="${esc(v)}" onclick="useQuick('${k}')">快捷${k}</button>`).join('');
  renderManage();refreshAll();setInterval(()=>{loadSessions();if(cur)openSession(cur,true);},3000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadSessions();});if(window.Notification&&Notification.permission==='default')Notification.requestPermission();
- setInterval(loadStats,30000);post('/console/heartbeat').catch(()=>{});setInterval(()=>post('/console/heartbeat').catch(()=>{}),30000);
+ setInterval(loadStats,30000);const hb=()=>post('/console/heartbeat').then(d=>{serviceHours=d.serviceHours!==false;if(!serviceHours){me.presence='offline';applyServiceHours();}}).catch(()=>{});hb();setInterval(hb,30000);
  setInterval(()=>$('clock').textContent=new Date().toLocaleString('zh-CN',{hour12:false}),1000);}
 function useQuick(k){$('reply').value=quick[k]||'';$('reply').focus();}
 async function logout(){try{await post('/console/logout');}catch(e){}token='';localStorage.removeItem('aimely_cs_token');location.reload();}
-async function setPresence(){try{await post('/console/presence',{presence:$('presence').value});}catch(e){alert(e.message);}}
+let serviceHours=true;
+function applyServiceHours(){const sel=$('presence');[...sel.options].forEach(o=>{o.disabled=!serviceHours&&o.value!=='offline';});if(!serviceHours)sel.value='offline';sel.title=serviceHours?'在线接单才自动分配，忙碌只处理现有，下线不分配':'人工客服9:00-18:00，非时段只能下线';}
+async function setPresence(){const v=$('presence').value;try{await post('/console/presence',{presence:v});me.presence=v;}catch(e){alert(e.message);$('presence').value=me.presence||'offline';}}
 const titles={desk:'接待台',tickets:'工单中心',stats:'数据统计',manage:'管理中心'};
 function showView(v){for(const x of Object.keys(titles)){$('view-'+x).classList.toggle('on',x===v);$('nav-'+x).classList.toggle('on',x===v);}
  $('viewTitle').textContent=titles[v];if(v==='tickets')loadTickets();if(v==='stats')loadStats();if(v==='manage')renderManage();}

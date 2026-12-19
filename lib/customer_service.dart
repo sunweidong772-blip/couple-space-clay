@@ -231,7 +231,12 @@ class _State extends State<CustomerServicePage> {
       if (_agentRole != null) { await prefs.setString('cs_agent_role', _agentRole!); } else { await prefs.remove('cs_agent_role'); }
       // 客服在飞书结束了对话 -> 交回小me前先评分
       if (d['humanStatus'] == 'closed' && _humanMode) {
-        _enterRating();
+        if (d['closedBy'] == 'service_hours') {
+          // 非时段自动结束交回小me, 不评分
+          setState(() { _humanMode = false; _ratingMode = false; _agentNo = null; _agentRole = null; });
+        } else {
+          _enterRating();
+        }
         changed = true;
       }
       if (changed && mounted) {
@@ -262,12 +267,16 @@ class _State extends State<CustomerServicePage> {
     }
     if (!mounted) return;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('cs_human_mode', true);
+    await prefs.setBool('cs_human_mode', d?['serviceHours'] != false);
     setState(() {
       _sending = false;
       if (d == null || d['ok'] != true) {
         _msgs.add(_Msg('真人通道暂时没接上，留言会先保存；急事进官方 QQ 群 $aimelyOfficialGroup 哦',
             _Kind.system));
+      } else if (d['serviceHours'] == false) {
+        // 非客服时段: 不进人工, 小me接待+正式版提醒, 可留言/工单
+        _humanMode = false;
+        _msgs.add(_Msg('${d['message'] ?? '您好，人工客服工作时间为每日 9:00–18:00，非工作时间由智能客服小me接待。您的留言与工单将在工作时间优先处理，感谢理解。'}', _Kind.system));
       } else {
         _agentNo = (d['agentNo'] == null || '${d['agentNo']}' == 'null') ? null : '${d['agentNo']}';
         _agentName = (d['agentName'] == null || '${d['agentName']}' == 'null') ? null : '${d['agentName']}';
