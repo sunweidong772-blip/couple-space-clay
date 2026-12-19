@@ -5,6 +5,7 @@ name: Deploy studio support (官网客服)
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     paths:
       - 'supabase/studio_support.sql'
       - 'supabase/functions/studio-support/**'
@@ -24,7 +25,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 3.7.0
       - name: Run studio_support.sql via Management API
         run: |
           python3 - <<'PYEOF'

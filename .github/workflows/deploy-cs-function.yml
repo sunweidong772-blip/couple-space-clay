@@ -2,6 +2,7 @@ name: Deploy Aimely CS Edge Function
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     paths:
       - 'supabase/functions/aimely-cs/**'
       - '.github/workflows/deploy-cs-function.yml'
@@ -18,7 +19,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 3.7.0
       - name: Sync secrets if present
         run: |
           if [ -n "$WX_CS_APPID" ] && [ -n "$WX_CS_TOKEN" ] && [ -n "$WX_CS_AESKEY" ]; then

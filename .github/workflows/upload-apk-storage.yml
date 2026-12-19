@@ -5,6 +5,7 @@ name: Upload APK to Supabase Storage
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     paths: ['.github/workflows/upload-apk-storage.yml', 'docs/download/*.apk']
 jobs:
   upload:
@@ -17,7 +18,7 @@ jobs:
       - name: Create public bucket and upload APKs
         run: |
           python3 - <<'PYEOF'
-          import glob, json, os, urllib.request, urllib.error
+          import glob, json, os, re, urllib.request, urllib.error
           base = os.environ['SUPABASE_URL']
           key = os.environ['SUPABASE_SERVICE_ROLE_KEY']
           assert key, 'SUPABASE_SERVICE_ROLE_KEY secret missing'
@@ -31,7 +32,12 @@ jobs:
                   print('bucket create', r.status, r.read()[:200])
           except urllib.error.HTTPError as e:
               print('bucket create (may exist)', e.code, e.read()[:200])
-          for path in sorted(glob.glob('docs/download/*.apk')):
+          def ver_key(path):
+              m = re.search(r'v(\d+)\.(\d+)\.(\d+)\.apk$', path)
+              return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
+          apks = sorted(glob.glob('docs/download/*.apk'), key=ver_key)
+          print('found', len(apks), 'APKs, uploading only latest:', apks[-1] if apks else None)
+          for path in apks[-1:]:
               name = os.path.basename(path)
               data = open(path, 'rb').read()
               print(name, len(data), 'bytes')

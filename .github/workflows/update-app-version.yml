@@ -3,6 +3,7 @@ name: Update app_version in Supabase
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     paths: ['supabase/app_version.sql']
 jobs:
   update:

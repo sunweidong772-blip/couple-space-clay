@@ -2,6 +2,7 @@ name: Deploy update-reminder SQL to Supabase
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     paths: ['supabase/update_reminder.sql']
 jobs:
   deploy:
