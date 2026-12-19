@@ -290,11 +290,11 @@ async function loadTickets(){try{
 }catch(e){$('tickets').innerHTML='<tr><td>工单加载失败：'+esc(e.message)+'</td></tr>';}}
 async function updateTicket(i,status){const t=window._tickets[i];
  const note=prompt('处理说明（会同步给用户，可空）',t.resolution||'');if(note===null)return;
- const agentNo=prompt('负责客服工号（可空）',t.assigned_agent_no||'');if(agentNo===null)return;
  try{await rpc('admin_update_ticket',{p_ticket_no:t.ticket_no,p_status:status,p_priority:t.priority,
-  p_assigned_agent_no:agentNo.trim(),p_resolution:note.trim()});
+  p_assigned_agent_no:t.assigned_agent_no||'',p_resolution:note.trim()});
   $('ticketMsg').textContent=t.ticket_no+' 已更新为'+ticketStatusName[status];loadTickets();
- }catch(e){$('ticketMsg').textContent='更新失败：'+e.message;}}
+ }catch(e){const m=String(e.message||e);
+  $('ticketMsg').textContent='更新失败：'+(m.includes('AGENT_NOT_FOUND')?'负责客服工号不存在，请刷新后台再试':m.includes('NOT_ADMIN')?'没有管理员权限，请用管理员账号登录':m.includes('TICKET_NOT_FOUND')?'没找到这张工单，请刷新后台再试':m);}}
 
 function copyContact(i){const t=window._tickets[i];const v=t.contact_value||t.contact||'';
  navigator.clipboard.writeText(v);$('ticketMsg').textContent='已复制联系方式：'+v;}

@@ -499,3 +499,42 @@ set agent_no = a.agent_no,
     agent_role = case when a.role = 'gm' then 'founder' else coalesce(a.role, 'agent') end
 from public.support_agents a
 where m.agent_id = a.id and (m.agent_no is null or m.agent_role is null);
+
+-- 后台工单处理不依赖客服绑定: 管理员身份直接处理/已解决/关闭。
+-- 负责工号找不到时不报错、不阻断状态更新(保留原负责客服); 处理说明同步进用户会话。
+create or replace function public.admin_update_ticket(
+  p_ticket_no text, p_status text, p_priority text,
+  p_assigned_agent_no text, p_resolution text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare r public.support_tickets; aid uuid; status_cn text;
+begin
+  if not public._is_admin() then raise exception '没有管理员权限，请用管理员账号登录后台'; end if;
+  if coalesce(p_status,'open') not in ('open','processing','resolved','closed')
+    then raise exception '工单状态不对，请刷新后台再试'; end if;
+  if nullif(trim(coalesce(p_assigned_agent_no,'')),'') is not null then
+    select id into aid from public.support_agents where agent_no=trim(p_assigned_agent_no);
+    -- aid 为空(工号不存在/未绑定)时不阻断: 管理员直接处理, 保留原负责客服
+  end if;
+  update public.support_tickets set
+    status=coalesce(p_status,status),
+    priority=coalesce(nullif(p_priority,''),priority),
+    assigned_agent_id=coalesce(aid,assigned_agent_id),
+    resolution=coalesce(p_resolution,resolution),
+    first_response_at=coalesce(first_response_at,now()),
+    resolved_at=case when p_status in ('resolved','closed') then coalesce(resolved_at,now())
+                     when p_status in ('open','processing') then null else resolved_at end,
+    updated_at=now()
+  where ticket_no=trim(p_ticket_no) returning * into r;
+  if r.id is null then raise exception '没找到这张工单，请刷新后台再试'; end if;
+  status_cn := case r.status when 'open' then '待处理' when 'processing' then '处理中'
+                 when 'resolved' then '已解决' else '已关闭' end;
+  if r.session_id is not null then
+    insert into public.support_messages(session_id, sender, content)
+    values (r.session_id, 'system',
+      left('您的工单 '||r.ticket_no||' 状态更新为「'||status_cn||'」'
+           ||case when nullif(trim(coalesce(p_resolution,'')),'') is not null
+                  then '：'||trim(p_resolution) else '' end, 1000));
+  end if;
+  return jsonb_build_object('ok',true,'ticket_no',r.ticket_no,'status',r.status);
+end $$;
+grant execute on function public.admin_update_ticket(text,text,text,text,text) to authenticated;

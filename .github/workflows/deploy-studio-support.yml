@@ -40,6 +40,37 @@ jobs:
           with urllib.request.urlopen(req, timeout=60) as r:
               print(r.status, r.read()[:300])
           PYEOF
+      - name: E2E admin ticket update without agent binding
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, urllib.request
+          sql = """
+          do $$
+          declare admin_uid uuid; res jsonb;
+          begin
+            select u.id into admin_uid from public.admins a
+              join auth.users u on lower(u.email)=lower(a.email) limit 1;
+            if admin_uid is null then raise exception 'E2E_NO_ADMIN'; end if;
+            perform set_config('request.jwt.claims',
+              json_build_object('sub', admin_uid::text, 'role','authenticated')::text, true);
+            insert into public.support_tickets(ticket_no,type,title,status,source)
+            values ('T-99991231-E2E1','bug','E2E工单状态测试','open','admin')
+            on conflict (ticket_no) do update set status='open', resolution='';
+            res := public.admin_update_ticket('T-99991231-E2E1','resolved','normal','999999','E2E处理说明');
+            if res->>'status' <> 'resolved' then raise exception 'E2E_STATUS_FAIL %', res; end if;
+            delete from public.support_tickets where ticket_no='T-99991231-E2E1';
+          end $$;
+          select 'E2E_TICKET_OK' as result;
+          """
+          req = urllib.request.Request(
+              f"https://api.supabase.com/v1/projects/{os.environ['PROJECT_REF']}/database/query",
+              data=json.dumps({'query': sql}).encode(),
+              headers={'Authorization': f"Bearer {os.environ['SUPABASE_ACCESS_TOKEN']}",
+                       'Content-Type': 'application/json'}, method='POST')
+          with urllib.request.urlopen(req, timeout=60) as r:
+              body = r.read().decode(); print(r.status, body[:500])
+              assert 'E2E_TICKET_OK' in body
+          PYEOF
       - name: Sync Feishu secrets if present (names only in log)
         run: |
           args=""
