@@ -114,6 +114,18 @@ jobs:
               with urllib.request.urlopen(req,timeout=30) as r: return json.loads(r.read())
           try:
               login=call('/console/login',{'agentNo':'999901','password':pw}); token=login['token']
+              assert login['agent']['presence']=='offline', login  # 登录默认下线
+              if not login.get('serviceHours'):
+                  # 非时段: 不能上线/忙碌/回复/结束, 会话自动结束交回小me不评分
+                  import urllib.error
+                  for path,body in [('/console/presence',{'presence':'online'}),('/console/presence',{'presence':'busy'}),
+                                    ('/console/reply',{'code':'S-E2E001','content':'x'}),
+                                    ('/console/close',{'code':'S-E2E001'})]:
+                      try:
+                          call(path,body,token); raise AssertionError(path+' should 403 off-hours')
+                      except urllib.error.HTTPError as e: assert e.code==403,(path,e.code)
+                  print('E2E_CONSOLE_OFFHOURS_OK'); raise SystemExit(0)
+              call('/console/presence',{'presence':'online'},token)
               assert call('/console/me',None,token)['agent']['agentNo']=='999901'
               assert any(s['code']=='S-E2E001' for s in call('/console/sessions',None,token)['sessions'])
               call('/console/reply',{'code':'S-E2E001','content':'E2E回复'},token)
@@ -163,9 +175,22 @@ jobs:
                   with urllib.request.urlopen(req,timeout=30) as r: return r.status,json.loads(r.read())
               except urllib.error.HTTPError as e: return e.code,json.loads(e.read() or b'{}')
           def login(no):
-              st,d=call('/console/login',{'agentNo':no,'password':pw}); assert st==200,(no,d); return d['token']
+              st,d=call('/console/login',{'agentNo':no,'password':pw}); assert st==200,(no,d)
+              assert d['agent']['presence']=='offline',d
+              if d.get('serviceHours'): call('/console/presence',{'presence':'online'},d['token'])
+              return d['token']
           try:
               t={role:login(no) for no,role in roles}
+              import datetime
+              _h=(datetime.datetime.utcnow()+datetime.timedelta(hours=8)).hour
+              if not (9<=_h<18):
+                  # 非时段会话动作全拦截, 权限类接口仍验
+                  assert call('/console/reply',{'code':'S-E2E7LV','content':'x'},t['specialist'])[0]==403
+                  assert call('/console/takeover',{'code':'S-E2E7LV'},t['chief'])[0]==403
+                  assert call('/console/close',{'code':'S-E2E7LV'},t['chief'])[0]==403
+                  assert call('/console/announcements',None,t['agent'])[0]==403
+                  assert call('/console/export',None,t['director'])[0]==200
+                  print('E2E_SEVEN_LEVEL_OFFHOURS_OK'); raise SystemExit(0)
               # 普通: 不能标签/补天数/接入他人; 专员: 标签可,补天数不可
               assert call('/console/customer-note',{'code':'S-E2E7LV','tags':['x'],'remark':''},t['agent'])[0]==403
               assert call('/console/customer-note',{'code':'S-E2E7LV','tags':['E2E'],'remark':'备注'},t['specialist'])[0]==200
