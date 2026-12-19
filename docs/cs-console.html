@@ -116,6 +116,15 @@ button{white-space:nowrap}
  #auditBox{overflow-x:auto}#auditBox table{min-width:520px}
  .login-card{padding:26px 20px}
 }
+
+/* v3 redesign polish */
+.card,.col,.sess,button{transition:all .18s ease}
+.card{box-shadow:0 6px 24px rgba(15,28,46,.06);border-radius:16px}
+button:active{transform:scale(.97)} .sess:hover{transform:translateX(2px)}
+.msg{animation:slideIn .28s ease both}@keyframes slideIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.badge.q{animation:pulse 1.6s infinite}@keyframes pulse{0%,100%{opacity:1}50%{opacity:.55}}
+.plate{background:linear-gradient(135deg,var(--pc,#64748b),color-mix(in srgb,var(--pc,#64748b) 55%,#fff));border:1.5px solid #e5e7eb;box-shadow:inset 0 1px 0 rgba(255,255,255,.65),0 2px 6px rgba(15,28,46,.18);padding:2px 10px;letter-spacing:.04em}
+.stat{box-shadow:0 4px 16px rgba(15,28,46,.05)}
 </style></head><body>
 <div id="login"><div class="login-card"><h1>Aimely 客服工作台</h1><p>专业接待 · 工单 · 数据 · 权限留痕</p>
 <label>工号</label><input id="agentNo" inputmode="numeric" placeholder="如创始人 1314">
@@ -187,8 +196,8 @@ async function boot(){if(!token)return;try{const d=await api('/console/me');me=d
  catch(e){token='';localStorage.removeItem('aimely_cs_token');}}
 function setRoles(r){roles=r||[];roleName={};for(const x of roles)roleName[x.key]=x.label;}
 function enter(){$('login').style.display='none';$('app').style.display='block';
- $('avatar').src=(me.avatar||('cs-avatars/cs_avatar_'+me.role+'_v2.png'))+'?v=2';
- $('meName').textContent=me.displayName;$('mePlate').textContent=me.roleLabel;$('mePlate').style.background=me.plateColor||'#64748b';
+ $('avatar').src=(me.avatar||('cs-avatars/cs_avatar_'+me.role+'_v3.png'))+'?v=3';
+ $('meName').textContent=me.displayName;$('mePlate').textContent=me.roleLabel;$('mePlate').style.setProperty('--pc',me.plateColor||'#64748b');
  $('meNo').textContent='工号 '+me.agentNo;$('presence').value=me.presence||'online';
  $('permHint').textContent=me.roleLabel+' · '+(me.compensationDays==null?'补天数不限额':me.compensationDays?'补天数单次≤'+me.compensationDays+'天':'无补天数权限');
  $('quick').innerHTML=Object.entries(quick).map(([k,v])=>`<button title="${esc(v)}" onclick="useQuick('${k}')">快捷${k}</button>`).join('');
@@ -312,13 +321,13 @@ async function loadStats(){try{const d=await api('/console/stats');renderPromo(d
  ['今日均分',(d.avgRating??'—')+'（'+d.ratingCount+'评）'],['我的累计均分',(d.myAvgRating??'—')+'（'+d.myRatingCount+'评）']]
  .map(x=>`<div class="stat"><b>${x[1]}</b><span>${x[0]}</span></div>`).join('');
  $('agentTable').innerHTML=d.agents.length?'<tr><th>工号</th><th>等级</th><th>状态</th><th>今日</th><th>累计</th><th>均分</th></tr>'+
-  d.agents.map(a=>`<tr><td data-label="工号">${esc(a.agentNo)}</td><td data-label="等级"><span class="plate" style="background:${esc(a.plateColor||'#64748b')}">${esc(a.roleLabel)}</span></td><td data-label="状态">${esc(a.presence)}</td><td data-label="今日接待">${a.todaySessions}</td><td data-label="累计接待">${a.totalSessions}</td><td data-label="均分">${a.avgRating??'—'}（${a.ratingCount}评）</td></tr>`).join('')
+  d.agents.map(a=>`<tr><td data-label="工号">${esc(a.agentNo)}</td><td data-label="等级"><span class="plate" style="--pc:${esc(a.plateColor||'#64748b')}">${esc(a.roleLabel)}</span></td><td data-label="状态">${esc(a.presence)}</td><td data-label="今日接待">${a.todaySessions}</td><td data-label="累计接待">${a.totalSessions}</td><td data-label="均分">${a.avgRating??'—'}（${a.ratingCount}评）</td></tr>`).join('')
   :'<tr><td class="mut">你的等级只看自己的数据（高级专员看本组，主管起看全部）</td></tr>';
  $('roleLogs').innerHTML=d.roleChanges.map(l=>`<p>${esc((l.createdAt||'').slice(0,16).replace('T',' '))} 工号 ${esc(l.agentNo)}：${esc(l.fromLabel)} → ${esc(l.toLabel)}</p>`).join('')||'<p class="mut">暂无等级变更</p>';}
  catch(e){$('statBox').textContent=e.message;}}
 function renderManage(){const r=me.rank;let h='';
  h+=`<div class="card"><h3>我的权限 · ${esc(me.roleLabel)}</h3><p class="mut">七级：普通客服 → 客服专员 → 高级专员 → 主管 → 首席客服 → 总监 → 创始人。所有敏感操作服务端校验并留痕。</p>
- <div>${roles.map(x=>`<span class="plate" style="background:${esc(x.plateColor||'#64748b')};margin-right:6px">${esc(x.label)}${x.compensationDays==null?' · 不限额':x.compensationDays?' · ≤'+x.compensationDays+'天':''}</span>`).join('')}</div></div>`;
+ <div>${roles.map(x=>`<span class="plate" style="--pc:${esc(x.plateColor||'#64748b')};margin-right:6px">${esc(x.label)}${x.compensationDays==null?' · 不限额':x.compensationDays?' · ≤'+x.compensationDays+'天':''}</span>`).join('')}</div></div>`;
  if(r===4)h+=`<div class="card"><h3>本组客服（主管只读）</h3><p class="mut">你只能看本组客服与接待数据（数据统计页），账号创建/停用/改等级由总监起处理。</p><div id="groupAgents" class="mut">加载中…</div></div>`;
  if(r>=3)h+=`<div class="card"><h3>投诉受理 / 退款回收 / 补天数</h3>
  <p class="mut">你的单次额度：${me.compensationDays==null?'不限':me.compensationDays+' 天'}。超额请转主管以上。</p>

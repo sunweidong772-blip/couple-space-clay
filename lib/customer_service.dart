@@ -652,15 +652,15 @@ class _State extends State<CustomerServicePage> {
       '普通客服';
   String get _roleLabel => _roleLabelOf(_agentRole);
   String _humanAvatarOf(String? role) => const {
-        'founder': 'assets/cs_avatar_founder_v2.png',
-        'director': 'assets/cs_avatar_director_v2.png',
-        'chief': 'assets/cs_avatar_chief_v2.png',
-        'supervisor': 'assets/cs_avatar_supervisor_v2.png',
-        'senior_specialist': 'assets/cs_avatar_senior_specialist_v2.png',
-        'specialist': 'assets/cs_avatar_specialist_v2.png',
-        'agent': 'assets/cs_avatar_agent_v2.png',
+        'founder': 'assets/cs_avatar_founder_v3.png',
+        'director': 'assets/cs_avatar_director_v3.png',
+        'chief': 'assets/cs_avatar_chief_v3.png',
+        'supervisor': 'assets/cs_avatar_supervisor_v3.png',
+        'senior_specialist': 'assets/cs_avatar_senior_specialist_v3.png',
+        'specialist': 'assets/cs_avatar_specialist_v3.png',
+        'agent': 'assets/cs_avatar_agent_v3.png',
       }[_roleKeyOf(role)] ??
-      'assets/cs_avatar_agent_v2.png';
+      'assets/cs_avatar_agent_v3.png';
   String get _humanAvatar => _humanAvatarOf(_agentRole);
 
   Widget _avatar(_Kind kind, double size, {String? role}) {
@@ -705,9 +705,22 @@ class _State extends State<CustomerServicePage> {
       Container(
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
         decoration: BoxDecoration(
-            color: _plateColorOf(role),
+            gradient: LinearGradient(colors: [
+              _plateColorOf(role),
+              Color.lerp(_plateColorOf(role), Colors.white, .38)!,
+              _plateColorOf(role),
+            ]),
             borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: Colors.white, width: 1.6)),
+            border: Border.all(
+                color: _roleKeyOf(role) == 'founder'
+                    ? const Color(0xFFFFD700)
+                    : _roleKeyOf(role) == 'director' || _roleKeyOf(role) == 'chief'
+                        ? const Color(0xFFE5C07B)
+                        : Colors.white,
+                width: _roleKeyOf(role) == 'founder' ? 2.2 : 1.6),
+            boxShadow: const [
+              BoxShadow(color: Color(0x33000000), blurRadius: 4, offset: Offset(0, 2))
+            ]),
         child: Text(_roleLabelOf(role),
             style: TextStyle(
                 fontFamily: 'ZCOOLKuaiLe',

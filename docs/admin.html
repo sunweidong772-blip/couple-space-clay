@@ -237,7 +237,7 @@ async function unbanUser(i){const x=window._users[i];
 async function loadAgents(){try{
  const r=await rpc('admin_list_agents');window._agents=r.agents;
  $('agents').innerHTML='<tr><th>工号</th><th>姓名</th><th>权限</th><th>飞书绑定</th><th>后台密码</th><th>状态</th><th>在接/上限</th><th>累计会话</th><th>评分</th><th>最近活跃</th><th>操作</th></tr>'+
-  r.agents.map((a,i)=>`<tr><td><img src="cs-avatars/cs_avatar_${({founder:'founder',director:'director',chief:'chief',supervisor:'supervisor',senior_specialist:'senior_specialist',specialist:'specialist',agent:'agent',senior:'senior_specialist',gm:'founder'})[a.role]||'agent'}.png" style="width:34px;height:34px;border-radius:50%;vertical-align:middle;margin-right:6px" alt=""> <b>${esc(a.agent_no)}</b></td><td>${esc(a.display_name)}</td><td>${({founder:'创始人',director:'总监',chief:'首席客服',supervisor:'主管',senior_specialist:'高级专员',specialist:'客服专员',agent:'普通客服',senior:'高级专员'})[a.role]||a.role}</td>
+  r.agents.map((a,i)=>`<tr><td><img src="cs-avatars/cs_avatar_${({founder:'founder',director:'director',chief:'chief',supervisor:'supervisor',senior_specialist:'senior_specialist',specialist:'specialist',agent:'agent',senior:'senior_specialist',gm:'founder'})[a.role]||'agent'}_v3.png" style="width:34px;height:34px;border-radius:50%;vertical-align:middle;margin-right:6px" alt=""> <b>${esc(a.agent_no)}</b></td><td>${esc(a.display_name)}</td><td>${({founder:'创始人',director:'总监',chief:'首席客服',supervisor:'主管',senior_specialist:'高级专员',specialist:'客服专员',agent:'普通客服',senior:'高级专员'})[a.role]||a.role}</td>
    <td>${a.feishu_open_id?'已绑定':'未绑定'+(a.has_bind_code?'（绑定码已生成）':'')}</td>
    <td>${a.has_password?'已设置':'未设置'}</td>
    <td>${a.status==='active'?({online:'在线接单',busy:'忙碌',offline:'下线'})[a.presence||'online']+(a.accepting?'':'·暂停接单'):'已停用'}</td>
