@@ -9403,12 +9403,12 @@ class BenefitsPage extends StatelessWidget {
                 ],
               ),
               child: Stack(children: [
-                // 奶油裱花波浪边, 预览卡也带奶油风
+                // 顶部细奶盖小波浪, 预览卡也带轻奶油风
                 Positioned(
-                  top: -8, left: -6, right: -6, height: 13,
+                  top: -8, left: -6, right: -6, height: 8,
                   child: CustomPaint(
                       painter: CreamWavePainter(
-                          color: Colors.white.withValues(alpha: 0.9))),
+                          color: Colors.white.withValues(alpha: 0.7))),
                 ),
                 Column(mainAxisSize: MainAxisSize.min, children: [
                   if (asset != null)

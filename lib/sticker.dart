@@ -128,22 +128,6 @@ class CuteBackground extends StatelessWidget {
         child: Stack(
           children: [
             const Positioned.fill(child: CustomPaint(painter: _DecoPainter())),
-            if (!AimelyPalette.official) ...[
-              // 奶油裱花: 屏幕上沿滴落波浪 + 下沿奶盖波浪
-              Positioned(
-                top: 0, left: 0, right: 0, height: 26,
-                child: CustomPaint(
-                    painter: CreamWavePainter(
-                        color: Colors.white.withValues(alpha: 0.8))),
-              ),
-              Positioned(
-                bottom: 0, left: 0, right: 0, height: 24,
-                child: CustomPaint(
-                    painter: CreamWavePainter(
-                        color: Colors.white.withValues(alpha: 0.7),
-                        flip: true)),
-              ),
-            ],
             child,
           ],
         ),
@@ -175,7 +159,7 @@ class _DecoPainter extends CustomPainter {
     if (!AimelyPalette.official) {
       // 云朵奶盖: 给云朵加一圈可可棕奶油旋纹
       final swirl = Paint()
-        ..color = cuteCocoa.withValues(alpha: 0.20)
+        ..color = cuteCocoa.withValues(alpha: 0.14)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2.4
         ..strokeCap = StrokeCap.round;
@@ -248,8 +232,8 @@ class CuteCard extends StatelessWidget {
         ),
       );
     }
-    // 吉祥物主题奶油风: 卡片像奶油蛋糕层——奶油白打底轻染主色,
-    // 顶边一层奶油裱花波浪, 描边奶油白, 阴影带一点淡奶黄
+    // 吉祥物主题轻奶油风: 奶油白打底轻染主色, 卡片顶部一条细奶盖小波浪点缀,
+    // 柔和细描边, 阴影带一点淡奶黄; 不做整圈厚裱花边
     final base = Color.lerp(
         Color.lerp(color ?? Colors.white, cuteCream, 0.38)!,
         AimelyPalette.accentSoft, 0.14)!;
@@ -261,7 +245,7 @@ class CuteCard extends StatelessWidget {
           colors: [base.withValues(alpha: 0.97), Color.lerp(base, cuteCream, 0.55)!],
         ),
         borderRadius: BorderRadius.circular(32),
-        border: Border.all(color: Colors.white, width: 2.5),
+        border: Border.all(color: Colors.white, width: 2),
         boxShadow: [
           BoxShadow(
               color: Color.lerp(cutePink, cuteCreamDeep, 0.35)!
@@ -274,10 +258,10 @@ class CuteCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(30),
         child: Stack(children: [
           Positioned(
-            top: 0, left: 0, right: 0, height: 15,
+            top: 0, left: 0, right: 0, height: 9,
             child: CustomPaint(
                 painter: CreamWavePainter(
-                    color: Colors.white.withValues(alpha: 0.75))),
+                    color: Colors.white.withValues(alpha: 0.55))),
           ),
           Padding(padding: padding ?? const EdgeInsets.all(18), child: child),
         ]),
