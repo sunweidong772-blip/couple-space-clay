@@ -798,7 +798,7 @@ class _State extends State<CustomerServicePage> {
                           Flexible(child: FittedBox(
                             fit: BoxFit.scaleDown,
                             alignment: Alignment.centerLeft,
-                            child: Text(human ? (_agentNo == null ? '等待客服接入中' : '$_roleLabel·工号$_agentNo·正在为您服务') : '在线 · 秒回哦', maxLines: 1, softWrap: false,
+                            child: Text(human ? (_agentNo == null ? '等待客服接入中' : '$_roleLabel·工号$_agentNo·正在为您服务') : '在线 · 智能接待中', maxLines: 1, softWrap: false,
                                 style: TextStyle(
                                     fontFamily: 'ZCOOLKuaiLe',
                                     fontSize: 14,
