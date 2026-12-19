@@ -511,6 +511,15 @@ begin
   if not public._is_admin() then raise exception '没有管理员权限，请用管理员账号登录后台'; end if;
   if coalesce(p_status,'open') not in ('open','processing','resolved','closed')
     then raise exception '工单状态不对，请刷新后台再试'; end if;
+  select * into r from public.support_tickets where ticket_no=trim(p_ticket_no);
+  if r.id is null then raise exception '没找到这张工单，请刷新后台再试'; end if;
+  if not ((r.status='open' and p_status in ('processing','resolved','closed'))
+       or (r.status='processing' and p_status in ('resolved','closed'))
+       or (r.status='resolved' and p_status='closed')) then
+    raise exception '%', case when r.status='closed' then '工单已关闭，是终态，不能再变更状态'
+      when r.status='resolved' then '工单已解决，只能关闭，不能退回处理中'
+      else '工单当前状态不能这样变更' end;
+  end if;
   if nullif(trim(coalesce(p_assigned_agent_no,'')),'') is not null then
     select id into aid from public.support_agents where agent_no=trim(p_assigned_agent_no);
     -- aid 为空(工号不存在/未绑定)时不阻断: 管理员直接处理, 保留原负责客服

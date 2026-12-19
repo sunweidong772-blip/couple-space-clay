@@ -977,6 +977,8 @@ async function handleConsole(req:Request,path:string):Promise<Response>{
   if(!canAccessTicket(me,t)) return json({error:"这个工单由其他客服负责"},403);
   const status=["open","processing","resolved","closed"].includes(b.status)?b.status:null;
   if(!status) return json({error:"状态不对"},400);
+  const FLOW:Record<string,string[]>={open:["processing","resolved","closed"],processing:["resolved","closed"],resolved:["closed"],closed:[]};
+  if(!(FLOW[t.status]||[]).includes(status)) return json({error:t.status==="closed"?"工单已关闭，是终态，不能再变更状态":t.status==="resolved"?"工单已解决，只能关闭，不能退回处理中":"工单当前状态不能这样变更"},409);
   if(t.locked_by&&t.locked_by!==me.id&&rankOf(me)<4) return json({error:"工单已被其他客服锁定处理"},409);
   const note=clean(b.resolution,1000);
   await auditLog(me,"ticket_update","ticket",t.ticket_no,{status});
@@ -1000,6 +1002,7 @@ async function handleConsole(req:Request,path:string):Promise<Response>{
   const {data:t}=await db.from("support_tickets").select("*").eq("ticket_no",clean(b.ticketNo,30)).maybeSingle();
   if(!t) return json({error:"没找到工单"},404);
   if(!canAccessTicket(me,t)) return json({error:"该工单不在你的处理范围内"},403);
+  if(!["open","processing"].includes(t.status)) return json({error:t.status==="closed"?"工单已关闭，是终态，不能再认领":"工单已解决，不能再认领，只能关闭"},409);
   if(t.locked_by&&t.locked_by!==me.id&&rankOf(me)<4) return json({error:"工单已被其他客服锁定"},409);
   await db.from("support_tickets").update({assigned_agent_id:t.assigned_agent_id||me.id,locked_by:me.id,locked_at:new Date().toISOString(),status:t.status==="open"?"processing":t.status,updated_at:new Date().toISOString()}).eq("id",t.id);
   await auditLog(me,"ticket_claim","ticket",t.ticket_no,{});

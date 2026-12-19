@@ -299,9 +299,9 @@ async function loadTickets(){try{
    <button onclick="emailTicket(${i})" style="background:#4a90d9">编辑邮件直发</button></td>
    <td>${esc(t.assigned_agent_no||'—')}</td><td>${(t.created_at||'').slice(0,16).replace('T',' ')}</td>
    <td style="white-space:nowrap">
-   <button onclick="updateTicket(${i},'processing')">处理中</button>
-   <button onclick="updateTicket(${i},'resolved')" style="background:#3fa97c">已解决</button>
-   <button onclick="updateTicket(${i},'closed')" style="background:#b08d9c">关闭</button></td></tr>`).join('')
+   ${t.status==='closed'?'<span class="dim">已关闭（终态）</span>':`<button onclick="updateTicket(${i},'processing')" ${t.status==='open'?'':'disabled'}>处理中</button>
+   <button onclick="updateTicket(${i},'resolved')" style="background:#3fa97c" ${['open','processing'].includes(t.status)?'':'disabled'}>已解决</button>
+   <button onclick="updateTicket(${i},'closed')" style="background:#b08d9c">关闭</button>`}</td></tr>`).join('')
   ||'<tr><td colspan="9">暂无工单</td></tr>';
 }catch(e){$('tickets').innerHTML='<tr><td>工单加载失败：'+esc(e.message)+'</td></tr>';}}
 async function updateTicket(i,status){const t=window._tickets[i];

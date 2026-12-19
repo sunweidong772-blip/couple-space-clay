@@ -262,7 +262,7 @@ async function loadTickets(){try{const d=await api('/console/tickets');window._t
  <td data-label="状态"><div>${t.overdue?'<span class="overdue">已超时</span><br>':''}${tStatus[t.status]||esc(t.status)}</div></td>
  <td data-label="用户/联系"><div>${esc(t.nickname)}<div class="mut">${esc(t.contactType)} ${esc(t.contactValue||t.contact)}</div></div></td>
  <td data-label="负责/锁定"><div>${esc(t.assignedAgentNo||'—')}${t.lockedByNo?'<div class="mut">锁定 '+esc(t.lockedByNo)+'</div>':''}</div></td>
- <td data-label="处理"><button onclick="claimTicket(${i})">认领锁定</button> ${['processing','resolved','closed'].map(s=>`<button onclick="updateTicket(${i},'${s}')">${tStatus[s]}</button>`).join(' ')}</td></tr>`).join('')
+ <td data-label="处理">${t.status==='closed'?'<span class="mut">已关闭（终态）</span>':`<button onclick="claimTicket(${i})" ${['resolved'].includes(t.status)?'disabled':''}>认领锁定</button> ${['processing','resolved','closed'].map(s=>`<button onclick="updateTicket(${i},'${s}')" ${({open:['processing','resolved','closed'],processing:['resolved','closed'],resolved:['closed']}[t.status]||[]).includes(s)?'':'disabled'}>${tStatus[s]}</button>`).join(' ')}`}</td></tr>`).join('')
  ||'<tr><td colspan="7" class="mut">暂无工单</td></tr>';}
  catch(e){$('ticketMsg').textContent=e.message;}}
 async function claimTicket(i){const t=window._tickets[i];try{await post('/console/ticket/claim',{ticketNo:t.ticketNo});
