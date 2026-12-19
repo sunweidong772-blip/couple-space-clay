@@ -34,8 +34,20 @@ class _Mqtt {
   WebSocketChannel? _ch;
   StreamSubscription? _sub;
   Timer? _ping;
+  Timer? _connTimeout;
   String _topic = '';
+  String _room = '';
+  String _clientId = '';
+  int _brokerIdx = 0;
+  bool _connacked = false;
+  bool _closed = false;
   final List<int> _buf = [];
+  // 双节点: 国内节点连不上自动切全球节点 (旧版只连 broker-cn,
+  // WSS 挂住不报错就永远「正在连接同步服务器」)
+  static const _brokers = [
+    'wss://broker-cn.emqx.io:8084/mqtt',
+    'wss://broker.emqx.io:8084/mqtt',
+  ];
 
   static List<int> _encLen(int n) {
     final out = <int>[];
@@ -58,32 +70,70 @@ class _Mqtt {
       Uint8List.fromList([type, ..._encLen(payload.length), ...payload]);
 
   void connect(String room, String clientId) {
-    close();
-    _topic = 'xfk-couple-watch/$room';
+    _room = room;
+    _clientId = clientId;
+    _brokerIdx = 0;
+    _closed = false;
+    _tryConnect();
+  }
+
+  void _tryConnect() {
+    _connTimeout?.cancel();
+    _ping?.cancel();
+    _sub?.cancel();
+    try { _ch?.sink.close(); } catch (_) {}
+    _ch = null;
+    _connacked = false;
+    _topic = 'xfk-couple-watch/$_room';
     _buf.clear();
     try {
       _ch = WebSocketChannel.connect(
-        Uri.parse('wss://broker-cn.emqx.io:8084/mqtt'),
+        Uri.parse(_brokers[_brokerIdx]),
         protocols: ['mqtt'],
       );
     } catch (_) {
-      onStatus(false);
+      _failover();
       return;
     }
     _sub = _ch!.stream.listen(
       (data) {
         if (data is List<int>) _feed(data);
       },
-      onError: (_) => onStatus(false),
-      onDone: () => onStatus(false),
+      onError: (_) => _failover(),
+      onDone: () => _failover(),
     );
-    final vh = [..._encStr('MQTT'), 4, 2, 0, 60]; // v3.1.1, clean session, keepalive 60
-    _ch!.sink.add(_packet(0x10, [...vh, ..._encStr(clientId)]));
+    final vh = [..._encStr('MQTT'), 4, 2, 0, 60];
+    try {
+      _ch!.sink.add(_packet(0x10, [...vh, ..._encStr(_clientId)]));
+    } catch (_) {
+      _failover();
+      return;
+    }
+    // 连接超时: 8秒没 CONNACK 就切下一个节点, 两个都失败报断开触发重试
+    _connTimeout = Timer(const Duration(seconds: 8), () {
+      if (!_connacked && !_closed) _failover();
+    });
     _ping = Timer.periodic(const Duration(seconds: 30), (_) {
       try {
         _ch?.sink.add(Uint8List.fromList([0xC0, 0x00]));
       } catch (_) {}
     });
+  }
+
+  void _failover() {
+    if (_closed) return;
+    if (_connacked) {
+      // 已连上后断线: 直接报断开, 页面自动重连
+      _connacked = false;
+      onStatus(false);
+      return;
+    }
+    _brokerIdx++;
+    if (_brokerIdx < _brokers.length) {
+      _tryConnect();
+    } else {
+      onStatus(false);
+    }
   }
 
   void _feed(List<int> data) {
@@ -110,6 +160,8 @@ class _Mqtt {
 
   void _handle(int type, List<int> p) {
     if (type == 0x20) {
+      _connacked = true;
+      _connTimeout?.cancel();
       // CONNACK -> SUBSCRIBE
       _ch?.sink.add(_packet(0x82, [0, 1, ..._encStr(_topic), 1]));
       onStatus(true);
@@ -151,6 +203,8 @@ class _Mqtt {
   }
 
   void close() {
+    _closed = true;
+    _connTimeout?.cancel();
     _ping?.cancel();
     _sub?.cancel();
     try {
@@ -225,6 +279,8 @@ class _WatchPageState extends State<WatchPage> {
 
   _Mqtt? _mqtt;
   bool _connected = false;
+  bool _connectFailed = false;
+  int _connectAttempts = 0;
   bool _partnerOnline = false;
   DateTime? _partnerSeen;
 
@@ -283,12 +339,18 @@ class _WatchPageState extends State<WatchPage> {
     if (room.isEmpty) return;
     setState(() {
       _connected = false;
+      _connectFailed = false;
+      _connectAttempts++;
       _partnerOnline = false;
     });
     _mqtt?.close();
     _mqtt = _Mqtt(onMessage: _onRemote, onStatus: (ok) {
       if (!mounted) return;
-      setState(() => _connected = ok);
+      setState(() {
+        _connected = ok;
+        _connectFailed = !ok;
+        if (ok) _connectAttempts = 0;
+      });
       if (ok) {
         _reconnect?.cancel();
         _mqtt?.publish({'type': 'hello', 'from': _myId, 'name': widget.me});
@@ -630,10 +692,17 @@ class _WatchPageState extends State<WatchPage> {
                           ? (_partnerOnline
                               ? '已连接 · ${widget.ta} 也在看'
                               : '已连接 · 等 ${widget.ta} 打开一起看片自动进来')
-                          : '正在连接同步服务器…',
+                          : _connectFailed
+                              ? '同步服务器连接失败，5秒后自动重试（第 $_connectAttempts 次）'
+                              : '正在连接同步服务器…',
                       style: TextStyle(color: _subInk, fontSize: 12),
                     ),
                   ),
+                  if (!_connected)
+                    TextButton(
+                      onPressed: _joinRoom,
+                      child: const Text('立即重试'),
+                    ),
                 ],
                 ),
               ),
