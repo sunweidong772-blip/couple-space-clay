@@ -706,21 +706,23 @@ class _State extends State<CustomerServicePage> {
         ? (agentNo != null ? _avatarByNo[agentNo] : null) ?? avatar
         : null;
     final bytes = _avatarBytes(custom);
-    // 最外圈白色描边 + 等级色内圈(照东东截图)
-    return Container(
+    // 手绘贴纸框: 最外圈白色描边 + 深色粗描边(东东确认手绘风); 自传头像同样套框
+    return Transform.rotate(
+      angle: kind == _Kind.human ? -0.02 : 0,
+      child: Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
           shape: BoxShape.circle,
           color: Colors.white,
-          border: Border.all(color: Colors.white, width: size * 0.07),
-          boxShadow: const [BoxShadow(color: Color(0x22000000), blurRadius: 4, offset: Offset(0, 1))]),
+          border: Border.all(color: Colors.white, width: size * 0.08),
+          boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 4, offset: Offset(0, 1))]),
       child: Container(
         decoration: BoxDecoration(
             shape: BoxShape.circle,
             border: Border.all(
-                color: kind == _Kind.human ? _plateColorOf(role) : cuteInk,
-                width: kind == _Kind.human ? size * 0.07 : 2)),
+                color: const Color(0xFF4A2C2A),
+                width: kind == _Kind.human ? size * 0.055 : 2)),
         child: ClipOval(
           child: Container(
               color: Colors.white,
@@ -731,10 +733,11 @@ class _State extends State<CustomerServicePage> {
                           ? _humanAvatarOf(role)
                           : 'assets/cs_xiaome_avatar.png',
                       fit: BoxFit.cover)))),
+      ),
     );
   }
 
-  // 等级名牌: 头像下方等级色纯色胶囊白字(照东东截图一对一)
+  // 等级名牌: 手绘风胶囊(粗深色描边+白色外框+微倾斜, 东东确认); 自传头像后名牌不变
   Color _plateColorOf(String? role) => const {
         'founder': Color(0xFFE8A812),
         'director': Color(0xFF1E3A5F),
@@ -753,20 +756,37 @@ class _State extends State<CustomerServicePage> {
     return Column(mainAxisSize: MainAxisSize.min, children: [
       _avatar(kind, size, role: role, avatar: avatar, agentNo: agentNo),
       const SizedBox(height: 4),
-      Container(
-        padding: EdgeInsets.symmetric(
-            horizontal: size >= 50 ? 12 : 9, vertical: size >= 50 ? 3 : 2),
-        decoration: BoxDecoration(
-            color: _plateColorOf(role),
-            border: Border.all(color: Colors.white, width: 3),
-            boxShadow: const [BoxShadow(color: Color(0x22000000), blurRadius: 4, offset: Offset(0, 1))],
-            borderRadius: BorderRadius.circular(999)),
-        child: Text(_roleLabelOf(role),
-            style: TextStyle(
-                fontFamily: 'ZCOOLKuaiLe',
-                fontSize: size >= 50 ? 12.5 : 10.5,
-                height: 1.15,
-                color: Colors.white)),
+      Transform.rotate(
+        angle: -0.025,
+        child: Container(
+          padding: const EdgeInsets.all(2.5),
+          decoration: BoxDecoration(
+              color: Colors.white,
+              boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 4, offset: Offset(0, 1))],
+              borderRadius: const BorderRadius.only(
+                  topLeft: Radius.elliptical(999, 22),
+                  topRight: Radius.elliptical(999, 18),
+                  bottomLeft: Radius.elliptical(999, 18),
+                  bottomRight: Radius.elliptical(999, 22))),
+          child: Container(
+            padding: EdgeInsets.symmetric(
+                horizontal: size >= 50 ? 12 : 9, vertical: size >= 50 ? 3 : 2),
+            decoration: BoxDecoration(
+                color: _plateColorOf(role),
+                border: Border.all(color: const Color(0xFF4A2C2A), width: 2.2),
+                borderRadius: const BorderRadius.only(
+                    topLeft: Radius.elliptical(999, 20),
+                    topRight: Radius.elliptical(999, 16),
+                    bottomLeft: Radius.elliptical(999, 16),
+                    bottomRight: Radius.elliptical(999, 20))),
+            child: Text(_roleLabelOf(role),
+                style: TextStyle(
+                    fontFamily: 'ZCOOLKuaiLe',
+                    fontSize: size >= 50 ? 12.5 : 10.5,
+                    height: 1.15,
+                    color: Colors.white)),
+          ),
+        ),
       ),
     ]);
   }

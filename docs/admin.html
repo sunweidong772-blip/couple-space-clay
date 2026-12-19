@@ -8,7 +8,8 @@ input,textarea,select{width:100%;padding:10px;border:1px solid #f0c9d6;border-ra
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
 .stat{background:#ffe3ec;border-radius:16px;padding:14px;text-align:center}.stat b{font-size:26px;display:block}
 table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px;border-bottom:1px solid #f6e3ea;text-align:left}
-.warn{color:#d81b60;font-weight:800}.dim{color:#b08d9c}img{width:110px;height:110px;object-fit:cover;border-radius:12px}</style></head><body>
+.warn{color:#d81b60;font-weight:800}.dim{color:#b08d9c}img{width:110px;height:110px;object-fit:cover;border-radius:12px}
+.plate{display:inline-block;padding:2px 11px;color:#fff;font-size:12px;font-weight:700;background:var(--pc,#64748b);border:2.2px solid #4a2c2a;box-shadow:0 0 0 2.5px #fff,0 2px 5px rgba(0,0,0,.18);border-radius:999px 940px 999px 920px/22px 18px 20px 16px;transform:rotate(-1.4deg)}</style></head><body>
 <h1>Aimely 后台数据看板</h1>
 <div class="card" id="loginCard"><h3>管理员登录</h3>
 <input id="email" placeholder="管理员邮箱"><input id="pass" type="password" placeholder="密码">
@@ -237,7 +238,7 @@ async function unbanUser(i){const x=window._users[i];
 async function loadAgents(){try{
  const r=await rpc('admin_list_agents');window._agents=r.agents;
  $('agents').innerHTML='<tr><th>工号</th><th>姓名</th><th>权限</th><th>飞书绑定</th><th>后台密码</th><th>状态</th><th>在接/上限</th><th>累计会话</th><th>评分</th><th>最近活跃</th><th>操作</th></tr>'+
-  r.agents.map((a,i)=>`<tr><td><img src="${a.avatar_url?esc(a.avatar_url):'cs-avatars/cs_avatar_'+(({founder:'founder',director:'director',chief:'chief',supervisor:'supervisor',senior_specialist:'senior_specialist',specialist:'specialist',agent:'agent',senior:'senior_specialist',gm:'founder'})[a.role]||'agent')+'_v4.png?v='+(a.avatar_version||0)}" style="width:34px;height:34px;border-radius:50%;object-fit:cover;border:2px solid #fff;box-shadow:0 0 0 2px #cbd5e1;box-sizing:border-box;vertical-align:middle;margin-right:6px" alt=""> <b>${esc(a.agent_no)}</b></td><td>${esc(a.display_name)}</td><td>${({founder:'创始人',director:'总监',chief:'首席客服',supervisor:'主管',senior_specialist:'高级专员',specialist:'客服专员',agent:'见习客服',senior:'高级专员'})[a.role]||a.role}</td>
+  r.agents.map((a,i)=>`<tr><td><img src="${a.avatar_url?esc(a.avatar_url):'cs-avatars/cs_avatar_'+(({founder:'founder',director:'director',chief:'chief',supervisor:'supervisor',senior_specialist:'senior_specialist',specialist:'specialist',agent:'agent',senior:'senior_specialist',gm:'founder'})[a.role]||'agent')+'_v4.png?v='+(a.avatar_version||0)}" style="width:34px;height:34px;border-radius:50%;object-fit:cover;border:2px solid #fff;box-shadow:0 0 0 2.2px #4a2c2a;transform:rotate(-1.2deg);box-sizing:border-box;vertical-align:middle;margin-right:6px" alt=""> <b>${esc(a.agent_no)}</b></td><td>${esc(a.display_name)}</td><td><span class="plate" style="--pc:${({founder:'#e8a812',director:'#1e3a5f',chief:'#fb7185',supervisor:'#a78bfa',senior_specialist:'#38bdf8',specialist:'#34d399',agent:'#f472b6',senior:'#38bdf8'})[a.role]||'#64748b'}">${({founder:'创始人',director:'总监',chief:'首席客服',supervisor:'主管',senior_specialist:'高级专员',specialist:'客服专员',agent:'见习客服',senior:'高级专员'})[a.role]||a.role}</span></td>
    <td>${a.feishu_open_id?'已绑定':'未绑定'+(a.has_bind_code?'（绑定码已生成）':'')}</td>
    <td>${a.has_password?'已设置':'未设置'}</td>
    <td>${a.status==='active'?({online:'在线接单',busy:'忙碌',offline:'下线'})[a.presence||'online']+(a.accepting?'':'·暂停接单'):'已停用'}</td>

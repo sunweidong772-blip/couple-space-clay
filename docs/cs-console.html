@@ -123,7 +123,8 @@ button{white-space:nowrap}
 button:active{transform:scale(.97)} .sess:hover{transform:translateX(2px)}
 .msg{animation:slideIn .28s ease both}@keyframes slideIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 .badge.q{animation:pulse 1.6s infinite}@keyframes pulse{0%,100%{opacity:1}50%{opacity:.55}}
-.plate{background:var(--pc,#64748b);border:2px solid #fff;box-shadow:0 1px 4px rgba(15,28,46,.18);padding:2px 10px;letter-spacing:.02em;font-weight:700}
+.plate{background:var(--pc,#64748b);border:2.2px solid #4a2c2a;box-shadow:0 0 0 2.5px #fff,0 2px 5px rgba(15,28,46,.25);padding:2px 11px;letter-spacing:.04em;font-weight:700;border-radius:999px 940px 999px 920px/22px 18px 20px 16px;transform:rotate(-1.4deg);font-family:'ZCOOL KuaiLe','PingFang SC',sans-serif}
+.me img{border:2.5px solid #fff;box-shadow:0 0 0 2.5px #4a2c2a;transform:rotate(-1.2deg)}
 .stat{box-shadow:0 4px 16px rgba(15,28,46,.05)}
 </style></head><body>
 <div id="login"><div class="login-card"><h1>Aimely 客服工作台</h1><p>专业接待 · 工单 · 数据 · 权限留痕</p>
@@ -343,7 +344,7 @@ async function loadStats(){try{const d=await api('/console/stats');renderPromo(d
  ['今日均分',(d.avgRating??'—')+'（'+d.ratingCount+'评）'],['我的累计均分',(d.myAvgRating??'—')+'（'+d.myRatingCount+'评）']]
  .map(x=>`<div class="stat"><b>${x[1]}</b><span>${x[0]}</span></div>`).join('');
  $('agentTable').innerHTML=d.agents.length?'<tr><th>工号</th><th>等级</th><th>状态</th><th>今日</th><th>累计</th><th>均分</th></tr>'+
-  d.agents.map(a=>`<tr><td data-label="工号"><img src="${esc(a.avatar&&a.avatar.startsWith('data:')?a.avatar:(a.avatar||'')+'?v='+(a.avatarVersion||0))}" style="width:30px;height:30px;border-radius:50%;object-fit:cover;border:2px solid #fff;box-shadow:0 0 0 2px var(--pc,#cbd5e1);box-sizing:border-box;vertical-align:middle;margin-right:6px">${esc(a.agentNo)}</td><td data-label="等级"><span class="plate" style="--pc:${esc(a.plateColor||'#64748b')}">${esc(a.roleLabel)}</span></td><td data-label="状态">${esc(a.presence)}</td><td data-label="今日接待">${a.todaySessions}</td><td data-label="累计接待">${a.totalSessions}</td><td data-label="均分">${a.avgRating??'—'}（${a.ratingCount}评）</td></tr>`).join('')
+  d.agents.map(a=>`<tr><td data-label="工号"><img src="${esc(a.avatar&&a.avatar.startsWith('data:')?a.avatar:(a.avatar||'')+'?v='+(a.avatarVersion||0))}" style="width:30px;height:30px;border-radius:50%;object-fit:cover;border:2px solid #fff;box-shadow:0 0 0 2.2px #4a2c2a;transform:rotate(-1.2deg);box-sizing:border-box;vertical-align:middle;margin-right:6px">${esc(a.agentNo)}</td><td data-label="等级"><span class="plate" style="--pc:${esc(a.plateColor||'#64748b')}">${esc(a.roleLabel)}</span></td><td data-label="状态">${esc(a.presence)}</td><td data-label="今日接待">${a.todaySessions}</td><td data-label="累计接待">${a.totalSessions}</td><td data-label="均分">${a.avgRating??'—'}（${a.ratingCount}评）</td></tr>`).join('')
   :'<tr><td class="mut">你的等级只看自己的数据（高级专员看本组，主管起看全部）</td></tr>';
  $('roleLogs').innerHTML=d.roleChanges.map(l=>`<p>${esc((l.createdAt||'').slice(0,16).replace('T',' '))} 工号 ${esc(l.agentNo)}：${esc(l.fromLabel)} → ${esc(l.toLabel)}</p>`).join('')||'<p class="mut">暂无等级变更</p>';}
  catch(e){$('statBox').textContent=e.message;}}
