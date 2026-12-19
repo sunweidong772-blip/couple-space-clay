@@ -13,6 +13,7 @@ class AimelyPalette {
   // 改造后 accentSoft 铺满背景底部、白卡向粉色 lerp 45%、辅助色 variant
   // 全压到主题色相附近, 官方主题整页变粉雾 —— 这里恢复原始值。
   static bool official = true;
+  static String decor = ''; // 当前主题题材装饰 kind(官方主题为空)
   static Color accent = const Color(0xFFFF7D9C);
   static Color accentLight = const Color(0xFFFF8FAB);
   static Color accentSoft = const Color(0xFFFFE3EC);
@@ -20,8 +21,9 @@ class AimelyPalette {
   static Color ink = const Color(0xFF5B4350);
   static Color sub = const Color(0xFFB08D9C);
   static double _hueDelta = 0; // 相对默认奶油粉(色相约343°)的旋转角
-  static void apply({required Color accent, required Color bg, bool official = false}) {
+  static void apply({required Color accent, required Color bg, bool official = false, String decor = ''}) {
     AimelyPalette.official = official;
+    AimelyPalette.decor = official ? '' : decor;
     AimelyPalette.bg = bg;
     if (official) {
       AimelyPalette.accent = const Color(0xFFFF7D9C);
@@ -33,9 +35,9 @@ class AimelyPalette {
       return;
     }
     AimelyPalette.accent = accent;
-    // 奶油风: 主色只做点缀, 柔色往奶油白靠, 文字描边统一柔和可可棕
-    accentLight = Color.lerp(accent, const Color(0xFFFFF3E2), 0.34)!;
-    accentSoft = Color.lerp(accent, const Color(0xFFFFF9F0), 0.86)!;
+    // 手绘贴纸风: 主色低饱和, 文字描边统一柔和可可棕
+    accentLight = Color.lerp(accent, Colors.white, 0.28)!;
+    accentSoft = Color.lerp(accent, Colors.white, 0.84)!;
     ink = Color.lerp(const Color(0xFF6B4A3A), accent, 0.16)!;
     sub = Color.lerp(const Color(0xFFB08A72), accent, 0.24)!;
     _hueDelta = HSLColor.fromColor(accent).hue - 343;
@@ -101,6 +103,355 @@ class CreamWavePainter extends CustomPainter {
       old.color != color || old.flip != flip;
 }
 
+/// 每套主题的题材装饰(手绘彩铅感: 半透明叠色 + 可可棕双线描边模拟铅笔复线)。
+/// kind 由 Store.themeDecors 给出; 云朵小狗 cream=轻奶油, 其余各按题材。
+class ThemeDecorPainter extends CustomPainter {
+  const ThemeDecorPainter(this.kind, {this.strip = false});
+  final String kind;
+  final bool strip; // true=卡片/主题卡顶部一排小点缀; false=背景稀疏纹样
+
+  Color get _a => AimelyPalette.accent;
+  Color get _al => AimelyPalette.accentLight;
+  Paint _fill(Color c, [double alpha = 0.62]) =>
+      Paint()..color = c.withValues(alpha: alpha);
+  Paint get _pencil => Paint()
+    ..color = cuteCocoa.withValues(alpha: 0.30)
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.4
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round;
+
+  void _shape(Canvas c, Path p, Color col, [double alpha = 0.62]) {
+    c.drawPath(p, _fill(col, alpha));
+    c.drawPath(p, _pencil);
+    c.save();
+    c.translate(0.8, 0.6); // 彩铅复线: 描边错位再描一遍
+    c.drawPath(p, _pencil..color = cuteCocoa.withValues(alpha: 0.16));
+    c.restore();
+  }
+
+  void _circle(Canvas c, Offset o, double r, Color col, [double alpha = 0.62]) {
+    final p = Path()..addOval(Rect.fromCircle(center: o, radius: r));
+    _shape(c, p, col, alpha);
+  }
+
+  void _leaf(Canvas c, Offset o, double s, double angle, Color col) {
+    c.save();
+    c.translate(o.dx, o.dy);
+    c.rotate(angle);
+    final p = Path()
+      ..moveTo(-s, 0)
+      ..quadraticBezierTo(0, -s * 0.72, s, 0)
+      ..quadraticBezierTo(0, s * 0.72, -s, 0)
+      ..close();
+    _shape(c, p, col, 0.55);
+    c.drawLine(Offset(-s * 0.8, 0), Offset(s * 0.8, 0), _pencil);
+    c.restore();
+  }
+
+  void _drop(Canvas c, Offset o, double s, Color col) {
+    final p = Path()
+      ..moveTo(o.dx, o.dy - s)
+      ..cubicTo(o.dx + s * 0.85, o.dy - s * 0.1, o.dx + s * 0.7,
+          o.dy + s * 0.85, o.dx, o.dy + s * 0.85)
+      ..cubicTo(o.dx - s * 0.7, o.dy + s * 0.85, o.dx - s * 0.85,
+          o.dy - s * 0.1, o.dx, o.dy - s)
+      ..close();
+    _shape(c, p, col, 0.7);
+    c.drawCircle(o + Offset(-s * 0.28, s * 0.25), s * 0.16,
+        _fill(Colors.white, 0.75));
+  }
+
+  void _bubble(Canvas c, Offset o, double s, Color col) {
+    c.drawCircle(o, s, _fill(col, 0.20));
+    c.drawCircle(o, s, _pencil..color = col.withValues(alpha: 0.55));
+    c.drawArc(Rect.fromCircle(center: o, radius: s * 0.62), -2.4, 1.5, false,
+        Paint()
+          ..color = Colors.white.withValues(alpha: 0.85)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2
+          ..strokeCap = StrokeCap.round);
+  }
+
+  void _star(Canvas c, Offset o, double s, Color col) {
+    final p = Path();
+    for (var i = 0; i < 10; i++) {
+      final r = i.isEven ? s : s * 0.45;
+      final a = -pi / 2 + i * pi / 5;
+      final pt = o + Offset(r * cos(a), r * sin(a));
+      i == 0 ? p.moveTo(pt.dx, pt.dy) : p.lineTo(pt.dx, pt.dy);
+    }
+    p.close();
+    _shape(c, p, col, 0.72);
+  }
+
+  void _petal(Canvas c, Offset o, double s, double angle, Color col) {
+    c.save();
+    c.translate(o.dx, o.dy);
+    c.rotate(angle);
+    final p = Path()
+      ..moveTo(0, -s)
+      ..quadraticBezierTo(s * 0.8, -s * 0.2, 0, s)
+      ..quadraticBezierTo(-s * 0.8, -s * 0.2, 0, -s)
+      ..close();
+    _shape(c, p, col, 0.6);
+    c.restore();
+  }
+
+  void _cloudPuff(Canvas c, Offset o, double s, Color col) {
+    _circle(c, o + Offset(-s * 0.55, s * 0.18), s * 0.55, col, 0.5);
+    _circle(c, o + Offset(0, -s * 0.22), s * 0.72, col, 0.5);
+    _circle(c, o + Offset(s * 0.58, s * 0.18), s * 0.52, col, 0.5);
+  }
+
+  /// 在 o 处画一个本套题材小元素(variant 0/1 两种元素交替)
+  void _motif(Canvas c, Offset o, double s, int variant) {
+    switch (kind) {
+      case 'cream': // 云朵小狗: 轻奶油云朵奶盖
+        _cloudPuff(c, o, s, Colors.white);
+        break;
+      case 'honey': // 蜂蜜滴落琥珀
+        variant == 0
+            ? _drop(c, o, s, const Color(0xFFE8A83E))
+            : _circle(c, o, s * 0.62, const Color(0xFFF2C063), 0.7);
+        break;
+      case 'strawberry': // 草莓果酱
+        if (variant == 0) {
+          final p = Path()
+            ..moveTo(o.dx, o.dy + s)
+            ..cubicTo(o.dx - s * 1.05, o.dy + s * 0.1, o.dx - s * 0.55,
+                o.dy - s * 0.85, o.dx, o.dy - s * 0.55)
+            ..cubicTo(o.dx + s * 0.55, o.dy - s * 0.85, o.dx + s * 1.05,
+                o.dy + s * 0.1, o.dx, o.dy + s)
+            ..close();
+          _shape(c, p, const Color(0xFFE86A7E), 0.72);
+          _leaf(c, o + Offset(0, -s * 0.72), s * 0.55, 0.2,
+              const Color(0xFF7BAE6A));
+        } else {
+          _drop(c, o, s * 0.85, const Color(0xFFE86A7E));
+        }
+        break;
+      case 'lemon': // 柠檬汽水气泡
+        variant == 0
+            ? _bubble(c, o, s * 0.85, const Color(0xFFD9AC45))
+            : _circle(c, o, s * 0.7, const Color(0xFFF2D06B), 0.65);
+        break;
+      case 'peach': // 蜜桃果冻
+        if (variant == 0) {
+          _circle(c, o, s * 0.85, const Color(0xFFF5B8C4), 0.62);
+          c.drawArc(Rect.fromCircle(center: o, radius: s * 0.85), -1.2, 2.0,
+              false, _pencil);
+          _leaf(c, o + Offset(s * 0.3, -s * 0.9), s * 0.5, -0.5,
+              const Color(0xFF8AB87A));
+        } else {
+          _bubble(c, o, s * 0.7, const Color(0xFFF09CA9));
+        }
+        break;
+      case 'matcha': // 抹茶茶室荷叶
+        variant == 0
+            ? _leaf(c, o, s * 1.05, 0.35, const Color(0xFF7BAE6A))
+            : _circle(c, o, s * 0.55, const Color(0xFFF5B8C4), 0.7);
+        break;
+      case 'grape': // 葡萄藤果园
+        if (variant == 0) {
+          for (final d in const [Offset(-0.45, -0.35), Offset(0.45, -0.35),
+              Offset(0, 0.15), Offset(-0.4, 0.55), Offset(0.4, 0.55),
+              Offset(0, 0.95)]) {
+            _circle(c, o + d * s, s * 0.42, const Color(0xFF9B86C9), 0.66);
+          }
+          _leaf(c, o + Offset(s * 0.35, -s * 0.95), s * 0.6, -0.4,
+              const Color(0xFF7BAE6A));
+        } else {
+          _leaf(c, o, s * 0.95, 0.7, const Color(0xFF8AB87A));
+        }
+        break;
+      case 'snow': // 冰雪雪糕
+        if (variant == 0) {
+          for (var i = 0; i < 6; i++) {
+            final a = i * pi / 3;
+            c.drawLine(o, o + Offset(s * cos(a), s * sin(a)),
+                _pencil..color = const Color(0xFF74A9C9).withValues(alpha: 0.65)
+                  ..strokeWidth = 2);
+          }
+          _circle(c, o, s * 0.24, Colors.white, 0.85);
+        } else {
+          _circle(c, o, s * 0.62, Colors.white, 0.8);
+        }
+        break;
+      case 'orange': // 橘子果园阳光
+        if (variant == 0) {
+          _circle(c, o, s * 0.85, const Color(0xFFF09A55), 0.68);
+          _leaf(c, o + Offset(s * 0.3, -s * 0.9), s * 0.52, -0.5,
+              const Color(0xFF7BAE6A));
+        } else {
+          _circle(c, o, s * 0.55, const Color(0xFFF2C063), 0.75);
+          for (var i = 0; i < 8; i++) {
+            final a = i * pi / 4;
+            c.drawLine(o + Offset(s * 0.72 * cos(a), s * 0.72 * sin(a)),
+                o + Offset(s * 1.0 * cos(a), s * 1.0 * sin(a)),
+                _pencil..color = const Color(0xFFE59A55).withValues(alpha: 0.6)
+                  ..strokeWidth = 2.2);
+          }
+        }
+        break;
+      case 'bamboo': // 竹林竹叶
+        _leaf(c, o, s * 1.15, variant == 0 ? 0.65 : -0.45,
+            const Color(0xFF7D9B6A));
+        break;
+      case 'sakura': // 樱花飘落
+        _petal(c, o, s * 0.9, variant == 0 ? 0.6 : -0.8,
+            const Color(0xFFF5B8D0));
+        break;
+      case 'cheese': // 奶酪烘焙房
+        if (variant == 0) {
+          final p = Path()
+            ..moveTo(o.dx - s, o.dy + s * 0.65)
+            ..lineTo(o.dx + s, o.dy + s * 0.65)
+            ..lineTo(o.dx + s * 0.25, o.dy - s * 0.8)
+            ..close();
+          _shape(c, p, const Color(0xFFF2C063), 0.75);
+          _circle(c, o + Offset(-s * 0.25, s * 0.3), s * 0.2,
+              const Color(0xFFE0B363), 0.8);
+          _circle(c, o + Offset(s * 0.45, s * 0.35), s * 0.15,
+              const Color(0xFFE0B363), 0.8);
+        } else {
+          _star(c, o, s * 0.7, const Color(0xFFF2C063));
+        }
+        break;
+      case 'starwhale': // 浅色星空海洋
+        if (variant == 0) {
+          _star(c, o, s * 0.85, const Color(0xFFF2D06B));
+        } else {
+          c.drawArc(Rect.fromCircle(center: o, radius: s * 0.9), 0.15, 2.2,
+              false,
+              _pencil..color = const Color(0xFF819EC9).withValues(alpha: 0.6)
+                ..strokeWidth = 2.4);
+          c.drawArc(Rect.fromCircle(center: o + Offset(0, s * 0.55),
+              radius: s * 0.7), 0.15, 2.2, false,
+              _pencil..color = const Color(0xFFA9C4DE).withValues(alpha: 0.55)
+                ..strokeWidth = 2.2);
+        }
+        break;
+      case 'maple': // 秋日枫叶
+        if (variant == 0) {
+          final p = Path();
+          const pts = [Offset(0, -1), Offset(0.28, -0.45), Offset(0.85, -0.6),
+            Offset(0.5, -0.05), Offset(0.95, 0.25), Offset(0.38, 0.4),
+            Offset(0.45, 0.95), Offset(0.1, 0.62), Offset(-0.1, 0.62),
+            Offset(-0.45, 0.95), Offset(-0.38, 0.4), Offset(-0.95, 0.25),
+            Offset(-0.5, -0.05), Offset(-0.85, -0.6), Offset(-0.28, -0.45)];
+          for (var i = 0; i < pts.length; i++) {
+            final pt = o + pts[i] * s;
+            i == 0 ? p.moveTo(pt.dx, pt.dy) : p.lineTo(pt.dx, pt.dy);
+          }
+          p.close();
+          _shape(c, p, const Color(0xFFD98C5F), 0.68);
+        } else {
+          _leaf(c, o, s * 0.95, 0.9, const Color(0xFFE0B363));
+        }
+        break;
+      case 'milktea': // 奶茶店珍珠
+        if (variant == 0) {
+          _circle(c, o, s * 0.62, const Color(0xFF8A6A56), 0.78);
+          c.drawCircle(o + Offset(-s * 0.22, -s * 0.22), s * 0.16,
+              _fill(Colors.white, 0.8));
+        } else {
+          _bubble(c, o, s * 0.72, const Color(0xFFCBA887));
+        }
+        break;
+      case 'cotton': // 棉花糖云朵
+        _cloudPuff(c, o, s, variant == 0
+            ? const Color(0xFFF5C8DE) : const Color(0xFFD8C8F0));
+        break;
+      case 'blueberry': // 蓝莓果酱
+        if (variant == 0) {
+          _circle(c, o, s * 0.8, const Color(0xFF8E95C9), 0.7);
+          _star(c, o + Offset(0, -s * 0.35), s * 0.3,
+              const Color(0xFF6E76B8));
+        } else {
+          _drop(c, o, s * 0.85, const Color(0xFF8E95C9));
+        }
+        break;
+      case 'mango': // 芒果冰沙
+        variant == 0
+            ? _circle(c, o, s * 0.82, const Color(0xFFF2B84B), 0.68)
+            : _bubble(c, o, s * 0.72, const Color(0xFFECB356));
+        break;
+      case 'seal': // 冰淇淋气泡
+        if (variant == 0) {
+          _circle(c, o + Offset(0, -s * 0.3), s * 0.72,
+              const Color(0xFFF5C8DE), 0.72);
+          final cone = Path()
+            ..moveTo(o.dx - s * 0.55, o.dy + s * 0.15)
+            ..lineTo(o.dx + s * 0.55, o.dy + s * 0.15)
+            ..lineTo(o.dx, o.dy + s * 1.05)
+            ..close();
+          _shape(c, cone, const Color(0xFFE0B887), 0.72);
+        } else {
+          _bubble(c, o, s * 0.75, const Color(0xFF8FC2BA));
+        }
+        break;
+      case 'mint': // 薄荷云纹
+        if (variant == 0) {
+          c.drawArc(Rect.fromCircle(center: o, radius: s * 0.85), 0.3, 4.6,
+              false,
+              _pencil..color = const Color(0xFF72B9A2).withValues(alpha: 0.6)
+                ..strokeWidth = 2.4);
+          c.drawArc(Rect.fromCircle(center: o, radius: s * 0.45), 0.3, 4.6,
+              false,
+              _pencil..color = const Color(0xFF9AD0BE).withValues(alpha: 0.55)
+                ..strokeWidth = 2.2);
+        } else {
+          _leaf(c, o, s * 0.85, 0.5, const Color(0xFF72B9A2));
+        }
+        break;
+      default:
+        _star(c, o, s * 0.8, _al);
+    }
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (kind.isEmpty) return;
+    if (strip) {
+      // 卡片顶部一排稀疏小点缀, 不整圈围边
+      final n = (size.width / 74).floor().clamp(2, 7);
+      for (var i = 0; i < n; i++) {
+        final x = size.width * (i + 0.5) / n;
+        _motif(canvas, Offset(x, size.height * 0.55), 7.5, i % 2);
+      }
+      return;
+    }
+    // 背景稀疏纹样: 只在四周边缘, 不挡内容
+    final spots = <(double, double, double)>[
+      (0.08, 0.10, 13), (0.92, 0.16, 11), (0.06, 0.42, 10),
+      (0.94, 0.48, 13), (0.10, 0.72, 11), (0.90, 0.80, 12),
+      (0.50, 0.05, 9),
+    ];
+    for (var i = 0; i < spots.length; i++) {
+      final (fx, fy, s) = spots[i];
+      _motif(canvas, Offset(size.width * fx, size.height * fy), s, i % 2);
+    }
+    // 草莓小兔额外: 左下角一小块格纹野餐布
+    if (kind == 'strawberry') {
+      final cell = 13.0;
+      for (var r = 0; r < 3; r++) {
+        for (var col = 0; col < 4; col++) {
+          if ((r + col).isEven) continue;
+          canvas.drawRect(
+              Rect.fromLTWH(6 + col * cell, size.height - 52 + r * cell,
+                  cell, cell),
+              _fill(const Color(0xFFE86A7E), 0.20));
+        }
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant ThemeDecorPainter old) =>
+      old.kind != kind || old.strip != strip;
+}
+
 /// 全局背景: 奶油粉渐变 + 柔光色块 + 云朵 + 小爱心
 class CuteBackground extends StatelessWidget {
   const CuteBackground({super.key, required this.child});
@@ -117,17 +468,22 @@ class CuteBackground extends StatelessWidget {
                     Color(0xFFFFF9F1),
                     Color(0xFFFFF6FB),
                   ]
-                : [
-                    AimelyPalette.bg,
-                    cuteCream,
-                    Color.lerp(AimelyPalette.accentSoft, cuteCreamDeep, 0.45)!,
-                  ],
+                : AimelyPalette.decor == 'cream'
+                    ? [AimelyPalette.bg, cuteCream,
+                        Color.lerp(AimelyPalette.accentSoft, cuteCreamDeep, 0.45)!]
+                    : [AimelyPalette.bg,
+                        Color.lerp(AimelyPalette.bg, Colors.white, 0.45)!,
+                        Color.lerp(AimelyPalette.accentSoft, Colors.white, 0.35)!],
             stops: const [0, 0.55, 1],
           ),
         ),
         child: Stack(
           children: [
             const Positioned.fill(child: CustomPaint(painter: _DecoPainter())),
+            if (!AimelyPalette.official)
+              Positioned.fill(
+                  child: CustomPaint(
+                      painter: ThemeDecorPainter(AimelyPalette.decor))),
             child,
           ],
         ),
@@ -156,8 +512,8 @@ class _DecoPainter extends CustomPainter {
 
     cloud(Offset(size.width - 70, 74), 1, 0.85);
     cloud(Offset(48, size.height * 0.52), 0.75, 0.5);
-    if (!AimelyPalette.official) {
-      // 云朵奶盖: 给云朵加一圈可可棕奶油旋纹
+    if (AimelyPalette.decor == 'cream') {
+      // 只有云朵小狗: 云朵奶盖旋纹
       final swirl = Paint()
         ..color = cuteCocoa.withValues(alpha: 0.14)
         ..style = PaintingStyle.stroke
@@ -232,24 +588,25 @@ class CuteCard extends StatelessWidget {
         ),
       );
     }
-    // 吉祥物主题轻奶油风: 奶油白打底轻染主色, 卡片顶部一条细奶盖小波浪点缀,
-    // 柔和细描边, 阴影带一点淡奶黄; 不做整圈厚裱花边
+    // 吉祥物主题手绘风: 卡片轻染主色, 顶部一排本套题材小点缀(云朵小狗为细奶盖),
+    // 柔和细描边; 不做整圈厚边框
+    final isCream = AimelyPalette.decor == 'cream';
     final base = Color.lerp(
-        Color.lerp(color ?? Colors.white, cuteCream, 0.38)!,
+        Color.lerp(color ?? Colors.white, cuteCream, isCream ? 0.38 : 0.12)!,
         AimelyPalette.accentSoft, 0.14)!;
     final w = Container(
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [base.withValues(alpha: 0.97), Color.lerp(base, cuteCream, 0.55)!],
+          colors: [base.withValues(alpha: 0.97),
+            Color.lerp(base, isCream ? cuteCream : Colors.white, 0.5)!],
         ),
         borderRadius: BorderRadius.circular(32),
         border: Border.all(color: Colors.white, width: 2),
         boxShadow: [
           BoxShadow(
-              color: Color.lerp(cutePink, cuteCreamDeep, 0.35)!
-                  .withValues(alpha: 0.30),
+              color: cutePink.withValues(alpha: 0.24),
               blurRadius: 30,
               offset: const Offset(0, 13)),
         ],
@@ -257,12 +614,20 @@ class CuteCard extends StatelessWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(30),
         child: Stack(children: [
-          Positioned(
-            top: 0, left: 0, right: 0, height: 9,
-            child: CustomPaint(
-                painter: CreamWavePainter(
-                    color: Colors.white.withValues(alpha: 0.55))),
-          ),
+          if (isCream)
+            Positioned(
+              top: 0, left: 0, right: 0, height: 9,
+              child: CustomPaint(
+                  painter: CreamWavePainter(
+                      color: Colors.white.withValues(alpha: 0.55))),
+            )
+          else
+            Positioned(
+              top: 1, left: 10, right: 10, height: 17,
+              child: CustomPaint(
+                  painter: ThemeDecorPainter(AimelyPalette.decor,
+                      strip: true)),
+            ),
           Padding(padding: padding ?? const EdgeInsets.all(18), child: child),
         ]),
       ),
@@ -325,12 +690,9 @@ class CuteButton extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           decoration: BoxDecoration(
-            gradient: AimelyPalette.official
+            gradient: AimelyPalette.decor == 'cream'
+                // 只有云朵小狗轻奶油: 按钮带奶油光泽, 低饱和不腻
                 ? (secondary
-                    ? LinearGradient(colors: [Colors.white, cutePinkSoft])
-                    : LinearGradient(colors: [cutePink2, cutePink]))
-                // 奶油光泽: 顶部一层奶油白高光过渡到主色, 低饱和不腻
-                : (secondary
                     ? LinearGradient(colors: [
                         Colors.white,
                         cuteCream,
@@ -340,7 +702,10 @@ class CuteButton extends StatelessWidget {
                         Color.lerp(cutePink2, Colors.white, 0.38)!,
                         cutePink2,
                         cutePink,
-                      ], stops: const [0, 0.42, 1])),
+                      ], stops: const [0, 0.42, 1]))
+                : (secondary
+                    ? LinearGradient(colors: [Colors.white, cutePinkSoft])
+                    : LinearGradient(colors: [cutePink2, cutePink])),
             borderRadius: BorderRadius.circular(999),
             border: Border.all(color: Colors.white, width: 2),
             boxShadow: [

@@ -84,7 +84,8 @@ class CoupleApp extends StatelessWidget {
       listenable: Store.I,
       builder: (context, _) {
         AimelyPalette.apply(accent: Store.I.themeAccent, bg: Store.I.appBg,
-            official: Store.I.themeName == Store.officialTheme);
+            official: Store.I.themeName == Store.officialTheme,
+            decor: Store.I.themeDecor);
         return MaterialApp(
       title: 'Aimely',
       debugShowCheckedModeBanner: false,
@@ -578,24 +579,34 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     '薄荷小龙': 'assets/themes/mint_dragon.jpg',
   };
   String? get themeAsset => themeAssets[themeName];
+  // 每套独立题材装饰 kind: 只有云朵小狗是轻奶油(cream), 其余按题材适配
+  static const themeDecors = <String, String>{
+    '云朵小狗': 'cream', '蜂蜜小熊': 'honey', '草莓小兔': 'strawberry',
+    '柠檬小鸭': 'lemon', '桃桃小猪': 'peach', '抹茶小蛙': 'matcha',
+    '葡萄小狐': 'grape', '雪糕小企鹅': 'snow', '橘子小虎': 'orange',
+    '竹香小熊猫': 'bamboo', '樱花小鹿': 'sakura', '奶酪小仓鼠': 'cheese',
+    '星空小鲸': 'starwhale', '枫叶小松鼠': 'maple', '奶盖小猫': 'milktea',
+    '棉花糖小羊': 'cotton', '蓝莓小刺猬': 'blueberry', '芒果小鸡': 'mango',
+    '冰淇淋小海豹': 'seal', '薄荷小龙': 'mint',
+  };
+  String get themeDecor => themeDecors[themeName] ?? '';
   static const albumFrames = [
     '无相框', '爱心贴纸', '星星贴纸', '彩虹相框', '云朵相框',
     '蝴蝶结', '花花相框', '月亮相框', '糖果相框', '樱桃相框',
   ];
-  // 奶乎乎低饱和: 奶油白留白底 + 柔和主色(参考各套效果图主色)
-  // 奶油风: 奶油白/淡奶黄打底, 各套主色只做淡淡点缀
+  // 奶乎乎低饱和底色; 只有云朵小狗是奶油白/淡奶黄(轻奶油)
   Color get appBg => const {
         officialTheme: Color(0xFFFFF6F8),
-        '云朵小狗': Color(0xFFF6FAFC), '蜂蜜小熊': Color(0xFFFDF6E9),
-        '草莓小兔': Color(0xFFFFF5F3), '柠檬小鸭': Color(0xFFFFF9E8),
-        '桃桃小猪': Color(0xFFFFF5F2), '抹茶小蛙': Color(0xFFF7FAF0),
-        '葡萄小狐': Color(0xFFF8F5FC), '雪糕小企鹅': Color(0xFFF4F9FC),
-        '橘子小虎': Color(0xFFFDF5EA), '竹香小熊猫': Color(0xFFF7FAF1),
-        '樱花小鹿': Color(0xFFFFF5F8), '奶酪小仓鼠': Color(0xFFFDF8EA),
-        '星空小鲸': Color(0xFFF5F7FC), '枫叶小松鼠': Color(0xFFFBF5EC),
-        '奶盖小猫': Color(0xFFFAF5EE), '棉花糖小羊': Color(0xFFFBF5F9),
-        '蓝莓小刺猬': Color(0xFFF6F6FC), '芒果小鸡': Color(0xFFFFF7E8),
-        '冰淇淋小海豹': Color(0xFFF4FAF8), '薄荷小龙': Color(0xFFF4FAF5),
+        '云朵小狗': Color(0xFFFFF9F0), '蜂蜜小熊': Color(0xFFFDF3E0),
+        '草莓小兔': Color(0xFFFFF0F2), '柠檬小鸭': Color(0xFFFFF8DC),
+        '桃桃小猪': Color(0xFFFFF1F2), '抹茶小蛙': Color(0xFFF0F7E8),
+        '葡萄小狐': Color(0xFFF3EFFB), '雪糕小企鹅': Color(0xFFEAF5FB),
+        '橘子小虎': Color(0xFFFDF0E2), '竹香小熊猫': Color(0xFFF1F6EA),
+        '樱花小鹿': Color(0xFFFFF0F6), '奶酪小仓鼠': Color(0xFFFDF6E0),
+        '星空小鲸': Color(0xFFEDF2FB), '枫叶小松鼠': Color(0xFFFBF0E6),
+        '奶盖小猫': Color(0xFFFAF2EA), '棉花糖小羊': Color(0xFFFBF0F8),
+        '蓝莓小刺猬': Color(0xFFEEF0FB), '芒果小鸡': Color(0xFFFFF4DE),
+        '冰淇淋小海豹': Color(0xFFECF7F5), '薄荷小龙': Color(0xFFEAF7F1),
       }[themeName] ?? cream;
   Color get themeAccent => const {
         officialTheme: Color(0xFFF06A93),
@@ -3053,7 +3064,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   void setTheme(String name) {
     themeName = themeNames.contains(name) ? name : officialTheme;
     AimelyPalette.apply(accent: themeAccent, bg: appBg,
-        official: themeName == officialTheme);
+        official: themeName == officialTheme, decor: themeDecor);
     notifyListeners();
     save();
   }
@@ -9388,8 +9399,10 @@ class BenefitsPage extends StatelessWidget {
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: selected
-                      ? const [Color(0xFFFFF3E2), Color(0xFFFFE9EC)]
-                      : const [Colors.white, cuteCream],
+                      ? (t == '云朵小狗'
+                          ? const [Color(0xFFFFF3E2), Color(0xFFFFE9EC)]
+                          : [Colors.white, pinkSoft])
+                      : const [Colors.white, Color(0xFFFFFBF7)],
                 ),
                 borderRadius: BorderRadius.circular(20),
                 border: Border.all(
@@ -9403,13 +9416,21 @@ class BenefitsPage extends StatelessWidget {
                 ],
               ),
               child: Stack(children: [
-                // 顶部细奶盖小波浪, 预览卡也带轻奶油风
-                Positioned(
-                  top: -8, left: -6, right: -6, height: 8,
-                  child: CustomPaint(
-                      painter: CreamWavePainter(
-                          color: Colors.white.withValues(alpha: 0.7))),
-                ),
+                // 预览卡顶部带本套题材小点缀(云朵小狗细奶盖)
+                if (t == '云朵小狗')
+                  Positioned(
+                    top: -8, left: -6, right: -6, height: 8,
+                    child: CustomPaint(
+                        painter: CreamWavePainter(
+                            color: Colors.white.withValues(alpha: 0.7))),
+                  )
+                else if (Store.themeDecors[t] != null)
+                  Positioned(
+                    top: -6, left: 0, right: 0, height: 15,
+                    child: CustomPaint(
+                        painter: ThemeDecorPainter(Store.themeDecors[t]!,
+                            strip: true)),
+                  ),
                 Column(mainAxisSize: MainAxisSize.min, children: [
                   if (asset != null)
                     themeMascot(asset, 58)
@@ -9473,8 +9494,8 @@ class BenefitsPage extends StatelessWidget {
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: selected
-                      ? const [Color(0xFFFFF3E2), Color(0xFFFFE9EC)]
-                      : const [Colors.white, cuteCream],
+                      ? [Colors.white, pinkSoft]
+                      : const [Colors.white, Color(0xFFFFFBF7)],
                 ),
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(
