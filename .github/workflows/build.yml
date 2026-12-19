@@ -38,7 +38,7 @@ jobs:
               if perm not in s:
                   s=s.replace('<application',f'<uses-permission android:name="android.permission.{perm}"/>\n    <application',1)
           if '<queries>' not in s:
-              q='<queries><intent><action android:name="android.intent.action.DIAL"/><data android:scheme="tel"/></intent><intent><action android:name="android.intent.action.VIEW"/><data android:scheme="tel"/></intent></queries>\n    '
+              q='<queries><intent><action android:name="android.intent.action.DIAL"/><data android:scheme="tel"/></intent><intent><action android:name="android.intent.action.VIEW"/><data android:scheme="tel"/></intent><intent><action android:name="android.intent.action.VIEW"/><data android:scheme="mqqapi"/></intent><intent><action android:name="android.intent.action.VIEW"/><data android:scheme="https"/></intent></queries>\n    '
               s=s.replace('<application', q+'<application',1)
           if 'usesCleartextTraffic' not in s:
               s=s.replace('<application','<application android:usesCleartextTraffic="true"',1)

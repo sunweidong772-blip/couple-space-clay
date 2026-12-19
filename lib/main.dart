@@ -1429,25 +1429,35 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     return '服务暂时不可用，稍后再试';
   }
 
-  void _applyAssets(Object? data) {
-    if (data is Map) {
-      if (data['points'] is num) points = (data['points'] as num).toInt();
-      if (data['makeupCards'] is num) {
-        makeupCards = (data['makeupCards'] as num).toInt();
+  // 只在真变化时才赋值/通知/落盘: 会员页 5 秒轮询, 没变化也重建会让状态区一直抖
+  bool _applyAssets(Object? data) {
+    if (data is! Map) return false;
+    var changed = false;
+    void setInt(String key, int cur, void Function(int) f) {
+      if (data[key] is num) {
+        final v = (data[key] as num).toInt();
+        if (v != cur) { f(v); changed = true; }
       }
-      if (data['lotteryTickets'] is num) {
-        lotteryTickets = (data['lotteryTickets'] as num).toInt();
-      }
-      final plan = data['memberPlan'] as String?;
-      final until = DateTime.tryParse('${data['memberUntil'] ?? ''}');
-      if (until != null) {
-        // plan 为空也不能挡住到期时间生效 (服务端已开通为准)
-        memberPlan = (plan != null && plan.isNotEmpty) ? plan : 'month';
+    }
+    setInt('points', points, (v) => points = v);
+    setInt('makeupCards', makeupCards, (v) => makeupCards = v);
+    setInt('lotteryTickets', lotteryTickets, (v) => lotteryTickets = v);
+    final plan = data['memberPlan'] as String?;
+    final until = DateTime.tryParse('${data['memberUntil'] ?? ''}');
+    if (until != null) {
+      // plan 为空也不能挡住到期时间生效 (服务端已开通为准)
+      final newPlan = (plan != null && plan.isNotEmpty) ? plan : 'month';
+      if (newPlan != memberPlan) { memberPlan = newPlan; changed = true; }
+      if (memberUntil == null || !until.isAtSameMomentAs(memberUntil!)) {
         memberUntil = until;
+        changed = true;
       }
+    }
+    if (changed) {
       notifyListeners();
       save();
     }
+    return changed;
   }
 
   // 会员到账邮箱通知: 触发服务端发送队列里自己情侣码的待发邮件
@@ -1501,28 +1511,35 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
 
   int _assetsSyncAt = 0;
   String assetsSyncState = ''; // 会员页可见的同步状态, 失败不再静默
+  // 状态文案没变就不通知: 5 秒轮询在「正在同步/已同步」间来回切是会员页抖动的根因
+  void _setAssetsSyncState(String v) {
+    if (assetsSyncState == v) return;
+    assetsSyncState = v;
+    notifyListeners();
+  }
+
   Future<void> syncServerAssets({bool force = false}) async {
     final sb = _sb;
     if (sb == null || sb.auth.currentUser == null) {
-      assetsSyncState = '未登录，登录后自动同步会员';
-      notifyListeners();
+      _setAssetsSyncState('未登录，登录后自动同步会员');
       return;
     }
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     if (!force && nowMs - _assetsSyncAt < 20000) return;
     _assetsSyncAt = nowMs;
-    assetsSyncState = '正在同步服务端会员…';
-    notifyListeners();
+    // 已同步过就保留已同步文案静默刷新, 不闪回「正在同步」; 首次/失败后才显示同步中
+    if (!assetsSyncState.contains('已同步')) {
+      _setAssetsSyncState('正在同步服务端会员…');
+    }
     Object? lastErr;
     for (var attempt = 0; attempt < 3; attempt++) {
       try {
         final data = await sb.rpc('get_my_assets')
             .timeout(const Duration(seconds: 12));
         _applyAssets(data);
-        assetsSyncState = isMember
+        _setAssetsSyncState(isMember
             ? '服务端会员已同步 · $memberLabel'
-            : '服务端已同步，暂无生效会员';
-        notifyListeners();
+            : '服务端已同步，暂无生效会员');
         flushMemberEmail();
         return;
       } catch (e) {
@@ -1532,8 +1549,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       }
     }
     _assetsSyncAt = 0; // 失败不占节流, 下次进页立刻重试
-    assetsSyncState = '会员同步失败，点下方按钮重试';
-    notifyListeners();
+    _setAssetsSyncState('会员同步失败，点下方按钮重试');
     if (lastErr != null && lastErr.toString().contains('ACCOUNT_BANNED')) {
       accountBanned = true;
       SyncService.I.stop();
@@ -8459,9 +8475,18 @@ class _MemberPageState extends State<MemberPage> {
                 Text(s.memberLabel, style: TextStyle(color: subInk)),
                 Text('积分 ${s.points} · 补签卡 ${s.makeupCards}',
                     style: TextStyle(color: subInk, fontSize: 12)),
-                if (s.assetsSyncState.isNotEmpty)
-                  Text(s.assetsSyncState,
-                      style: TextStyle(color: subInk, fontSize: 11)),
+                // 固定两行高度: 同步状态文案长短/换行变化时区域不跳
+                SizedBox(
+                  height: 30,
+                  child: Align(
+                    alignment: Alignment.topLeft,
+                    child: Text(s.assetsSyncState,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            color: subInk, fontSize: 11, height: 1.35)),
+                  ),
+                ),
                 TextButton(
                   onPressed: () => Store.I.syncServerAssets(force: true),
                   child: const Text('刷新会员状态'),

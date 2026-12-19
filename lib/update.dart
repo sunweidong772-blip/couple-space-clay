@@ -4,14 +4,16 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:open_filex/open_filex.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'download_store.dart';
+import 'sticker.dart';
 
-const appVersion = '1.5.40';
-const appBuild = 50;
+const appVersion = '1.5.41';
+const appBuild = 51;
 // 国内免 VPN 多源: Supabase RPC(主, App 本就连它) -> GitHub 加速镜像 -> jsDelivr -> 直连兜底
 const _supabaseUrl = 'https://jduouhfpbcocthcgrvhd.supabase.co';
 const _supabaseKey = 'sb_publishable_8Bfuno5NA5yiZwVbQBU6Hw_3uJ10yg6';
@@ -112,6 +114,86 @@ List<String> _downloadCandidates(Map<String, dynamic> j) {
   return out;
 }
 
+
+const aimelyOfficialGroupNo = '1109731425';
+const aimelyProductHomeUrl =
+    'https://sunweidong772-blip.github.io/couple-space-clay/';
+
+/// 一键进官方 QQ 群: mqqapi 群名片调起 QQ, 拉不起就复制群号提示手动加
+Future<void> _openOfficialGroup(BuildContext context) async {
+  var ok = false;
+  try {
+    ok = await launchUrl(
+      Uri.parse(
+          'mqqapi://card/show_pslcard?src_type=internal&version=1&uin=$aimelyOfficialGroupNo&card_type=group&source=qrcode'),
+      mode: LaunchMode.externalApplication,
+    );
+  } catch (_) {
+    ok = false;
+  }
+  if (!ok) {
+    await Clipboard.setData(const ClipboardData(text: aimelyOfficialGroupNo));
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('没拉起 QQ，官方群号 1109731425 已复制，打开 QQ 搜索加入哦')),
+      );
+    }
+  }
+}
+
+/// 打开 Aimely 产品官网(主页): 外部浏览器, 失败复制链接
+Future<void> _openProductHome(BuildContext context) async {
+  var ok = false;
+  try {
+    ok = await launchUrl(Uri.parse(aimelyProductHomeUrl),
+        mode: LaunchMode.externalApplication);
+  } catch (_) {
+    ok = false;
+  }
+  if (!ok) {
+    await Clipboard.setData(const ClipboardData(text: aimelyProductHomeUrl));
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('没打开浏览器，产品官网链接已复制，粘贴到浏览器打开哦')),
+      );
+    }
+  }
+}
+
+/// 更新弹窗/已是最新版界面共用的官方入口: QQ 群 + 产品官网, 一键跳转
+Widget _officialLinksRow(BuildContext context) {
+  return Row(children: [
+    Expanded(
+      child: CuteButton(
+        secondary: true,
+        icon: Icons.groups_rounded,
+        onPressed: () => _openOfficialGroup(context),
+        child: const Text('官方QQ群'),
+      ),
+    ),
+    const SizedBox(width: 10),
+    Expanded(
+      child: CuteButton(
+        secondary: true,
+        icon: Icons.language_rounded,
+        onPressed: () => _openProductHome(context),
+        child: const Text('产品官网'),
+      ),
+    ),
+  ]);
+}
+
+/// 用户可见更新文案只写能感知的: 后台统计/邮件提醒等内部功能行一律滤掉(兜底)
+String _userChangelog(String raw) {
+  const internal = ['管理后台', '一键发邮件', '邮件提醒更新', '未更新人数', '版本未知', '上报版本', '还没更新最新版人数'];
+  final lines = raw
+      .split('\n')
+      .map((e) => e.trim())
+      .where((e) => e.isNotEmpty && !internal.any(e.contains))
+      .toList();
+  return lines.isEmpty ? '修复与体验优化' : lines.join('\n');
+}
+
 bool _checking = false;
 bool _promptShowing = false;
 int _promptedBuild = 0;
@@ -147,9 +229,38 @@ Future<void> _checkUpdateInner(BuildContext context,
     if (!manual && latestBuild == _promptedBuild) return;
     if (latestBuild <= appBuild || latestVersion == appVersion) {
       if (manual) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('已经是最新版啦 v$appVersion')),
-        );
+        _promptShowing = true;
+        try {
+          await showDialog<void>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(32)),
+              title: Text('已经是最新版啦',
+                  style: TextStyle(
+                      fontWeight: FontWeight.w900, color: cuteInk)),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('当前版本 v$appVersion，两个人都是这个版本就最稳啦。\n有问题或想看最新消息，可以进官方群或打开产品官网哦。',
+                      style: TextStyle(color: cuteSub, height: 1.55)),
+                  const SizedBox(height: 16),
+                  _officialLinksRow(ctx),
+                ],
+              ),
+              actions: [
+                CuteButton(
+                  secondary: true,
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('知道了'),
+                ),
+              ],
+            ),
+          );
+        } finally {
+          _promptShowing = false;
+        }
       }
       return;
     }
@@ -159,24 +270,44 @@ Future<void> _checkUpdateInner(BuildContext context,
       await showDialog<void>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: Text('发现新版本 v$latestVersion'),
-        content: SingleChildScrollView(
-          child: Text(
-            '${changelog.isEmpty ? '有新版本可以更新啦' : changelog}\n\n安装说明：Aimely 还没上架应用商店，安装时手机可能提示「未验证 / 有风险」甚至报毒，这是未上架应用的正常提示，不是真有病毒。点「继续安装 / 仍要安装」即可；若被拦截，在设置里允许浏览器或 Aimely「安装应用」，或暂时关闭「纯净模式」后再装。请只从产品主页和官方 QQ 群下载，别用来路不明的安装包。',
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(32)),
+          title: Text('发现新版本 v$latestVersion',
+              style:
+                  TextStyle(fontWeight: FontWeight.w900, color: cuteInk)),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  changelog.isEmpty ? '有新版本可以更新啦' : _userChangelog(changelog),
+                  style: TextStyle(color: cuteInk, height: 1.6),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  '安装说明：Aimely 还没上架应用商店，安装时手机可能提示「未验证 / 有风险」甚至报毒，这是未上架应用的正常提示，不是真有病毒。点「继续安装 / 仍要安装」即可；若被拦截，在设置里允许浏览器或 Aimely「安装应用」，或暂时关闭「纯净模式」后再装。请只从产品官网和官方 QQ 群下载，别用来路不明的安装包。',
+                  style:
+                      TextStyle(color: cuteSub, fontSize: 12, height: 1.55),
+                ),
+                const SizedBox(height: 16),
+                _officialLinksRow(ctx),
+              ],
+            ),
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('稍后再说'),
-          ),
-          FilledButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              _downloadAndInstall(context, downloadUrls);
-            },
-            child: const Text('下载更新'),
-          ),
+          actions: [
+            CuteButton(
+              secondary: true,
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('稍后再说'),
+            ),
+            CuteButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                _downloadAndInstall(context, downloadUrls);
+              },
+              child: const Text('下载更新'),
+            ),
           ],
         ),
       );
