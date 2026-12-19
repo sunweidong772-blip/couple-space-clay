@@ -12,6 +12,7 @@ import kotlin.concurrent.thread
 class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        DeviceBridge.attach(this, flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger,
             "com.xiaofangkuai.couple_space/keepalive").setMethodCallHandler { call, result ->
             when (call.method) {
@@ -59,5 +60,21 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+    }
+
+    // 设备桥的截屏授权 / 通话记录权限结果先给 DeviceBridge, 其余交回 Flutter 插件
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (DeviceBridge.onActivityResult(requestCode, resultCode, data)) return
+        super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        if (DeviceBridge.onRequestPermissionsResult(requestCode, permissions, grantResults)) return
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
 }

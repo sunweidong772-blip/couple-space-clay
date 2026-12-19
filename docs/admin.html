@@ -18,6 +18,12 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px;borde
 <div id="panel" style="display:none">
 <div class="card"><h3>数据概览</h3><div class="grid" id="stats"></div>
 <button onclick="loadAll()">刷新</button></div>
+<div class="card"><h3>功能事件 / 命令审计（近 7 天，只读）</h3>
+<p class="dim" style="margin:4px 0">口径：功能事件与远程命令按近 7 天计数，电子围栏为当前总量；只看计数，不展示任何用户内容。走 admin_feature_overview RPC，服务端校验 admins 表。</p>
+<div class="grid" id="featureStats"><div class="stat"><b>…</b>加载中</div></div>
+<div id="featureBreakdown"></div>
+<p style="margin:10px 0 0"><button onclick="loadFeatureOverview()" style="background:#b08d9c">刷新功能审计</button>
+<span id="featureMsg"></span></p></div>
 <div class="card"><h3>版本更新情况（还没更新最新版的人数）</h3>
 <p class="dim" style="margin:4px 0">口径：以账号为单位，取每人最近一次上报的 App 版本；低于最新 build 算未更新，从未上报过的单独算「版本未知」，不混进未更新数。老版本没上报功能，要等他们打开新版后才会计入。</p>
 <div class="grid" id="verStats"><div class="stat"><b>…</b>加载中</div></div>
@@ -137,7 +143,7 @@ async function loadAll(){try{
  const s=await rpc('admin_stats');
  const labels={users:'注册用户',todayUsers:'今日注册',profiles:'已填资料',boundPairs:'已绑定对数',downloads:'下载记录',members:'会员(对)',expiring7:'7天内到期',codesUnused:'兑换码未用',codesUsed:'兑换码已用',invitesUsed:'邀请已生效',banned:'封禁账号',pendingAppeals:'待处理申诉'};
  $('stats').innerHTML=Object.entries(labels).map(([k,v])=>`<div class="stat"><b>${s[k]??0}</b>${v}</div>`).join('');
- loadAgents();loadTickets();loadVersionStats();
+ loadAgents();loadTickets();loadVersionStats();loadFeatureOverview();
  const u=await rpc('admin_users',{p_limit:100});
  window._users=u;
  $('users').innerHTML='<tr><th>邮箱</th><th>昵称</th><th>性别</th><th>生日</th><th>城市</th><th>签名</th><th>邀请码</th><th>积分</th><th>会员</th><th>状态</th><th>注册</th><th>操作</th></tr>'+
@@ -363,6 +369,27 @@ async function emailTicket(i){const t=window._tickets[i];
   if(!r.ok||!d.ok)throw new Error(d.error||('HTTP '+r.status+' '+raw.slice(0,120)));
   $('ticketMsg').textContent='邮件已直发到 '+to.trim();loadTickets();
  }catch(e){$('ticketMsg').textContent='邮件发送失败：'+(e.name==='AbortError'?'超时，请重试':e.message);}}
+async function loadFeatureOverview(){try{
+ const f=await rpc('admin_feature_overview');
+ $('featureMsg').textContent='';
+ $('featureStats').innerHTML=
+  `<div class="stat"><b>${f.eventsTotal??0}</b>功能事件(7天)</div>`+
+  `<div class="stat"><b>${f.commandsTotal??0}</b>远程命令(7天)</div>`+
+  `<div class="stat"><b>${f.geofencesEnabled??0}/${f.geofencesTotal??0}</b>电子围栏(启用/总数)</div>`+
+  `<div class="stat"><b>${f.activeUsers??0}</b>活跃发送用户(7天)</div>`;
+ const cmdName={lock:'远程锁屏',screenshot:'实时截屏',speak:'语音播报',emoji_bomb:'表情轰炸'};
+ const stName={pending:'待执行',acked:'已执行',failed:'执行失败'};
+ const rows=(title,list,nameOf)=>list&&list.length
+  ?`<p style="margin:8px 0 2px"><b>${title}</b></p><table>`+
+   list.map(x=>`<tr><td>${esc(nameOf(x))}</td><td>${x.n}</td></tr>`).join('')+'</table>'
+  :`<p class="dim" style="margin:8px 0 2px">${title}：近 7 天暂无</p>`;
+ $('featureBreakdown').innerHTML=
+  rows('事件按类型',f.eventsByKind,x=>x.kind)+
+  rows('命令按类型',f.commandsByCommand,x=>(cmdName[x.command]||x.command))+
+  rows('命令按状态',f.commandsByStatus,x=>(stName[x.status]||x.status));
+}catch(e){$('featureStats').innerHTML='<div class="stat"><b>—</b>未加载</div>';
+ $('featureBreakdown').innerHTML='';
+ $('featureMsg').textContent='功能审计加载失败：'+e.message+'（确认已执行 supabase/feature_state.sql）';}}
 async function loadVersionStats(){try{
  const v=await rpc('admin_version_stats');window._ver=v;
  $('verStats').innerHTML=

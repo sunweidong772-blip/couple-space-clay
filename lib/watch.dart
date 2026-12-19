@@ -4,13 +4,15 @@
 // 视频: video_player (BSD-3) 播放 mp4 / m3u8 直链; 预置走国内可达 CDN
 // (阿里云 alicdn / jsDelivr gcore 节点), 旧版 archive.org 国内打不开。
 // 绑定情侣码后自动配对 (房间=情侣码, 不用再输): 选片/搜片分享、
-// 播放/暂停/拖进度同步、弹幕与聊天同步。片库为国内可达预置片单。
+// 播放/暂停/拖进度同步、弹幕 (watch_danmaku) 与按住说话
+// (watch_voice, 文字转语音播报, 非录音) 同步。片库为国内可达预置片单。
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
@@ -21,7 +23,6 @@ Color get _ink => cuteInk;
 Color get _subInk => cuteSub;
 Color get _pink => cutePink;
 Color get _pinkSoft => cutePinkSoft;
-const _green = Color(0xFF2F9E63);
 Color get _yellowSoft => cuteYellowSoft;
 
 // ---------- 极简 MQTT 3.1.1 客户端 (QoS 0, over WebSocket) ----------
@@ -236,17 +237,22 @@ const _presets = [
 ];
 
 class _Chat {
-  const _Chat(this.name, this.text, this.mine);
+  const _Chat(this.name, this.text, this.mine, {this.voice = false});
   final String name;
   final String text;
   final bool mine;
+  final bool voice; // 文字转语音播报消息, 气泡带话筒标记
 }
 
 class _Danmaku {
-  _Danmaku(this.text, this.lane, this.id);
+  _Danmaku(this.text, this.lane, this.id,
+      {required this.mine, required this.voice, required this.duration});
   final String text;
   final int lane;
   final int id;
+  final bool mine; // 自己粉色 / 对方奶黄, 一眼分清谁发的
+  final bool voice;
+  final Duration duration;
 }
 
 class WatchPage extends StatefulWidget {
@@ -297,6 +303,18 @@ class _WatchPageState extends State<WatchPage> {
   final List<_Chat> _chats = [];
   final List<_Danmaku> _danmaku = [];
   int _dmSeq = 0;
+  static const _dmLanes = 5; // 弹幕轨道数
+  static const _dmMaxOnScreen = 12; // 同屏上限, 超了顶掉最旧的
+  // 已收到的弹幕/语音消息 id, QoS1 重投或重连补发时防重复飘/重复播报
+  final Set<String> _seenMids = {};
+  int _msgSeq = 0;
+  // 按住说话 (文字转语音): 按下记时刻, 松开才发送, 不是录音
+  bool _voiceHolding = false;
+  int _voiceDownAt = 0;
+  String _inputHint = '';
+  // 对方语音播报走原生 TTS 通道; 原生未就绪/不支持时静默降级为文字弹幕
+  static const _deviceChannel =
+      MethodChannel('com.xiaofangkuai.couple_space/device');
   Timer? _heartbeat;
   Timer? _reconnect;
   int _lastRemoteApply = 0;
@@ -366,12 +384,25 @@ class _WatchPageState extends State<WatchPage> {
     _mqtt!.connect(room, 'xfk-$_myId');
   }
 
-  Map<String, dynamic> _base(String type) => {
-        'type': type,
-        'from': _myId,
-        'name': widget.me,
-        'ts': DateTime.now().millisecondsSinceEpoch,
-      };
+  Map<String, dynamic> _base(String type) {
+    final ts = DateTime.now().millisecondsSinceEpoch;
+    return {
+      'type': type,
+      'from': _myId,
+      'name': widget.me,
+      'ts': ts,
+      // 每条消息唯一 id: 弹幕/语音靠它防重复 (QoS1 重投、重连补发)
+      'mid': '$_myId-$ts-${_msgSeq++}',
+    };
+  }
+
+  /// 记录消息 id, 返回 true 表示已处理过 (重复投递, 应丢弃)
+  bool _alreadySeen(String key) {
+    if (key.isEmpty) return false;
+    final seen = !_seenMids.add(key);
+    if (_seenMids.length > 200) _seenMids.remove(_seenMids.first);
+    return seen;
+  }
 
   void _sendState() {
     final vc = _vc;
@@ -403,16 +434,34 @@ class _WatchPageState extends State<WatchPage> {
       _partnerOnline = true;
       _partnerSeen = DateTime.now();
     });
+    // 弹幕/语音按 mid 去重 (旧版 chat 无 mid 时退回 from|ts|text)
+    if (const {'watch_danmaku', 'watch_voice', 'chat'}.contains(type)) {
+      final mid = m['mid'] as String? ?? '';
+      final key = mid.isNotEmpty
+          ? mid
+          : '${m['from']}|$type|${m['ts']}|${m['text']}';
+      if (_alreadySeen(key)) return;
+    }
     switch (type) {
       case 'hello':
         _sysChat('$name 进入了房间');
         _sendState();
         break;
-      case 'chat':
-        final text = m['text'] as String? ?? '';
+      case 'watch_danmaku':
+      case 'chat': // 兼容旧版本对方发的聊天弹幕
+        final text = (m['text'] as String? ?? '').trim();
         if (text.isNotEmpty) {
           _addChat(_Chat(name, text, false));
-          _fireDanmaku(text);
+          _fireDanmaku(text, mine: false);
+        }
+        break;
+      case 'watch_voice':
+        final text = (m['text'] as String? ?? '').trim();
+        if (text.isNotEmpty) {
+          _addChat(_Chat(name, text, false, voice: true));
+          _fireDanmaku(text, mine: false, voice: true);
+          // 文字转语音播报; 原生 TTS 未就绪时静默降级, 上面的文字弹幕照常显示
+          unawaited(_speak(text));
         }
         break;
       case 'video':
@@ -556,21 +605,121 @@ class _WatchPageState extends State<WatchPage> {
     });
   }
 
-  void _fireDanmaku(String text) {
-    final dm = _Danmaku(text, _dmSeq % 4, _dmSeq++);
-    setState(() => _danmaku.add(dm));
-    Timer(const Duration(seconds: 7), () {
+  void _fireDanmaku(String text, {required bool mine, bool voice = false}) {
+    if (!mounted || text.isEmpty) return;
+    // 选当前最空的轨道, 避免弹幕叠在同一行互相遮挡
+    var lane = 0;
+    var laneCount = 1 << 30;
+    for (var i = 0; i < _dmLanes; i++) {
+      final n = _danmaku.where((d) => d.lane == i).length;
+      if (n < laneCount) {
+        laneCount = n;
+        lane = i;
+      }
+    }
+    // 长弹幕飘久一点, 保证读得完
+    final secs = (5 + text.runes.length * 0.08).clamp(5, 9).toDouble();
+    final dm = _Danmaku(text, lane, _dmSeq++,
+        mine: mine,
+        voice: voice,
+        duration: Duration(milliseconds: (secs * 1000).round()));
+    setState(() {
+      // 同屏上限: 超了顶掉最旧的, 防刷屏把画面糊满
+      while (_danmaku.length >= _dmMaxOnScreen) {
+        _danmaku.removeAt(0);
+      }
+      _danmaku.add(dm);
+    });
+    Timer(dm.duration + const Duration(milliseconds: 300), () {
       if (mounted) setState(() => _danmaku.removeWhere((d) => d.id == dm.id));
     });
   }
 
-  void _sendChat() {
+  /// 原生 TTS 播报对方的语音消息。通道未实现/播报失败/超时都静默降级,
+  /// 调用方已先把文字弹幕和气泡显示出来, 不会假装播报成功。
+  Future<void> _speak(String text) async {
+    try {
+      await _deviceChannel
+          .invokeMethod<bool>('speak', {'text': text})
+          .timeout(const Duration(seconds: 3));
+    } catch (_) {}
+  }
+
+  void _setInputHint(String hint) {
+    if (mounted) setState(() => _inputHint = hint);
+  }
+
+  /// 发送前检查: 没连上同步服务器就不假装发出, 文字留在输入框可重发
+  bool _canSend(String text, int maxRunes, String label) {
+    if (text.isEmpty) {
+      _setInputHint('先在输入框打字，再发送$label');
+      return false;
+    }
+    if (text.runes.length > maxRunes) {
+      _setInputHint('$label最多 $maxRunes 字，缩短一点再发');
+      return false;
+    }
+    if (!_connected) {
+      _setInputHint('还没连上同步服务器，这条没发出去，文字还留在输入框里');
+      return false;
+    }
+    return true;
+  }
+
+  void _afterSend() {
+    _setInputHint(_partnerOnline
+        ? ''
+        : '已发出，但 ${widget.ta} 还没进房间，这条可能看不到');
+  }
+
+  void _sendDanmaku() {
     final text = _chatCtrl.text.trim();
-    if (text.isEmpty) return;
+    if (!_canSend(text, 60, '弹幕')) return;
     _chatCtrl.clear();
+    final msg = {..._base('watch_danmaku'), 'text': text};
+    _alreadySeen(msg['mid'] as String);
+    _mqtt?.publish(msg);
     _addChat(_Chat(widget.me, text, true));
-    _fireDanmaku(text);
-    _mqtt?.publish({..._base('chat'), 'text': text});
+    _fireDanmaku(text, mine: true);
+    _afterSend();
+  }
+
+  // ----- 按住说话 (文字转语音, 非录音) -----
+
+  void _voiceDown() {
+    setState(() {
+      _voiceHolding = true;
+      _voiceDownAt = DateTime.now().millisecondsSinceEpoch;
+      _inputHint = _chatCtrl.text.trim().isEmpty
+          ? '先在输入框打字，再按住这个按钮，松开后对方手机会语音播报（文字转语音，不是录音）'
+          : '松开就会把这段文字发给 ${widget.ta} 语音播报（文字转语音，不是录音）';
+    });
+  }
+
+  void _voiceUp() {
+    final heldMs = DateTime.now().millisecondsSinceEpoch - _voiceDownAt;
+    setState(() => _voiceHolding = false);
+    if (heldMs < 350) {
+      _setInputHint('按住一会儿再松开，才会发送语音播报');
+      return;
+    }
+    _sendVoice();
+  }
+
+  void _voiceCancel() {
+    if (_voiceHolding) setState(() => _voiceHolding = false);
+  }
+
+  void _sendVoice() {
+    final text = _chatCtrl.text.trim();
+    if (!_canSend(text, 120, '语音播报')) return;
+    _chatCtrl.clear();
+    final msg = {..._base('watch_voice'), 'text': text};
+    _alreadySeen(msg['mid'] as String);
+    _mqtt?.publish(msg);
+    _addChat(_Chat(widget.me, text, true, voice: true));
+    _fireDanmaku(text, mine: true, voice: true);
+    _afterSend();
   }
 
   // ----- 网络资源搜索 (archive.org 公开影视库, 可直接播放的 mp4) -----
@@ -601,6 +750,52 @@ class _WatchPageState extends State<WatchPage> {
   }
 
   // ----- UI -----
+
+  /// 单条弹幕: 按实测文字宽度从画面右外飘到左外, 整条完整进出
+  Widget _danmakuBubble(_Danmaku dm, double screenWidth) {
+    final style = TextStyle(
+        color: dm.mine ? Colors.white : _ink,
+        fontSize: 13,
+        fontWeight: FontWeight.w800);
+    final painter = TextPainter(
+      text: TextSpan(text: dm.text, style: style),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+    final bubbleWidth = painter.width + (dm.voice ? 46 : 22);
+    return Positioned(
+      top: 10.0 + dm.lane * 28,
+      left: 0,
+      child: TweenAnimationBuilder<double>(
+        key: ValueKey(dm.id),
+        tween: Tween(begin: screenWidth + 8, end: -bubbleWidth - 8),
+        duration: dm.duration,
+        builder: (_, dx, child) =>
+            Transform.translate(offset: Offset(dx, 0), child: child),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 3),
+          decoration: BoxDecoration(
+            gradient: dm.mine
+                ? LinearGradient(colors: [cutePink2, _pink])
+                : null,
+            color: dm.mine ? null : _yellowSoft.withValues(alpha: 0.95),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: Colors.white, width: 1.5),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (dm.voice) ...[
+                const StickerIcon('mic', size: 18, bare: true),
+                const SizedBox(width: 4),
+              ],
+              Text(dm.text, maxLines: 1, style: style),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -740,33 +935,20 @@ class _WatchPageState extends State<WatchPage> {
                                 style: const TextStyle(color: Colors.white)),
                           ),
                         ),
-                      // 弹幕层
-                      for (final dm in _danmaku)
-                        Positioned(
-                          top: 12.0 + dm.lane * 30,
-                          left: 0,
-                          right: 0,
-                          child: TweenAnimationBuilder<double>(
-                            key: ValueKey(dm.id),
-                            tween: Tween(begin: 1, end: -1),
-                            duration: const Duration(seconds: 6),
-                            builder: (_, v, child) => Align(
-                              alignment: Alignment(v, 0),
-                              child: child,
-                            ),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.9),
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Text(dm.text,
-                                  style: TextStyle(
-                                      color: _subInk, fontSize: 13, fontWeight: FontWeight.w800)),
+                      // 弹幕层: 从右向左飘过整个画面, 自己粉色 / 对方奶黄,
+                      // 语音播报的带话筒标记; 不拦截播放器点击
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: LayoutBuilder(
+                            builder: (_, box) => Stack(
+                              children: [
+                                for (final dm in _danmaku)
+                                  _danmakuBubble(dm, box.maxWidth),
+                              ],
                             ),
                           ),
                         ),
+                      ),
                       if (ready && !vc!.value.isPlaying && !_loading)
                         Center(
                           child: GestureDetector(
@@ -966,7 +1148,8 @@ class _WatchPageState extends State<WatchPage> {
                     Expanded(
                       child: _chats.isEmpty
                           ? Center(
-                              child: Text('边看边聊，消息会变成弹幕飞过画面',
+                              child: Text('边看边聊：弹幕会飞过画面，按住说话能让对方手机语音播报',
+                                  textAlign: TextAlign.center,
                                   style: TextStyle(color: _subInk)))
                           : ListView.builder(
                               controller: _chatScroll,
@@ -1005,11 +1188,26 @@ class _WatchPageState extends State<WatchPage> {
                                         bottomRight: Radius.circular(c.mine ? 7 : 22)),
                                       border: Border.all(color: Colors.white, width: 2),
                                     ),
-                                    child: Text(
-                                      '${c.name}：${c.text}',
-                                      style: TextStyle(
-                                          color:
-                                              c.mine ? Colors.white : _ink),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        if (c.voice) ...[
+                                          const StickerIcon('mic',
+                                              size: 22, bare: true),
+                                          const SizedBox(width: 4),
+                                        ],
+                                        Flexible(
+                                          child: Text(
+                                            c.voice
+                                                ? '${c.name} 的语音播报：${c.text}'
+                                                : '${c.name}：${c.text}',
+                                            style: TextStyle(
+                                                color: c.mine
+                                                    ? Colors.white
+                                                    : _ink),
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
                                 );
@@ -1021,17 +1219,73 @@ class _WatchPageState extends State<WatchPage> {
                         Expanded(
                           child: TextField(
                             controller: _chatCtrl,
-                            decoration: cuteInput('发条弹幕吐槽一下…'),
-                            onSubmitted: (_) => _sendChat(),
+                            decoration:
+                                cuteInput('发条弹幕，或打字后按住说话…'),
+                            onSubmitted: (_) => _sendDanmaku(),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        // 按住说话: 文字转语音播报对方, 不是录音 (UI 明示)
+                        Semantics(
+                          button: true,
+                          label: '按住说话，松开后把输入的文字发给对方语音播报',
+                          child: GestureDetector(
+                            onTapDown: (_) => _voiceDown(),
+                            onTapUp: (_) => _voiceUp(),
+                            onTapCancel: _voiceCancel,
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 150),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 10),
+                              decoration: BoxDecoration(
+                                gradient: _voiceHolding
+                                    ? LinearGradient(
+                                        colors: [cutePink2, _pink])
+                                    : null,
+                                color: _voiceHolding ? null : cuteBlueSoft,
+                                borderRadius: BorderRadius.circular(999),
+                                border:
+                                    Border.all(color: Colors.white, width: 2),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const StickerIcon('mic',
+                                      size: 24, bare: true),
+                                  const SizedBox(width: 4),
+                                  Text(_voiceHolding ? '松开发送' : '按住说话',
+                                      style: TextStyle(
+                                          color:
+                                              _voiceHolding ? Colors.white : _ink,
+                                          fontWeight: FontWeight.w800)),
+                                ],
+                              ),
+                            ),
                           ),
                         ),
                         const SizedBox(width: 8),
                         CuteButton(
-                          onPressed: _sendChat,
+                          onPressed: _sendDanmaku,
                           icon: 'send',
-                          child: const Text('发送'),
+                          child: const Text('弹幕'),
                         ),
                       ],
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          _inputHint.isNotEmpty
+                              ? _inputHint
+                              : '点「弹幕」飘过对方画面（自己粉色、对方奶黄）；按住说话是把打好的文字发给对方语音播报，不是录音。',
+                          style: TextStyle(
+                              color: _inputHint.isNotEmpty
+                                  ? _pink
+                                  : _subInk,
+                              fontSize: 11),
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -1040,7 +1294,7 @@ class _WatchPageState extends State<WatchPage> {
             Padding(
               padding: EdgeInsets.fromLTRB(16, 0, 16, 10),
               child: Text(
-                '说明：绑定后自动配对，同步走公开服务器，情侣码别告诉外人；预置片走国内 CDN，爱优腾等平台页面链接放不了，可粘贴 mp4 / m3u8 直链。',
+                '说明：绑定后自动配对，同步走公开服务器，情侣码别告诉外人；预置片走国内 CDN，爱优腾等平台页面链接放不了，可粘贴 mp4 / m3u8 直链。语音为文字转语音播报，对方手机不支持播报时只显示文字弹幕。',
                 style: TextStyle(color: _subInk, fontSize: 11),
               ),
             ),

@@ -11,6 +11,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.content.BroadcastReceiver
+import android.content.IntentFilter
 
 // 前台服务保活: 常驻低调通知, 让系统别杀 Aimely, 双人消息/报备后台也能实时收
 class KeepAliveService : Service() {
@@ -56,6 +57,40 @@ class KeepAliveService : Service() {
         }
     }
 
+    // 亮屏/熄屏/解锁事件入队 (SharedPreferences 持久化, 服务重启后时长可续算),
+    // Dart 侧用 device 通道 drainEvents 取走并清空
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context, intent: Intent?) {
+            val type = when (intent?.action) {
+                Intent.ACTION_SCREEN_ON -> "screen_on"
+                Intent.ACTION_SCREEN_OFF -> "screen_off"
+                Intent.ACTION_USER_PRESENT -> "user_present"
+                else -> return
+            }
+            DeviceEvents.enqueue(ctx, type)
+        }
+    }
+    private var screenReceiverRegistered = false
+
+    override fun onCreate() {
+        super.onCreate()
+        try {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_USER_PRESENT)
+            }
+            // 系统广播不受 NOT_EXPORTED 影响; Android 13+ 动态注册必须声明导出标志
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(screenReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(screenReceiver, filter)
+            }
+            screenReceiverRegistered = true
+        } catch (_: Exception) {
+        }
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -87,6 +122,10 @@ class KeepAliveService : Service() {
 
     override fun onDestroy() {
         running = false
+        if (screenReceiverRegistered) {
+            try { unregisterReceiver(screenReceiver) } catch (_: Exception) {}
+            screenReceiverRegistered = false
+        }
         super.onDestroy()
     }
 }

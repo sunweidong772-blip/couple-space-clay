@@ -40,8 +40,12 @@ begin
   if p_type is null or length(p_type) = 0 or length(p_type) > 64 then
     return false;
   end if;
-  -- 照片缩略图约几十 KB, 上限 512KB 防刷爆免费库
-  if pg_column_size(p_payload) > 524288 then return false; end if;
+  -- 照片缩略图约几十 KB, 上限 512KB 防刷爆免费库;
+  -- 实时截屏 screen_shot 是大 payload, 单独放宽到 2MB
+  if pg_column_size(p_payload) >
+     (case when p_type = 'screen_shot' then 2097152 else 524288 end) then
+    return false;
+  end if;
   partner := public._couple_partner(uid);
   if partner is null then return false; end if;
   -- 状态类只保留最新一份, 表不会被心跳/重复同步撑爆
@@ -50,7 +54,9 @@ begin
   if p_type in ('status', 'hello', 'checkin_state', 'profile',
                 'consent_state', 'todo_state', 'wish_state',
                 'album_ids', 'food_vote', 'mood', 'meet', 'jar',
-                'avatar', 'member') then
+                'avatar', 'member',
+                'usage_stats', 'device_state', 'geofence_state',
+                'bubble_state', 'typing', 'read_receipt') then
     delete from public.couple_sync_messages
      where sender = uid and type = p_type;
   end if;
@@ -103,6 +109,8 @@ delete from public.couple_sync_messages m
  where m.type in ('status', 'hello', 'checkin_state', 'profile',
                   'consent_state', 'todo_state', 'wish_state',
                   'album_ids', 'food_vote', 'mood', 'meet', 'jar',
-                  'avatar', 'member')
+                  'avatar', 'member',
+                  'usage_stats', 'device_state', 'geofence_state',
+                  'bubble_state', 'typing', 'read_receipt')
    and m.id < (select max(m2.id) from public.couple_sync_messages m2
                 where m2.sender = m.sender and m2.type = m.type);

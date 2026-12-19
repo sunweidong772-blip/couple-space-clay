@@ -37,6 +37,7 @@ import 'update.dart';
 import 'keep_alive.dart';
 import 'watch.dart';
 import 'customer_service.dart';
+import 'device_bridge.dart';
 
 final navKey = GlobalKey<NavigatorState>();
 
@@ -247,6 +248,22 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   int? partnerSteps;
   String myWeather = '';
   String partnerWeather = '';
+  // ---- 全跑通功能状态 ----
+  Map<String, dynamic> myDeviceState = {};
+  Map<String, dynamic> partnerDeviceState = {};
+  Map<String, dynamic> partnerUsage = {};
+  List<Map<String, dynamic>> partnerCalls = [];
+  final List<Map<String, dynamic>> geofences = [];
+  final Map<String, bool> _geofenceInside = {};
+  int myBubbleColor = 0xFFF06A93;
+  int partnerBubbleColor = 0xFFFFFFFF;
+  int partnerTypingAt = 0;
+  int partnerReadAt = 0;
+  int emojiBombAt = 0;
+  String partnerScreenB64 = '';
+  int _offlineNotifiedFor = 0;
+  int _lastUsageSyncAt = 0;
+  int _lastTypingSentAt = 0;
   int _stepBaseline = -1;
   String _stepBaselineDay = '';
   StreamSubscription<StepCount>? _stepSub;
@@ -338,6 +355,12 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   final Map<String, bool> toggles = {
     '定位共享': false,
     '自动报备': false,
+    '手机状态': false,
+    'App使用统计': false,
+    '通话记录': false,
+    '远程锁屏': false,
+    '实时截屏': false,
+    '语音播报': false,
     '纪念日每天提醒': false,
     '纪念日前7天提醒': false,
     '纪念日前3天提醒': false,
@@ -346,7 +369,20 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   };
   // 权限同意: 我的开关=我已同意, partnerConsent=对方同意状态,
   // 双方都同意才生效, 任一方关掉立即失效。
-  static const consentKeys = ['定位共享', '自动报备'];
+  static const consentKeys = [
+    '定位共享', '自动报备', '手机状态', 'App使用统计',
+    '通话记录', '远程锁屏', '实时截屏', '语音播报',
+  ];
+  static const consentDesc = {
+    '定位共享': '位置、距离、轨迹与定位提醒',
+    '自动报备': '打开 App、WiFi、电量、步数、天气',
+    '手机状态': '打开/关闭手机、使用时长、休眠与夜深提醒',
+    'App使用统计': '当日用过的 App、次数、时长与活动时间线',
+    '通话记录': '去电/来电记录（号码只显示后4位）',
+    '远程锁屏': '对方可一键锁定你的手机屏幕',
+    '实时截屏': '对方可截取你当前手机屏幕',
+    '语音播报': '对方发的语音在你手机上播报',
+  };
   final Map<String, bool> partnerConsent = {
     for (final k in consentKeys) k: false,
   };
@@ -509,6 +545,18 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     if (v && bound && !(partnerConsent[k] ?? false)) {
       // 可靠投递: 对方离线时保留消息补投, 上线即弹同意/拒绝
       SyncService.I.publishReliable({'type': 'consent_request', 'key': k});
+    }
+    if (v) {
+      // 敏感功能开开关顺带申请系统授权, 没授权同步不到真实数据
+      () async {
+        try {
+          if (k == 'App使用统计') await DeviceBridge.openUsageAccess();
+          if (k == '通话记录') await DeviceBridge.requestCallLog();
+          if (k == '远程锁屏') await DeviceBridge.requestDeviceAdmin();
+          if (k == '实时截屏') await DeviceBridge.requestScreenCapture();
+        } catch (_) {}
+        refreshMyStatus();
+      }();
     }
     if (k == '定位共享' || k == '自动报备') {
       if (v) {
@@ -1181,6 +1229,16 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       Permission.notification.request();
       AimelyKeepAlive.start();
     }
+    try {
+      geofences.addAll((jsonDecode(p.getString('geofences') ?? '[]') as List)
+          .whereType<Map>().map((e) => Map<String, dynamic>.from(e)));
+      partnerUsage = Map<String, dynamic>.from(
+          jsonDecode(p.getString('partnerUsage') ?? '{}') as Map);
+      partnerCalls = (jsonDecode(p.getString('partnerCalls') ?? '[]') as List)
+          .whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+      myBubbleColor = p.getInt('myBubbleColor') ?? myBubbleColor;
+      partnerBubbleColor = p.getInt('partnerBubbleColor') ?? partnerBubbleColor;
+    } catch (_) {}
     loaded = true;
     refreshReminders();
     notifyListeners();
@@ -1285,6 +1343,11 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     await p.setStringList('seenMids', seenMids.toList());
     await p.setStringList('timelineKeys', timelineKeys.toList());
     await p.setStringList('declinedConsent', declinedConsent.toList());
+    await p.setString('geofences', jsonEncode(geofences));
+    await p.setString('partnerUsage', jsonEncode(partnerUsage));
+    await p.setString('partnerCalls', jsonEncode(partnerCalls));
+    await p.setInt('myBubbleColor', myBubbleColor);
+    await p.setInt('partnerBubbleColor', partnerBubbleColor);
     _syncToAccount();
   }
 
@@ -2151,7 +2214,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     if (type.isEmpty) return; // ack 也走数据库, 发送方才停重试
     final mid = msg['mid'] as String? ?? '';
     if (mid.isEmpty) return;
-    if (jsonEncode(msg).length > 400000) return;
+    if (jsonEncode(msg).length > (type == 'screen_shot' ? 1800000 : 400000)) return;
     () async {
       try {
         await sb.rpc('send_couple_message', params: {
@@ -2192,6 +2255,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
           'status', 'hello', 'consent_state', 'checkin_state', 'profile',
           'avatar', 'todo_state', 'wish_state', 'member', 'album_ids',
           'food_vote', 'mood', 'meet', 'jar', 'quiz', 'truth', 'truth_answer',
+          'usage_stats', 'call_log', 'geofence_state', 'bubble_state', 'device_state',
         };
         for (final e in msgs) {
           if (e is! Map) continue;
@@ -2267,6 +2331,8 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
           'quizQ': quizMyQ, 'quizA': quizMyA,
           'truthQ': truthMyQ, 'truthAnswerQ': truthTaQ,
           'truthAnswer': truthMyA,
+          'device': consentEffective('手机状态') ? myDeviceState : const {},
+          'bubbleColor': myBubbleColor,
         };
     SyncService.I.onConn = (ok) {
       syncConnected = ok;
@@ -2456,6 +2522,12 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         }
         _applyMoodLine(m, displayName);
         _applyGameState(m, displayName);
+        if (m['device'] is Map) {
+          partnerDeviceState = Map<String, dynamic>.from(m['device'] as Map);
+        }
+        if (m['bubbleColor'] is num) {
+          partnerBubbleColor = (m['bubbleColor'] as num).toInt();
+        }
         final sdRaw = m['startDay'] as String? ?? '';
         if (sdRaw.isNotEmpty && startDay == null) {
           startDay = DateTime.tryParse(sdRaw);
@@ -2722,6 +2794,82 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
           save();
         }
         break;
+      case 'device_event':
+        final t = m['text'] as String? ?? '';
+        if (t.isNotEmpty) {
+          addTimelineOnce('dev|${m['mid']}', t);
+          _notifyIfBackground(t);
+        }
+        break;
+      case 'usage_stats':
+        if (m['usage'] is Map) {
+          partnerUsage = Map<String, dynamic>.from(m['usage'] as Map);
+          save();
+        }
+        break;
+      case 'call_log':
+        if (m['calls'] is List) {
+          partnerCalls = (m['calls'] as List)
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+          save();
+        }
+        break;
+      case 'geofence_state':
+        if (m['places'] is List) {
+          geofences
+            ..clear()
+            ..addAll((m['places'] as List)
+                .whereType<Map>()
+                .map((e) => Map<String, dynamic>.from(e)));
+          save();
+        }
+        break;
+      case 'geofence_event':
+        final t = m['text'] as String? ?? '';
+        if (t.isNotEmpty) {
+          addTimelineOnce('geo|${m['mid']}', t);
+          _notifyIfBackground(t);
+        }
+        break;
+      case 'typing':
+        partnerTypingAt = DateTime.now().millisecondsSinceEpoch;
+        break;
+      case 'read_receipt':
+        partnerReadAt = (m['readAt'] as num?)?.toInt() ??
+            DateTime.now().millisecondsSinceEpoch;
+        break;
+      case 'bubble_state':
+        if (m['color'] is num) {
+          partnerBubbleColor = (m['color'] as num).toInt();
+          save();
+        }
+        break;
+      case 'emoji_bomb':
+        emojiBombAt = DateTime.now().millisecondsSinceEpoch;
+        addTimelineOnce('bomb|${m['mid']}', '$displayName 给你发了表情轰炸');
+        _notifyIfBackground('$displayName 给你发了表情轰炸');
+        break;
+      case 'command':
+        _executeCommand(m, displayName);
+        break;
+      case 'command_ack':
+        final t = m['text'] as String? ?? '';
+        if (t.isNotEmpty) {
+          addTimelineOnce('ack|${m['mid']}', t);
+          final ctx = navKey.currentContext;
+          if (ctx != null) toast(ctx, t);
+        }
+        break;
+      case 'screen_shot':
+        final d = m['data'] as String? ?? '';
+        if (d.isNotEmpty) {
+          partnerScreenB64 = d;
+          addTimelineOnce('shot|${m['mid']}', '$displayName 的实时截屏到了，去远程守护查看');
+          _notifyIfBackground('$displayName 的实时截屏到了');
+        }
+        break;
       case 'todo_state':
         _onTodoState(m);
         break;
@@ -2943,6 +3091,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
     save();
     if (coupleCode.isNotEmpty) SyncService.I.publishStatus();
+    _syncDeviceFeatures();
     if (report && consentEffective('自动报备')) {
       // 打开报备 30 分钟内只发一次: 反复开关/升级重开不再刷屏
       final nowMs = DateTime.now().millisecondsSinceEpoch;
@@ -2953,6 +3102,224 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+
+  // ---------- 全跑通: 设备事件/围栏/远程指令/聊天增强 ----------
+  Future<void> _syncDeviceFeatures() async {
+    myDeviceState = await DeviceBridge.state();
+    // 锁屏状态卡: 对方步数/电量/WiFi/位置常驻通知, 锁屏可见
+    if (bound) {
+      final parts = <String>[
+        if (partnerSteps != null) '$partnerSteps 步',
+        if (partnerBattery != null) '电量 $partnerBattery%',
+        partnerNetworkLabel,
+        if (distanceKm != null) '相距 ${distanceKm!.toStringAsFixed(1)}km',
+      ];
+      DeviceBridge.updateLockCard(
+          '$displayTa · ${partnerOnline ? '在线' : '离线'}', parts.join(' · '));
+    }
+    if (!bound) return;
+    // 打开/关闭手机事件队列 -> 报备时间线
+    if (consentEffective('手机状态')) {
+      final events = await DeviceBridge.drainEvents();
+      for (final e in events) {
+        final kind = e['kind'] as String? ?? '';
+        final mins = (e['durationMin'] as num?)?.toInt();
+        final dur = mins == null
+            ? ''
+            : (mins < 1 ? '，使用时长小于1分钟' : '，使用时长 $mins 分钟');
+        final text = switch (kind) {
+          'screen_on' => '$displayMe 打开了手机',
+          'screen_off' => '$displayMe 关闭了手机$dur',
+          'user_present' => '$displayMe 解锁了手机',
+          _ => '',
+        };
+        if (text.isNotEmpty) {
+          SyncService.I.publish({'type': 'device_event', 'text': text});
+        }
+      }
+      // 夜深还没睡: 23点后屏幕还亮着, 每晚提醒一次
+      final now = DateTime.now();
+      if (now.hour >= 23 && myDeviceState['screenOn'] == true) {
+        final key = 'night|$todayKey';
+        if (!timelineKeys.contains(key)) {
+          timelineKeys.add(key);
+          SyncService.I.publish(
+              {'type': 'device_event', 'text': '夜深了，$displayMe 还没睡'});
+        }
+      }
+    }
+    // App使用统计/通话记录: 每小时同步一次, 不刷屏
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    if (nowMs - _lastUsageSyncAt > 3600000) {
+      _lastUsageSyncAt = nowMs;
+      if (consentEffective('App使用统计')) {
+        final usage = await DeviceBridge.usageStats(0);
+        if (usage.isNotEmpty) {
+          SyncService.I.publish({'type': 'usage_stats', 'usage': usage});
+        }
+      }
+      if (consentEffective('通话记录')) {
+        final calls = await DeviceBridge.callLogs();
+        if (calls.isNotEmpty) {
+          SyncService.I.publish({'type': 'call_log', 'calls': calls});
+          final latest = calls.first;
+          final at = (latest['at'] as num?)?.toInt() ?? 0;
+          if (at > 0 && nowMs - at < 3600000) {
+            SyncService.I.publish({
+              'type': 'device_event',
+              'text': '$displayMe 有一条新的${latest['type'] == 'outgoing' ? '去电' : '通话'}记录',
+            });
+          }
+        }
+      }
+    }
+    _checkGeofences();
+    // 后台被删/心跳离线: 对方超10分钟没消息提醒一次
+    if (bound && lastPartnerAt > 0 &&
+        nowMs - lastPartnerAt > 600000 &&
+        _offlineNotifiedFor != lastPartnerAt) {
+      _offlineNotifiedFor = lastPartnerAt;
+      addTimelineOnce('offline|$lastPartnerAt',
+          '$displayTa 已超过10分钟没消息，可能关了后台或没电了');
+      _notifyIfBackground('$displayTa 超过10分钟没消息');
+    }
+  }
+
+  void _checkGeofences() {
+    if (!consentEffective('定位共享') || myLat == null || myLng == null) {
+      return;
+    }
+    for (final g in geofences) {
+      if (g['enabled'] == false) continue;
+      final lat = (g['lat'] as num?)?.toDouble();
+      final lng = (g['lng'] as num?)?.toDouble();
+      final radius = (g['radius'] as num?)?.toDouble() ?? 500;
+      if (lat == null || lng == null) continue;
+      final d = Geolocator.distanceBetween(myLat!, myLng!, lat, lng);
+      final inside = d <= radius;
+      final id = g['id']?.toString() ?? '';
+      final was = _geofenceInside[id];
+      _geofenceInside[id] = inside;
+      if (was != null && was != inside) {
+        SyncService.I.publish({
+          'type': 'geofence_event',
+          'text': inside
+              ? '$displayMe 到达了「${g['name']}」'
+              : '$displayMe 离开了「${g['name']}」',
+        });
+      }
+    }
+  }
+
+  void publishGeofences() {
+    SyncService.I.publish({'type': 'geofence_state', 'places': geofences});
+    save();
+    notifyListeners();
+  }
+
+  Future<void> sendCommand(String command, {String text = ''}) async {
+    SyncService.I.publishReliable(
+        {'type': 'command', 'command': command, 'text': text});
+    // 后台审计: 命令入服务端台账, 未同意服务端拒绝
+    try {
+      await _sb?.rpc('send_command', params: {
+        'p_command': command,
+        'p_payload': {'text': text},
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _executeCommand(
+      Map<String, dynamic> m, String displayName) async {
+    final command = m['command'] as String? ?? '';
+    final text = m['text'] as String? ?? '';
+    String result;
+    switch (command) {
+      case 'lock':
+        if (!consentEffective('远程锁屏')) {
+          result = '$displayMe 未同意远程锁屏，锁机未执行';
+        } else {
+          final ok = await DeviceBridge.lockNow();
+          result = ok ? '$displayMe 的手机已锁定' : '$displayMe 锁机失败，未授权设备管理员';
+        }
+        break;
+      case 'screenshot':
+        if (!consentEffective('实时截屏')) {
+          result = '$displayMe 未同意实时截屏';
+        } else {
+          var shot = await DeviceBridge.captureScreen();
+          if (shot == null) {
+            final granted = await DeviceBridge.requestScreenCapture();
+            if (granted) shot = await DeviceBridge.captureScreen();
+          }
+          if (shot != null && shot.isNotEmpty) {
+            SyncService.I.publish({'type': 'screen_shot', 'data': shot});
+            result = '$displayMe 的实时截屏已发送';
+          } else {
+            result = '$displayMe 截屏失败，需在手机上确认录屏授权';
+          }
+        }
+        break;
+      case 'speak':
+        if (!consentEffective('语音播报')) {
+          result = '$displayMe 未同意语音播报';
+        } else {
+          final ok = await DeviceBridge.speak(text);
+          result = ok ? '语音已在 $displayMe 手机播报' : '语音播报失败';
+          addTimelineOnce('speak|${m['mid']}', '$displayName 语音播报：$text');
+        }
+        break;
+      default:
+        return;
+    }
+    SyncService.I.publish({'type': 'command_ack', 'text': result});
+    try {
+      final cmds = await _sb?.rpc('list_commands', params: {'p_limit': 5});
+      if (cmds is List) {
+        for (final c in cmds.whereType<Map>()) {
+          if (c['command'] == command && c['mine'] == false) {
+            await _sb?.rpc('ack_command', params: {
+              'p_id': c['id'],
+              'p_status': 'acked',
+              'p_payload': {'result': result},
+            });
+            break;
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  void sendTyping() {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (!bound || now - _lastTypingSentAt < 3000) return;
+    _lastTypingSentAt = now;
+    SyncService.I.publish({'type': 'typing'});
+  }
+
+  void sendReadReceipt() {
+    if (!bound) return;
+    SyncService.I.publish({
+      'type': 'read_receipt',
+      'readAt': DateTime.now().millisecondsSinceEpoch,
+    });
+  }
+
+  void sendEmojiBomb() {
+    if (!bound) return;
+    emojiBombAt = DateTime.now().millisecondsSinceEpoch;
+    SyncService.I.publish({'type': 'emoji_bomb'});
+    addTimelineOnce('mybomb|$emojiBombAt', '你给 $displayTa 发了表情轰炸',
+        mine: true);
+    notifyListeners();
+  }
+
+  void setBubbleColor(int color) {
+    myBubbleColor = color;
+    SyncService.I.publish({'type': 'bubble_state', 'color': color});
+    notifyListeners();
+    save();
+  }
 
   // ---------- 头像 ----------
   /// 设置我的头像(裁剪后的 jpeg 字节): 本地存 + 同步缩略图给对方
@@ -4166,6 +4533,22 @@ class HomePage extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 12),
+                  GridView.count(
+                    crossAxisCount: 4, shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 0.82,
+                    children: [
+                      _Entry(Icons.bar_chart_outlined, 'App使用统计', blueSoft, blue,
+                          () => push(context, const UsageStatsPage())),
+                      _Entry(Icons.place_outlined, '定位提醒', pinkSoft, pink,
+                          () => push(context, const GeofencePage())),
+                      _Entry(Icons.shield_outlined, '远程守护', purpleSoft, purple,
+                          () => push(context, const RemoteGuardPage())),
+                      _Entry(Icons.phone_outlined, '通话记录', greenSoft, green,
+                          () => push(context, const UsageStatsPage())),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
                   SizedBox(
                     width: double.infinity,
                     child: CuteButton(
@@ -4349,12 +4732,11 @@ class _ReportPageState extends State<ReportPage> {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         constraints: const BoxConstraints(maxWidth: 300),
         decoration: BoxDecoration(
-          gradient: b.mine
-              ? LinearGradient(colors: [Store.I.themeAccent.withValues(alpha:0.55), Store.I.themeAccent])
-              : null,
           color: b.mine
-              ? null
-              : (b.isReport ? yellowSoft : Colors.white),
+              ? Color(Store.I.myBubbleColor)
+              : (b.isReport
+                  ? yellowSoft
+                  : Color(Store.I.partnerBubbleColor)),
           borderRadius: BorderRadius.only(
             topLeft: const Radius.circular(26),
             topRight: const Radius.circular(26),
@@ -4407,7 +4789,10 @@ class _ReportPageState extends State<ReportPage> {
       builder: (context, _) {
         final s = Store.I;
         final items = s.timeline;
-        return Column(
+        final bombActive =
+            DateTime.now().millisecondsSinceEpoch - s.emojiBombAt < 3000;
+        return Stack(children: [
+          Column(
           children: [
             pageTitle(
                 '消息',
@@ -4428,16 +4813,63 @@ class _ReportPageState extends State<ReportPage> {
                           _bubble(items[items.length - 1 - i]),
                     ),
             ),
+            if (s.bound &&
+                DateTime.now().millisecondsSinceEpoch - s.partnerTypingAt <
+                    5000)
+              Padding(
+                padding: const EdgeInsets.only(left: 20, bottom: 4),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text('${s.displayTa} 正在输入…',
+                      style: TextStyle(color: subInk, fontSize: 12)),
+                ),
+              ),
+            if (s.bound && s.partnerReadAt > 0)
+              Padding(
+                padding: const EdgeInsets.only(right: 20, bottom: 4),
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: Text('Ta 已读',
+                      style: TextStyle(color: subInk, fontSize: 11)),
+                ),
+              ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
               child: Row(
                 children: [
+                  IconButton(
+                    tooltip: '表情轰炸',
+                    onPressed: s.bound ? s.sendEmojiBomb : null,
+                    icon: const Icon(Icons.celebration_outlined),
+                  ),
+                  PopupMenuButton<int>(
+                    tooltip: '气泡颜色',
+                    icon: const Icon(Icons.palette_outlined),
+                    onSelected: s.setBubbleColor,
+                    itemBuilder: (_) => [
+                      for (final c in const [
+                        0xFFF06A93, 0xFF4A90D9, 0xFF3FA97C,
+                        0xFF8B5CF6, 0xFFF08A4B, 0xFF2AA8B5,
+                      ])
+                        PopupMenuItem(
+                          value: c,
+                          child: Row(children: [
+                            CircleAvatar(
+                                radius: 10, backgroundColor: Color(c)),
+                            const SizedBox(width: 8),
+                            const Text('气泡颜色'),
+                          ]),
+                        ),
+                    ],
+                  ),
                   Expanded(
                     child: TextField(
                       controller: _ctrl,
                       enabled: s.bound,
                       decoration:
                           cuteInput(s.bound ? '和 Ta 说点什么…' : '绑定后才能聊天'),
+                      onChanged: (_) => s.sendTyping(),
+                      onTap: s.sendReadReceipt,
                       onSubmitted: (_) => _send(),
                     ),
                   ),
@@ -4451,7 +4883,23 @@ class _ReportPageState extends State<ReportPage> {
               ),
             ),
           ],
-        );
+          ),
+          if (bombActive)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Center(
+                  child: TweenAnimationBuilder<double>(
+                    tween: Tween(begin: 0.4, end: 1.6),
+                    duration: const Duration(milliseconds: 900),
+                    builder: (_, v, child) =>
+                        Transform.scale(scale: v, child: child),
+                    child: const Text('💗✨💗',
+                        style: TextStyle(fontSize: 72)),
+                  ),
+                ),
+              ),
+            ),
+        ]);
       },
     );
   }
@@ -6061,7 +6509,7 @@ class _BindPageState extends State<BindPage> {
                   for (final k in Store.consentKeys)
                     CuteListTile(
                       title: Text(k),
-                      subtitle: Text(s.consentLabel(k)),
+                      subtitle: Text('${Store.consentDesc[k] ?? ''}\n${s.consentLabel(k)}'),
                       trailing: CuteSwitch(
                         value: s.toggles[k] ?? false,
                         onChanged: (v) {
@@ -6098,6 +6546,406 @@ class _BindPageState extends State<BindPage> {
 }
 
 // ---------- 授权中心 ----------
+
+
+// ---------- 全跑通: App使用统计/通话记录 ----------
+class UsageStatsPage extends StatelessWidget {
+  const UsageStatsPage({super.key});
+  @override
+  Widget build(BuildContext context) {
+    return SubPage(
+      title: 'App 使用统计',
+      child: ListenableBuilder(
+        listenable: Store.I,
+        builder: (context, _) {
+          final s = Store.I;
+          final apps = (s.partnerUsage['apps'] as List? ?? [])
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+          final timeline = (s.partnerUsage['timeline'] as List? ?? [])
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+          final maxMin = apps.fold<int>(
+              1, (a, e) => max(a, (e['minutes'] as num?)?.toInt() ?? 0));
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              Text(
+                s.consentEffective('App使用统计')
+                    ? '${s.displayTa} 当日使用过的 App（真实同步）'
+                    : '双方在双人绑定页同意「App使用统计」并授权使用情况访问后同步',
+                style: TextStyle(color: subInk, height: 1.5),
+              ),
+              const SizedBox(height: 12),
+              if (apps.isEmpty)
+                clayCard(child: const Text('还没有收到对方使用统计，等对方打开 App 同步'))
+              else
+                clayCard(
+                  child: Column(
+                    children: [
+                      for (final a in apps.take(15))
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(children: [
+                                Expanded(
+                                    child: Text(
+                                        '${a['name']} 使用 ${a['count']} 次')),
+                                Text('${a['minutes']} 分钟',
+                                    style: TextStyle(color: subInk)),
+                              ]),
+                              const SizedBox(height: 4),
+                              LinearProgressIndicator(
+                                value: ((a['minutes'] as num?)?.toInt() ?? 0) /
+                                    maxMin,
+                                minHeight: 8,
+                                borderRadius: BorderRadius.circular(99),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              const SizedBox(height: 14),
+              Text('活动记录',
+                  style: TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
+              const SizedBox(height: 8),
+              if (timeline.isEmpty)
+                clayCard(child: const Text('暂无活动时间线'))
+              else
+                for (final t in timeline)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: clayCard(
+                      child: Text(
+                          '${t['hour']}:00  ${((t['apps'] as List? ?? []).whereType<Map>().map((e) => '${e['name']} ${e['minutes']}分钟').join(' · '))}'),
+                    ),
+                  ),
+              const SizedBox(height: 14),
+              Text('通话记录',
+                  style: TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
+              const SizedBox(height: 8),
+              if (!s.consentEffective('通话记录'))
+                clayCard(
+                    child: const Text('双方同意「通话记录」并授权后同步，号码只显示后4位'))
+              else if (s.partnerCalls.isEmpty)
+                clayCard(child: const Text('还没有收到对方通话记录'))
+              else
+                for (final c in s.partnerCalls.take(20))
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: clayCard(
+                      child: Text(
+                          '${c['type'] == 'outgoing' ? '去电' : c['type'] == 'missed' ? '未接' : '来电'} · 尾号 ${c['tail'] ?? ''} · ${c['duration'] ?? 0} 秒'),
+                    ),
+                  ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+// ---------- 全跑通: 定位提醒 ----------
+class GeofencePage extends StatefulWidget {
+  const GeofencePage({super.key});
+  @override
+  State<GeofencePage> createState() => _GeofencePageState();
+}
+
+class _GeofencePageState extends State<GeofencePage> {
+  final _name = TextEditingController();
+  double _radius = 500;
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SubPage(
+      title: '定位提醒',
+      child: ListenableBuilder(
+        listenable: Store.I,
+        builder: (context, _) {
+          final s = Store.I;
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              Text('添加地点后，对方到达或离开提醒范围，你们都会在消息里收到通知。',
+                  style: TextStyle(color: subInk, height: 1.5)),
+              const SizedBox(height: 12),
+              clayCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextField(
+                        controller: _name,
+                        decoration: cuteInput('地点备注，如：家 / 公司')),
+                    const SizedBox(height: 10),
+                    Wrap(spacing: 8, children: [
+                      for (final r in [200.0, 500.0, 800.0, 1000.0])
+                        ChoiceChip(
+                          label: Text(r >= 1000 ? '1km' : '${r.toInt()}m'),
+                          selected: _radius == r,
+                          onSelected: (_) => setState(() => _radius = r),
+                        ),
+                    ]),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: CuteButton(
+                        onPressed: () async {
+                          await s.refreshMyStatus();
+                          if (s.myLat == null || s.myLng == null) {
+                            if (context.mounted) {
+                              toast(context, '还没读到本机位置，先开定位权限');
+                            }
+                            return;
+                          }
+                          s.geofences.add({
+                            'id': 'g${DateTime.now().millisecondsSinceEpoch}',
+                            'name': _name.text.trim().isEmpty
+                                ? '地点'
+                                : _name.text.trim(),
+                            'lat': s.myLat,
+                            'lng': s.myLng,
+                            'radius': _radius,
+                            'enabled': true,
+                          });
+                          _name.clear();
+                          s.publishGeofences();
+                          try {
+                            await s._sb?.rpc('upsert_geofence', params: {
+                              'p_id': null,
+                              'p_name': s.geofences.last['name'],
+                              'p_lat': s.myLat,
+                              'p_lng': s.myLng,
+                              'p_radius': _radius.toInt(),
+                            });
+                          } catch (_) {}
+                          if (context.mounted) toast(context, '定位提醒已添加并同步');
+                        },
+                        child: const Text('以当前位置添加提醒'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              for (final g in s.geofences)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: clayCard(
+                    child: Row(children: [
+                      Expanded(
+                        child: Text(
+                            '${g['name']} · 提醒范围 ${((g['radius'] as num?)?.toInt() ?? 500) >= 1000 ? '1km' : '${(g['radius'] as num?)?.toInt()}m'}'),
+                      ),
+                      Switch(
+                        value: g['enabled'] != false,
+                        onChanged: (v) {
+                          g['enabled'] = v;
+                          s.publishGeofences();
+                        },
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.delete_outline),
+                        onPressed: () {
+                          s.geofences.remove(g);
+                          s.publishGeofences();
+                        },
+                      ),
+                    ]),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+// ---------- 全跑通: 远程守护 ----------
+class RemoteGuardPage extends StatefulWidget {
+  const RemoteGuardPage({super.key});
+  @override
+  State<RemoteGuardPage> createState() => _RemoteGuardPageState();
+}
+
+class _RemoteGuardPageState extends State<RemoteGuardPage> {
+  final _speak = TextEditingController();
+  @override
+  void dispose() {
+    _speak.dispose();
+    super.dispose();
+  }
+
+  Widget _cmd(String title, String desc, String consentKey,
+      VoidCallback onTap) {
+    final s = Store.I;
+    final ok = s.consentEffective(consentKey);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: clayCard(
+        onTap: ok
+            ? onTap
+            : () => toast(context, '双方先在双人绑定页同意「$consentKey」'),
+        child: Row(children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title,
+                    style: TextStyle(
+                        fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
+                Text(desc,
+                    style: TextStyle(color: subInk, fontSize: 12, height: 1.4)),
+              ],
+            ),
+          ),
+          CuteTag(Text(ok ? '已同意' : '待同意')),
+        ]),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SubPage(
+      title: '远程守护',
+      child: ListenableBuilder(
+        listenable: Store.I,
+        builder: (context, _) {
+          final s = Store.I;
+          final dev = s.partnerDeviceState;
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              clayCard(
+                color: pinkSoft,
+                child: Text(
+                  dev.isEmpty
+                      ? '${s.displayTa} 手机状态等待同步（双方同意「手机状态」后显示）'
+                      : '${s.displayTa}：${dev['screenOn'] == true ? '屏幕亮着' : '休眠中'}'
+                          '${dev['locked'] == true ? ' · 已锁屏' : ''}'
+                          ' · 电量 ${s.partnerBattery ?? '--'}%'
+                          ' · ${s.partnerNetworkLabel}',
+                  style: TextStyle(height: 1.5, color: ink),
+                ),
+              ),
+              const SizedBox(height: 14),
+              _cmd('一键锁机', '锁定 ${s.displayTa} 的手机屏幕（需对方授权设备管理员）',
+                  '远程锁屏', () async {
+                await s.sendCommand('lock');
+                if (context.mounted) toast(context, '锁机指令已发送');
+              }),
+              _cmd('实时截屏', '截取 ${s.displayTa} 当前屏幕（需对方录屏授权）',
+                  '实时截屏', () async {
+                await s.sendCommand('screenshot');
+                if (context.mounted) toast(context, '截屏指令已发送');
+              }),
+              if (s.partnerScreenB64.isNotEmpty) ...[
+                clayCard(
+                  child: Column(children: [
+                    Text('${s.displayTa} 的实时截屏',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w900, color: ink)),
+                    const SizedBox(height: 10),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(20),
+                      child: Image.memory(base64Decode(s.partnerScreenB64)),
+                    ),
+                  ]),
+                ),
+                const SizedBox(height: 12),
+              ],
+              clayCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('实时语音播报',
+                        style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w900,
+                            color: ink)),
+                    const SizedBox(height: 8),
+                    TextField(
+                        controller: _speak,
+                        decoration: cuteInput('想让 Ta 手机播报的话')),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: CuteButton(
+                        onPressed: () async {
+                          final t = _speak.text.trim();
+                          if (t.isEmpty) return;
+                          if (!s.consentEffective('语音播报')) {
+                            toast(context, '双方先同意「语音播报」');
+                            return;
+                          }
+                          await s.sendCommand('speak', text: t);
+                          _speak.clear();
+                          if (context.mounted) toast(context, '语音已发送');
+                        },
+                        child: const Text('发送语音播报'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              clayCard(
+                color: yellowSoft,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('紧急求助',
+                        style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w900,
+                            color: ink)),
+                    const SizedBox(height: 6),
+                    Text('如果你遇到了危险，建议立即联系对方或报警。',
+                        style: TextStyle(color: subInk, height: 1.5)),
+                    const SizedBox(height: 12),
+                    Row(children: [
+                      Expanded(
+                        child: CuteButton(
+                          secondary: true,
+                          onPressed: () =>
+                              launchUrl(Uri.parse('tel:110')),
+                          child: const Text('110 报警'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: CuteButton(
+                          onPressed: () => callPartner(context),
+                          child: const Text('拨打 Ta 的电话'),
+                        ),
+                      ),
+                    ]),
+                  ],
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
 
 class AuthPage extends StatefulWidget {
   const AuthPage({super.key});

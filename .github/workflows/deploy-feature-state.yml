@@ -1,0 +1,327 @@
+name: Deploy feature state SQL to Supabase
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'supabase/consent.sql'
+      - 'supabase/couple_sync.sql'
+      - 'supabase/feature_state.sql'
+      - '.github/workflows/deploy-feature-state.yml'
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: jduouhfpbcocthcgrvhd
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply consent + couple_sync + feature_state SQL and run E2E
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, urllib.request, urllib.error, time
+
+          def query(sql):
+              req = urllib.request.Request(
+                  f"https://api.supabase.com/v1/projects/{os.environ['PROJECT_REF']}/database/query",
+                  data=json.dumps({'query': sql}).encode(),
+                  headers={'Authorization': f"Bearer {os.environ['SUPABASE_ACCESS_TOKEN']}",
+                           'Content-Type': 'application/json'},
+                  method='POST')
+              try:
+                  with urllib.request.urlopen(req, timeout=120) as r:
+                      return json.loads(r.read() or b'[]')
+              except urllib.error.HTTPError as e:
+                  print('HTTP', e.code, e.read().decode()[:2000]); raise
+
+          # 顺序: consent (couple_consents) -> couple_sync (_couple_partner)
+          #       -> feature_state (依赖前两者); 三份都可重复执行
+          for f in ('supabase/consent.sql', 'supabase/couple_sync.sql',
+                    'supabase/feature_state.sql'):
+              query(open(f).read())
+              print('applied', f)
+
+          # E2E: 一次性双账号经 pair_codes 真绑定后互发事件/围栏/命令;
+          # 未同意敏感命令被拒 (CONSENT_REQUIRED), 双方同意后通过;
+          # 另验旧 consent 兼容、状态收敛、screen_shot 2MB 上限、后台审计权限;
+          # 结束清理全部测试账号 (级联删 pair/consent/事件/围栏/命令/同步行)
+          ts = int(time.time())
+          query("create table if not exists public._feature_e2e_result(v jsonb);"
+                "truncate public._feature_e2e_result;")
+          do_sql = """
+          do $e2e$
+          declare
+            admin_id uuid; a_id uuid := gen_random_uuid();
+            b_id uuid := gen_random_uuid(); c_id uuid := gen_random_uuid();
+            v_code text; r jsonb; out jsonb := '{}'::jsonb; err text;
+            cmd_id bigint; geo_id bigint; n int;
+          begin
+            select u.id into admin_id from public.admins a
+              join auth.users u on lower(u.email) = lower(a.email) limit 1;
+            if admin_id is null then raise exception 'NO_ADMIN_USER'; end if;
+            insert into auth.users (id, instance_id, aud, role, email,
+              encrypted_password, email_confirmed_at, created_at, updated_at,
+              raw_app_meta_data, raw_user_meta_data)
+            values
+              (a_id, '00000000-0000-0000-0000-000000000000', 'authenticated',
+               'authenticated', 'feature-e2e-a-__TS__@example.com', '',
+               now(), now(), now(), '{}'::jsonb, '{}'::jsonb),
+              (b_id, '00000000-0000-0000-0000-000000000000', 'authenticated',
+               'authenticated', 'feature-e2e-b-__TS__@example.com', '',
+               now(), now(), now(), '{}'::jsonb, '{}'::jsonb),
+              (c_id, '00000000-0000-0000-0000-000000000000', 'authenticated',
+               'authenticated', 'feature-e2e-c-__TS__@example.com', '',
+               now(), now(), now(), '{}'::jsonb, '{}'::jsonb);
+            begin
+              -- A 生成配对码, B 绑定 (真走 pair_codes RPC)
+              loop
+                v_code := lpad((100000 + floor(random() * 900000))::int::text, 6, '0');
+                exit when not exists (select 1 from public.pair_codes pc where pc.code = v_code);
+              end loop;
+              perform set_config('request.jwt.claims',
+                jsonb_build_object('sub', a_id, 'role', 'authenticated')::text, false);
+              perform public.register_pair_code(v_code);
+              perform set_config('request.jwt.claims',
+                jsonb_build_object('sub', b_id, 'role', 'authenticated')::text, false);
+              perform public.bind_pair_code(v_code);
+              out := out || jsonb_build_object('bound',
+                public._couple_partner(a_id) = b_id
+                and public._couple_partner(b_id) = a_id);
+
+              -- 未绑定账号 C 发事件被拒
+              perform set_config('request.jwt.claims',
+                jsonb_build_object('sub', c_id, 'role', 'authenticated')::text, false);
+              begin
+                perform public.log_feature_event('geofence_enter', '{}'::jsonb);
+                out := out || jsonb_build_object('unbound_rejected', false);
+              exception when others then
+                out := out || jsonb_build_object('unbound_rejected', SQLERRM = 'NOT_BOUND');
+              end;
+
+              -- 旧客户端只传两个键: 新键补 false, 对方能读到
+              perform set_config('request.jwt.claims',
+                jsonb_build_object('sub', a_id, 'role', 'authenticated')::text, false);
+              r := public.set_my_consent('{"定位共享":true,"自动报备":true}'::jsonb);
+              out := out || jsonb_build_object('old_consent_compat',
+                (r->'mine'->>'定位共享')::boolean
+                and not (r->'mine'->>'远程锁屏')::boolean
+                and r->'mine' ? '手机状态' and r->'mine' ? '语音播报');
+              perform set_config('request.jwt.claims',
+                jsonb_build_object('sub', b_id, 'role', 'authenticated')::text, false);
+              r := public.get_couple_consent();
+              out := out || jsonb_build_object('partner_consent_visible',
+                (r->'partner'->>'定位共享')::boolean);
+
+              -- 未同意: 敏感命令 lock 被拒, 非敏感 emoji_bomb 放行
+              perform set_config('request.jwt.claims',
+                jsonb_build_object('sub', a_id, 'role', 'authenticated')::text, false);
+              begin
+                perform public.send_command('lock', '{}'::jsonb);
+                out := out || jsonb_build_object('lock_without_consent_rejected', false);
+              exception when others then
+                out := out || jsonb_build_object(
+                  'lock_without_consent_rejected', SQLERRM = 'CONSENT_REQUIRED');
+              end;
+              r := public.send_command('emoji_bomb', '{"emoji":"💗"}'::jsonb);
+              out := out || jsonb_build_object('emoji_without_consent_ok',
+                (r->>'ok')::boolean and r->>'status' = 'pending');
+
+              -- 双方都开敏感开关后 lock/screenshot/speak 通过
+              perform public.set_my_consent(
+                '{"定位共享":true,"自动报备":true,"手机状态":true,"App使用统计":true,"通话记录":true,"远程锁屏":true,"实时截屏":true,"语音播报":true}'::jsonb);
+              perform set_config('request.jwt.claims',
+                jsonb_build_object('sub', b_id, 'role', 'authenticated')::text, false);
+              perform public.set_my_consent(
+                '{"远程锁屏":true,"实时截屏":true,"语音播报":true}'::jsonb);
+              perform set_config('request.jwt.claims',
+                jsonb_build_object('sub', a_id, 'role', 'authenticated')::text, false);
+              r := public.send_command('lock', '{}'::jsonb);
+              cmd_id := (r->>'id')::bigint;
+              perform public.send_command('screenshot', '{}'::jsonb);
+              perform public.send_command('speak', '{"text":"早点休息"}'::jsonb);
+              out := out || jsonb_build_object('sensitive_after_consent_ok', cmd_id is not null);
+
+              -- 老客户端再只传定位共享=false, 新开关保留不被清
+              r := public.set_my_consent('{"定位共享":false}'::jsonb);
+              out := out || jsonb_build_object('consent_merge_keeps_new_keys',
+                not (r->'mine'->>'定位共享')::boolean
+                and (r->'mine'->>'远程锁屏')::boolean);
+              perform public.set_my_consent('{"定位共享":true}'::jsonb);
+
+              -- 非白名单命令被拒
+              begin
+                perform public.send_command('wipe', '{}'::jsonb);
+                out := out || jsonb_build_object('invalid_command_rejected', false);
+              exception when others then
+                out := out || jsonb_build_object(
+                  'invalid_command_rejected', SQLERRM = 'INVALID_COMMAND');
+              end;
+
+              -- B 收命令并 ack (重复 ack 幂等), A 不能 ack 自己发的
+              perform set_config('request.jwt.claims',
+                jsonb_build_object('sub', b_id, 'role', 'authenticated')::text, false);
+              r := public.list_commands(50);
+              out := out || jsonb_build_object('b_sees_commands',
+                jsonb_array_length(r) >= 4
+                and exists (select 1 from jsonb_array_elements(r) e
+                             where (e->>'id')::bigint = cmd_id
+                               and e->>'command' = 'lock'
+                               and not (e->>'mine')::boolean));
+              r := public.ack_command(cmd_id, 'acked', '{"done":true}'::jsonb);
+              out := out || jsonb_build_object('ack_ok',
+                r->>'status' = 'acked' and r->>'ack_at' is not null);
+              r := public.ack_command(cmd_id, 'acked', '{}'::jsonb);
+              out := out || jsonb_build_object('ack_idempotent', r->>'status' = 'acked');
+              perform set_config('request.jwt.claims',
+                jsonb_build_object('sub', a_id, 'role', 'authenticated')::text, false);
+              begin
+                perform public.ack_command(cmd_id, 'acked', '{}'::jsonb);
+                out := out || jsonb_build_object('sender_ack_rejected', false);
+              exception when others then
+                out := out || jsonb_build_object(
+                  'sender_ack_rejected', SQLERRM = 'COMMAND_NOT_FOUND');
+              end;
+              r := public.list_commands(50);
+              out := out || jsonb_build_object('a_sees_acked',
+                exists (select 1 from jsonb_array_elements(r) e
+                         where (e->>'id')::bigint = cmd_id
+                           and e->>'status' = 'acked'
+                           and (e->>'mine')::boolean));
+
+              -- 功能事件互发互看, 非法 kind 被拒
+              perform public.log_feature_event('geofence_enter', '{"name":"家"}'::jsonb);
+              begin
+                perform public.log_feature_event('Bad Kind', '{}'::jsonb);
+                out := out || jsonb_build_object('invalid_kind_rejected', false);
+              exception when others then
+                out := out || jsonb_build_object(
+                  'invalid_kind_rejected', SQLERRM = 'INVALID_KIND');
+              end;
+              perform set_config('request.jwt.claims',
+                jsonb_build_object('sub', b_id, 'role', 'authenticated')::text, false);
+              perform public.log_feature_event('usage_snapshot', '{"top":"微信"}'::jsonb);
+              r := public.list_feature_events(50);
+              out := out || jsonb_build_object('b_sees_event',
+                exists (select 1 from jsonb_array_elements(r) e
+                         where e->>'kind' = 'geofence_enter'
+                           and not (e->>'mine')::boolean));
+              perform set_config('request.jwt.claims',
+                jsonb_build_object('sub', a_id, 'role', 'authenticated')::text, false);
+              r := public.list_feature_events(50);
+              out := out || jsonb_build_object('a_sees_event',
+                exists (select 1 from jsonb_array_elements(r) e
+                         where e->>'kind' = 'usage_snapshot'));
+
+              -- 围栏: A 建/同名 upsert/按 id 改, B 可见不可删, A 可删
+              r := public.upsert_geofence(null, '家', 43.9, 118.9, 200, true);
+              geo_id := (r->>'id')::bigint;
+              r := public.upsert_geofence(null, '家', 43.9, 118.9, 300, true);
+              out := out || jsonb_build_object('geofence_upsert_same_id',
+                (r->>'id')::bigint = geo_id and (r->>'radius')::float = 300);
+              perform set_config('request.jwt.claims',
+                jsonb_build_object('sub', b_id, 'role', 'authenticated')::text, false);
+              r := public.list_geofences();
+              out := out || jsonb_build_object('b_sees_geofence',
+                exists (select 1 from jsonb_array_elements(r) e
+                         where (e->>'id')::bigint = geo_id
+                           and not (e->>'mine')::boolean));
+              r := public.delete_geofence(geo_id);
+              out := out || jsonb_build_object('partner_delete_rejected',
+                not (r->>'deleted')::boolean);
+              perform set_config('request.jwt.claims',
+                jsonb_build_object('sub', a_id, 'role', 'authenticated')::text, false);
+              r := public.upsert_geofence(geo_id, '家', 43.91, 118.91, 250, true);
+              out := out || jsonb_build_object('geofence_update_by_id',
+                (r->>'radius')::float = 250);
+              r := public.delete_geofence(geo_id);
+              out := out || jsonb_build_object('owner_delete_ok', (r->>'deleted')::boolean);
+
+              -- couple_sync: 新状态类型收敛 + report 同文案收敛保留
+              perform public.send_couple_message('e2e-typing-1', 'typing', '{"on":true}'::jsonb);
+              perform public.send_couple_message('e2e-typing-2', 'typing', '{"on":false}'::jsonb);
+              perform public.send_couple_message('e2e-usage-1', 'usage_stats', '{"v":1}'::jsonb);
+              perform public.send_couple_message('e2e-usage-2', 'usage_stats', '{"v":2}'::jsonb);
+              perform public.send_couple_message('e2e-report-1', 'report', '{"text":"打开了 Aimely"}'::jsonb);
+              perform public.send_couple_message('e2e-report-2', 'report', '{"text":"打开了 Aimely"}'::jsonb);
+              select count(*) into n from public.couple_sync_messages
+               where sender = a_id and type = 'typing';
+              out := out || jsonb_build_object('typing_converged', n = 1);
+              select count(*) into n from public.couple_sync_messages
+               where sender = a_id and type = 'usage_stats';
+              out := out || jsonb_build_object('usage_stats_converged', n = 1);
+              select count(*) into n from public.couple_sync_messages
+               where sender = a_id and type = 'report'
+                 and payload->>'text' = '打开了 Aimely';
+              out := out || jsonb_build_object('report_converged', n = 1);
+
+              -- screen_shot 放宽到 2MB, 其余仍 512KB
+              out := out || jsonb_build_object('screen_shot_1_5mb_ok',
+                public.send_couple_message('e2e-shot-1', 'screen_shot',
+                  jsonb_build_object('data', repeat('a', 1500000))));
+              out := out || jsonb_build_object('status_1_5mb_rejected',
+                not public.send_couple_message('e2e-status-big', 'status',
+                  jsonb_build_object('data', repeat('a', 1500000))));
+              out := out || jsonb_build_object('screen_shot_over_2mb_rejected',
+                not public.send_couple_message('e2e-shot-2', 'screen_shot',
+                  jsonb_build_object('data', repeat('a', 2200000))));
+
+              -- 后台审计: 普通用户被拒, 管理员拿到近 7 天计数
+              begin
+                perform public.admin_feature_overview();
+                out := out || jsonb_build_object('non_admin_overview_rejected', false);
+              exception when others then
+                out := out || jsonb_build_object(
+                  'non_admin_overview_rejected', SQLERRM = 'NOT_ADMIN');
+              end;
+              perform set_config('request.jwt.claims',
+                jsonb_build_object('sub', admin_id, 'role', 'authenticated')::text, false);
+              r := public.admin_feature_overview();
+              out := out || jsonb_build_object('admin_overview_ok',
+                (r->>'eventsTotal')::int >= 2
+                and (r->>'commandsTotal')::int >= 4
+                and r ? 'eventsByKind' and r ? 'commandsByStatus'
+                and r ? 'geofencesTotal');
+            exception when others then
+              err := SQLERRM;
+              delete from auth.users where id in (a_id, b_id, c_id);
+              raise exception 'E2E_FAILED: %', err;
+            end;
+            delete from auth.users where id in (a_id, b_id, c_id);
+            out := out || jsonb_build_object('cleanup_deleted',
+              not exists (select 1 from auth.users where id in (a_id, b_id, c_id))
+              and not exists (select 1 from public.pair_codes pc where pc.code = v_code)
+              and not exists (select 1 from public.couple_feature_events
+                               where sender in (a_id, b_id))
+              and not exists (select 1 from public.couple_commands
+                               where sender in (a_id, b_id)));
+            insert into public._feature_e2e_result values (out);
+          end $e2e$;
+          """.replace('__TS__', str(ts))
+          try:
+              query(do_sql)
+              rows = query("select v::text as v from public._feature_e2e_result;")
+              print('E2E_RESULT', rows[0]['v'] if rows else 'EMPTY')
+              v = json.loads(rows[0]['v'])
+              for k in ('bound', 'unbound_rejected', 'old_consent_compat',
+                        'partner_consent_visible',
+                        'lock_without_consent_rejected',
+                        'emoji_without_consent_ok',
+                        'sensitive_after_consent_ok',
+                        'consent_merge_keeps_new_keys',
+                        'invalid_command_rejected', 'b_sees_commands',
+                        'ack_ok', 'ack_idempotent', 'sender_ack_rejected',
+                        'a_sees_acked', 'invalid_kind_rejected',
+                        'b_sees_event', 'a_sees_event',
+                        'geofence_upsert_same_id', 'b_sees_geofence',
+                        'partner_delete_rejected', 'geofence_update_by_id',
+                        'owner_delete_ok', 'typing_converged',
+                        'usage_stats_converged', 'report_converged',
+                        'screen_shot_1_5mb_ok', 'status_1_5mb_rejected',
+                        'screen_shot_over_2mb_rejected',
+                        'non_admin_overview_rejected', 'admin_overview_ok',
+                        'cleanup_deleted'):
+                  assert v.get(k) is True, (k, v)
+              print('E2E_ALL_PASS')
+          finally:
+              query("drop table if exists public._feature_e2e_result;")
+          PYEOF
