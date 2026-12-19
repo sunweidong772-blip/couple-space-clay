@@ -42,11 +42,16 @@ class AimelyPalette {
     sub = Color.lerp(const Color(0xFFB08A72), accent, 0.24)!;
     _hueDelta = HSLColor.fromColor(accent).hue - 343;
   }
-  /// 把默认配色里的一个颜色旋转到当前主题色系(官方主题原样返回)
+  /// 辅助色固定柔和粉彩, 只向主题色轻染一点并降饱和(官方主题原样返回)。
+  /// 旧版整体色相旋转会转出饱和紫/绿很难看, 已弃用。
   static Color rotate(Color base) {
-    if (_hueDelta == 0) return base;
+    if (official) return base;
     final h = HSLColor.fromColor(base);
-    return h.withHue((h.hue + _hueDelta) % 360).toColor();
+    final soft = h
+        .withSaturation((h.saturation * 0.72).clamp(0.0, 1.0))
+        .withLightness((h.lightness + (1 - h.lightness) * 0.18).clamp(0.0, 1.0))
+        .toColor();
+    return Color.lerp(soft, accent, 0.14)!;
   }
   static Color get deep => Color.lerp(accent, const Color(0xFF2A1A22), 0.38)!;
 }
@@ -113,9 +118,9 @@ class ThemeDecorPainter extends CustomPainter {
   Color get _a => AimelyPalette.accent;
   Color get _al => AimelyPalette.accentLight;
   Paint _fill(Color c, [double alpha = 0.62]) =>
-      Paint()..color = c.withValues(alpha: alpha);
+      Paint()..color = c.withValues(alpha: alpha * 0.52);
   Paint get _pencil => Paint()
-    ..color = cuteCocoa.withValues(alpha: 0.30)
+    ..color = cuteCocoa.withValues(alpha: 0.16)
     ..style = PaintingStyle.stroke
     ..strokeWidth = 1.4
     ..strokeCap = StrokeCap.round
@@ -126,7 +131,7 @@ class ThemeDecorPainter extends CustomPainter {
     c.drawPath(p, _pencil);
     c.save();
     c.translate(0.8, 0.6); // 彩铅复线: 描边错位再描一遍
-    c.drawPath(p, _pencil..color = cuteCocoa.withValues(alpha: 0.16));
+    c.drawPath(p, _pencil..color = cuteCocoa.withValues(alpha: 0.08));
     c.restore();
   }
 
@@ -415,18 +420,17 @@ class ThemeDecorPainter extends CustomPainter {
     if (kind.isEmpty) return;
     if (strip) {
       // 卡片顶部一排稀疏小点缀, 不整圈围边
-      final n = (size.width / 74).floor().clamp(2, 7);
+      final n = (size.width / 120).floor().clamp(2, 5);
       for (var i = 0; i < n; i++) {
         final x = size.width * (i + 0.5) / n;
-        _motif(canvas, Offset(x, size.height * 0.55), 7.5, i % 2);
+        _motif(canvas, Offset(x, size.height * 0.55), 5.0, i % 2);
       }
       return;
     }
     // 背景稀疏纹样: 只在四周边缘, 不挡内容
     final spots = <(double, double, double)>[
-      (0.08, 0.10, 13), (0.92, 0.16, 11), (0.06, 0.42, 10),
-      (0.94, 0.48, 13), (0.10, 0.72, 11), (0.90, 0.80, 12),
-      (0.50, 0.05, 9),
+      (0.07, 0.09, 8), (0.93, 0.14, 7), (0.05, 0.45, 6),
+      (0.95, 0.52, 8), (0.08, 0.78, 7), (0.92, 0.84, 7),
     ];
     for (var i = 0; i < spots.length; i++) {
       final (fx, fy, s) = spots[i];
