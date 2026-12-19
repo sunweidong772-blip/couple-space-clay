@@ -145,7 +145,7 @@ jobs:
           delete from public.support_agents where agent_no like '99991%';
           insert into public.support_agents(agent_no,display_name,role,status,accepting,presence,password_salt,password_hash,group_key) values {vals};
           insert into public.support_sessions(code,visitor_secret_hash,nickname,human_status,assigned_agent_id,agent_no,assigned_at,last_visitor_at)
-          select 'S-E2E7LV','x','E2E七级用户','human',id,'999911',now(),now() from public.support_agents where agent_no='999911';""")
+          select 'S-E2E7LV','x','E2E七级用户','human',id,'999912',now(),now() from public.support_agents where agent_no='999912';""")
           base=f"https://{ref}.supabase.co/functions/v1/studio-support"
           def call(path,body=None,token=None):
               req=urllib.request.Request(base+path,data=json.dumps(body).encode() if body is not None else None,
