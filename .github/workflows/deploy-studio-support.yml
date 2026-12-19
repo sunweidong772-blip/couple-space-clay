@@ -178,7 +178,7 @@ jobs:
               assert call('/console/session?code=S-E2E7LV',None,t['senior_specialist'])[0]==200
               assert call('/console/reply',{'code':'S-E2E7LV','content':'越权回复'},t['senior_specialist'])[0]==403
               assert call('/console/takeover',{'code':'S-E2E7LV'},t['senior_specialist'])[0]==403
-              # 同级转接拦截: 专员->普通/专员不可, 专员->主管可(先转回专员场景用新会话)
+              # 同级转接拦截: 专员->见习/专员不可, 专员->主管可(先转回专员场景用新会话)
               assert call('/console/transfer',{'code':'S-E2E7LV','agentNo':'999911'},t['specialist'])[0]==403
               assert call('/console/transfer',{'code':'S-E2E7LV','agentNo':'999912'},t['specialist'])[0]==403
               assert call('/console/transfer',{'code':'S-E2E7LV','agentNo':'999914'},t['specialist'])[0]==200

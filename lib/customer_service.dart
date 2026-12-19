@@ -1,6 +1,6 @@
 // Aimely 原生客服页（奶油粉贴纸风，站酷快乐体）
 // 小me 问答走 aimely-cs；转人工走 studio-support 飞书通道:
-// 真人接入换官方客服头像+工号并自动发欢迎语, 人工期间小me离线,
+// 真人接入换官方客服头像+等级并自动发欢迎语, 人工期间小me离线,
 // 用户/客服都可结束对话, 结束后星级评分推送飞书客服群。
 import 'dart:async';
 import 'dart:convert';
@@ -179,7 +179,7 @@ class _State extends State<CustomerServicePage> {
       if (d['ok'] != true) return;
       _feishuReady = d['feishuConfigured'] == true;
       var changed = false;
-      // 转接/认领后工号姓名变了: 头部头像+工号立刻刷新
+      // 转接/认领后等级变了: 头部头像+等级立刻刷新
       final newNo = (d['agentNo'] == null || '${d['agentNo']}' == 'null') ? null : '${d['agentNo']}';
       final newName = (d['agentName'] == null || '${d['agentName']}' == 'null') ? null : '${d['agentName']}';
       final newRole = (d['agentRole'] == null || '${d['agentRole']}' == 'null') ? null : '${d['agentRole']}';
@@ -261,7 +261,7 @@ class _State extends State<CustomerServicePage> {
     if (_agentNo != null) { await prefs.setString('cs_agent_no', _agentNo!); } else { await prefs.remove('cs_agent_no'); }
     if (_agentRole != null) { await prefs.setString('cs_agent_role', _agentRole!); } else { await prefs.remove('cs_agent_role'); }
     _startPoll();
-    _pollHuman(); // 欢迎语(工号)由服务端发, 拉回来显示
+    _pollHuman(); // 欢迎语由服务端发, 拉回来显示
     _toBottom();
   }
 
@@ -491,7 +491,7 @@ class _State extends State<CustomerServicePage> {
       if (!skip) 'score': _stars,
       if (!skip) 'comment': _comment.text.trim(),
     });
-    // 交回小me: 清人工会话, 下次转人工是新会话新工号
+    // 交回小me: 清人工会话, 下次转人工是新会话
     _poll?.cancel();
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('cs_human_code');
@@ -637,7 +637,7 @@ class _State extends State<CustomerServicePage> {
     super.dispose();
   }
 
-  // 七级专属头像: 普通粉/专员薄荷/高级专员蓝星/主管紫/首席玫瑰翅膀/总监藏蓝金/创始人金耳机奶油西装
+  // 七级专属头像: 见习粉/专员薄荷/高级专员蓝星/主管紫/首席玫瑰翅膀/总监藏蓝金/创始人金耳机奶油西装
   String _roleKeyOf(String? role) => role == 'gm' ? 'founder' : role == 'senior' ? 'senior_specialist' : (role ?? 'agent');
   String get _roleKey => _roleKeyOf(_agentRole);
   String _roleLabelOf(String? role) => const {
@@ -647,9 +647,9 @@ class _State extends State<CustomerServicePage> {
         'supervisor': '主管',
         'senior_specialist': '高级专员',
         'specialist': '客服专员',
-        'agent': '普通客服',
+        'agent': '见习客服',
       }[_roleKeyOf(role)] ??
-      '普通客服';
+      '见习客服';
   String get _roleLabel => _roleLabelOf(_agentRole);
   String _humanAvatarOf(String? role) => const {
         'founder': 'assets/cs_avatar_founder_v3.png',
@@ -675,12 +675,15 @@ class _State extends State<CustomerServicePage> {
                   ? const Color(0xFFE8A812)
                   : cuteInk,
               width: kind == _Kind.human && _roleKeyOf(role) == 'founder' ? 2.6 : 2)),
+      padding: const EdgeInsets.all(2),
       child: ClipOval(
-          child: Image.asset(
-              kind == _Kind.human
-                  ? _humanAvatarOf(role)
-                  : 'assets/cs_xiaome_avatar.png',
-              fit: BoxFit.cover)),
+          child: Container(
+              color: Colors.white,
+              child: Image.asset(
+                  kind == _Kind.human
+                      ? _humanAvatarOf(role)
+                      : 'assets/cs_xiaome_avatar.png',
+                  fit: BoxFit.contain))),
     );
   }
 
@@ -697,7 +700,7 @@ class _State extends State<CustomerServicePage> {
       cutePink;
 
   Widget _avatarWithPlate(_Kind kind, double size, {String? role}) {
-    final showPlate = kind == _Kind.human; // 七级均有名牌(普通简名牌)
+    final showPlate = kind == _Kind.human; // 七级均有名牌(见习简名牌)
     if (!showPlate) return _avatar(kind, size, role: role);
     return Column(mainAxisSize: MainAxisSize.min, children: [
       _avatar(kind, size, role: role),
@@ -825,7 +828,7 @@ class _State extends State<CustomerServicePage> {
                           Flexible(child: FittedBox(
                             fit: BoxFit.scaleDown,
                             alignment: Alignment.centerLeft,
-                            child: Text(human ? (_agentNo == null ? '等待客服接入中' : '$_roleLabel·工号$_agentNo·正在为您服务') : '在线 · 智能接待中', maxLines: 1, softWrap: false,
+                            child: Text(human ? (_agentNo == null ? '等待客服接入中' : '$_roleLabel·正在为您服务') : '在线 · 智能接待中', maxLines: 1, softWrap: false,
                                 style: TextStyle(
                                     fontFamily: 'ZCOOLKuaiLe',
                                     fontSize: 14,

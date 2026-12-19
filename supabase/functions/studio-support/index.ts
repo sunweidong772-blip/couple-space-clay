@@ -102,9 +102,9 @@ const { data } = await (await getDb()).from("support_agents").select("*")
 return data;
 }
 // 权限分级: gm 总经理(1314, 全权, 可接入任意会话) > supervisor 主管(任意会话/工单)
-// > agent 普通客服(仅自己接待或未分配的会话/工单)
+// > agent 见习客服(仅自己接待或未分配的会话/工单)
 // 等级可配置: 默认值仅作配置表未就绪时兜底, 生效名单以 support_role_config(active) 为准
-let ROLE_LABEL: Record<string,string> = { agent:"普通客服", specialist:"客服专员", senior_specialist:"高级专员", supervisor:"主管", chief:"首席客服", director:"总监", founder:"创始人" };
+let ROLE_LABEL: Record<string,string> = { agent:"见习客服", specialist:"客服专员", senior_specialist:"高级专员", supervisor:"主管", chief:"首席客服", director:"总监", founder:"创始人" };
 let ROLE_RANK: Record<string,number> = { agent:1, specialist:2, senior_specialist:3, supervisor:4, chief:5, director:6, founder:7 };
 let ROLE_PERMS: Record<string,any> = {};
 let ROLE_QUOTA: Record<string,number|null> = { agent:0, specialist:0, senior_specialist:7, supervisor:30, chief:90, director:365, founder:null };
@@ -159,9 +159,9 @@ async function auditLog(actor:any, action:string, targetType="", targetId="", de
 const REVIEW_INVITE = "本次会话即将结束，能给您把问题解决好真的非常开心，方便的话麻烦给本次服务点亮五个小星星，您的鼓励就是我的最大动力。期待下次再见啦，拜拜～";
 const TAKEOVER_APOLOGY = "很抱歉我的同事未能解决您的问题，接下来由我继续为您服务，一定帮您处理好。请您稍等一分钟，我先看下您的问题；如方便，也请您再简单描述一下。";
 const transferCopy = (agent: any) =>
-`当前对话已由${ROLE_LABEL[roleOf(agent)]}·工号${agent.agent_no}接起，接下来由 ta 继续为您服务，请您放心。`;
+`当前对话已由${ROLE_LABEL[roleOf(agent)]}接起，接下来由 ta 继续为您服务，请您放心。`;
 const transferringCopy = (agent: any) =>
-`正在为您转接${ROLE_LABEL[roleOf(agent)]}·工号${agent.agent_no}为您继续服务，请您稍等。`;
+`正在为您转接${ROLE_LABEL[roleOf(agent)]}为您继续服务，请您稍等。`;
 // 报错人话化
 const friendlyErr = (m:string) => ({USER_NOT_FOUND:"没找到这个注册邮箱，请核对用户在 App 注册用的邮箱（管理员邮箱如果没注册 App 也查不到）",
 CANNOT_BAN_ADMIN:"管理员账号不能封禁",PLAN_INVALID:"套餐不对",DAYS_RANGE:"天数超出范围"} as any)[m] || m;
@@ -172,13 +172,13 @@ async function triggerMemberEmail(){
 }
 function welcomeOf(agent: any) {
 const r = roleOf(agent);
-if (r === "founder") return `您好，我是 Aimely 创始人，工号 ${agent.agent_no}。您的问题我来亲自处理，请把情况详细告诉我，一定给您一个满意的答复。`;
-if (r === "chief") return `您好，我是 Aimely 首席客服，工号 ${agent.agent_no}。很高兴为您服务，您的问题交给我，请放心告诉我。`;
-if (r === "director") return `您好，我是 Aimely 客服总监，工号 ${agent.agent_no}。很高兴为您服务，请把您遇到的问题告诉我，我会认真帮您处理。`;
-if (r === "supervisor") return `您好，我是 Aimely 客服主管，工号 ${agent.agent_no}。很高兴为您服务，请把您遇到的问题告诉我，我来帮您处理。`;
-if (r === "senior_specialist") return `您好，我是 Aimely 高级专员，工号 ${agent.agent_no}。很高兴为您服务，请把您遇到的问题告诉我，我会认真帮您处理。`;
-if (r === "specialist") return `您好，我是 Aimely 客服专员，工号 ${agent.agent_no}。很高兴为您服务，请把您遇到的问题告诉我，我会认真帮您处理。`;
-return `您好，我是 Aimely 官方客服，工号 ${agent.agent_no}。很高兴为您服务，请把您遇到的问题告诉我，我会认真帮您处理。`;
+if (r === "founder") return `您好，我是 Aimely 创始人。您的问题我来亲自处理，请把情况详细告诉我，一定给您一个满意的答复。`;
+if (r === "chief") return `您好，我是 Aimely 首席客服。很高兴为您服务，您的问题交给我，请放心告诉我。`;
+if (r === "director") return `您好，我是 Aimely 客服总监。很高兴为您服务，请把您遇到的问题告诉我，我会认真帮您处理。`;
+if (r === "supervisor") return `您好，我是 Aimely 客服主管。很高兴为您服务，请把您遇到的问题告诉我，我来帮您处理。`;
+if (r === "senior_specialist") return `您好，我是 Aimely 高级专员。很高兴为您服务，请把您遇到的问题告诉我，我会认真帮您处理。`;
+if (r === "specialist") return `您好，我是 Aimely 客服专员。很高兴为您服务，请把您遇到的问题告诉我，我会认真帮您处理。`;
+return `您好，我是 Aimely ${ROLE_LABEL[roleOf(agent)]||"见习客服"}。很高兴为您服务，请把您遇到的问题告诉我，我会认真帮您处理。`;
 }
 // 分配: 已绑定+接单中+未满上限里在接最少者(总经理不参与日常分配, 只接入疑难);
 // 无人绑定时退回首位启用非总经理客服(兼容迁移期)
@@ -392,7 +392,7 @@ await db.from("support_sessions").update({
 human_status: "closed", closed_by: "timeout", closed_at: new Date().toISOString(), rated_agent_id: sess.assigned_agent_id || null, rated_agent_no: sess.agent_no || null,
 }).eq("id", sess.id).eq("human_status", "human");
 await db.from("support_messages").insert({ session_id: sess.id, sender: "system",
-content: `客服${sess.agent_no ? "（工号 "+sess.agent_no+"）" : ""}超过3分钟未回复，本次人工对话已自动结束。您可以重新转人工，或提交工单，客服看到会跟进处理。方便的话请为本次服务打个分哦。`});
+content: `客服超过3分钟未回复，本次人工对话已自动结束。您可以重新转人工，或提交工单，客服看到会跟进处理。方便的话请为本次服务打个分哦。`});
 if (feishuConfigured) {
 const agent = await sessionAgent(sess);
 await feishuSend(`${atAgent(agent)} 会话 ${sess.code} 超过3分钟未回复，已自动结束人工对话并提示用户重新转人工/提交工单。`).catch(() => {});
@@ -493,7 +493,7 @@ if (feishuConfigured) await feishuSend("你还没绑定客服工号，不能处�
 return json({ ok: true, matched: false, unbound: true});
 }
 if (senderAgent && !canAccessTicket(senderAgent, qt)) {
-if (feishuConfigured) await feishuSend(`工单 ${qt.ticket_no} 由其他客服负责，普通客服不能处理。请负责人处理，或请主管以上/创始人介入。`).catch(()=>{});
+if (feishuConfigured) await feishuSend(`工单 ${qt.ticket_no} 由其他客服负责，见习客服不能处理。请负责人处理，或请主管以上/创始人介入。`).catch(()=>{});
 return json({ ok: true, matched: false, forbidden: true});
 }
 const statusMapQ: Record<string,string> = {待处理:"open",处理中:"processing",已解决:"resolved",已关闭:"closed"};
@@ -540,7 +540,7 @@ if (feishuConfigured) await feishuSend(`没找到工单 ${no}。`).catch(()=>{})
 return json({ ok: true, matched: false});
 }
 if (!canAccessTicket(senderAgent, t) && senderAgent) {
-if (feishuConfigured) await feishuSend(`工单 ${no} 由其他客服负责，普通客服不能查看/处理。请负责人处理，或请主管以上/创始人（工号 1314）介入。`).catch(()=>{});
+if (feishuConfigured) await feishuSend(`工单 ${no} 由其他客服负责，见习客服不能查看/处理。请负责人处理，或请主管以上/创始人（工号 1314）介入。`).catch(()=>{});
 return json({ ok: true, matched: false, forbidden: true});
 }
 if (ticketQuery) {
@@ -598,7 +598,7 @@ if (feishuConfigured) await feishuSend("你还没绑定客服工号，回复不�
 return json({ ok: true, matched: false, unbound: true});
 }
 }
-// 接入/接管: 总经理/主管可直接接入任意会话; 普通客服只能认领未分配会话
+// 接入/接管: 总经理/主管可直接接入任意会话; 见习客服只能认领未分配会话
 if (sess && senderAgent && /^(接入|接管|我来处理)$/.test(reply)) {
 if (sess.human_status === "closed") {
 if (feishuConfigured) await feishuSend(`会话 ${sess.code} 已结束，不能接入。用户重新转人工后会生成新接待。`).catch(() => {});
@@ -633,7 +633,7 @@ if (feishuConfigured && prevAgent) await feishuSend(`${atAgent(prevAgent)} 【�
 await auditLog(senderAgent,"session_takeover","session",sess.code,{fromAgentNo:prevNo,via:"feishu"});
 return json({ ok: true, matched: true, takenOver: true, agentNo: senderAgent.agent_no});
 }
-// 转接: 引用回复「转接 工号」; 普通客服只能转自己/未分配会话, 总经理/主管可转任意
+// 转接: 引用回复「转接 工号」; 见习客服只能转自己/未分配会话, 总经理/主管可转任意
 const transferM = sess && senderAgent ? reply.match(/^转接\s*(\d{4,6})$/) : null;
 if (sess && senderAgent && transferM) {
 if (sess.human_status === "closed") {
@@ -1033,7 +1033,7 @@ async function handleConsole(req:Request,path:string):Promise<Response>{
   return json({ok:true});
  }
  if(path==="/console/customer-note"&&req.method==="POST"){
-  if(rankOf(me)<2) return json({error:"普通客服不能打标签/设备注，专员起可用"},403);
+  if(rankOf(me)<2) return json({error:"见习客服不能打标签/设备注，专员起可用"},403);
   const s=await sessByCode(b.code||""); if(!s) return json({error:"没找到会话"},404);
   if(!canAccessSession(me,s)) return json({error:"无权查看该客户"},403);
   const tags=Array.isArray(b.tags)?b.tags.map((x:any)=>clean(x,20)).filter(Boolean).slice(0,10):[];
@@ -1056,7 +1056,7 @@ async function handleConsole(req:Request,path:string):Promise<Response>{
  }
  if(path==="/console/compensate"&&req.method==="POST"){
   // 投诉受理/退款/补天数: 高级专员起, 单次额度按等级配置
-  if(rankOf(me)<3) return json({error:"普通/专员不能处理投诉退款补天数，高级专员起可用"},403);
+  if(rankOf(me)<3) return json({error:"见习/专员不能处理投诉退款补天数，高级专员起可用"},403);
   const days=Math.floor(Number(b.days)||0), quota=ROLE_QUOTA[roleOf(me)];
   if(days<1) return json({error:"天数不对"},400);
   if(quota!=null&&days>quota) return json({error:`超出你的单次额度（${ROLE_LABEL[roleOf(me)]}单次≤${quota}天），请转主管以上处理`},403);
@@ -1329,7 +1329,7 @@ const pos = await queueInfo({ ...sess, human_status: "human", assigned_agent_id:
 await db.from("support_messages").insert({
 session_id: sess.id, sender: "system",
 content: online
-? `客服正忙，您已进入排队${pos && pos > 1 ? "，前面还有 " + (pos - 1) + " 位" : ""}，客服接入后会显示工号。您可以先把问题发在这里，客服接入后会看到。`
+? `客服正忙，您已进入排队${pos && pos > 1 ? "，前面还有 " + (pos - 1) + " 位" : ""}，您可以先把问题发在这里，客服接入后会看到。`
 : inServiceHours() ? "当前客服不在线，您可以先留言把问题发在这里，留言会保存，客服上线后会第一时间回复您；紧急问题也可以提交工单。" : SERVICE_HOURS_MSG,
 });
 }
@@ -1375,7 +1375,7 @@ rating: score, rating_comment: comment, rated_at: new Date().toISOString(),
 rated_agent_id: sess.rated_agent_id || sess.assigned_agent_id || null,
 rated_agent_no: sess.rated_agent_no || sess.agent_no || null,
 }).eq("id", sess.id);
-// 好评自动升降: >=10评均分>=4.8升一级(首席封顶), >=5评均分<=3.2降一级(普通保底),
+// 好评自动升降: >=10评均分>=4.8升一级(首席封顶), >=5评均分<=3.2降一级(见习保底),
 // 7天冷却; 创始人1314最高不可升降
 try {
 const rated = await sessionAgent(sess);

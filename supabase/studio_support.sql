@@ -271,11 +271,11 @@ begin
     limit least(coalesce(p_limit,100),500)) t), '[]'::jsonb);
 end $$;
 
--- ===== 客服权限分级: 总经理(gm) > 主管(supervisor) > 普通客服(agent) =====
+-- ===== 客服权限分级: 总经理(gm) > 主管(supervisor) > 见习客服(agent) =====
 -- 总经理工号 1314(东东): 可直接接入任意会话、转接、结束、处理全部工单,
--- 后台全权(admins 表); 不参与日常自动分配, 只在普通客服解决不了时接入。
+-- 后台全权(admins 表); 不参与日常自动分配, 只在见习客服解决不了时接入。
 -- 主管: 可接入/转接/结束任意会话、处理全部工单; 不能改客服权限与后台全权项。
--- 普通客服: 只能回复/结束/转接自己接待(或未分配待认领)的会话, 只能处理
+-- 见习客服: 只能回复/结束/转接自己接待(或未分配待认领)的会话, 只能处理
 -- 自己负责(或未指派)的工单。权限在 studio-support 服务端强制校验。
 alter table public.support_agents add column if not exists role text not null default 'agent'
   check (role in ('gm','supervisor','agent'));
@@ -344,7 +344,7 @@ begin
   if coalesce(p_status,'active') not in ('active','disabled') then raise exception 'BAD_STATUS'; end if;
   if coalesce(p_role,'agent') not in ('gm','supervisor','agent') then raise exception 'BAD_ROLE'; end if;
   if p_id is null then
-    -- 普通客服工号按顺序自动生成(1001起顺延, 跳过已占用含总经理1314), 不用填;
+    -- 见习客服工号按顺序自动生成(1001起顺延, 跳过已占用含总经理1314), 不用填;
     -- 主管/总经理专属工号必须手动填
     if coalesce(p_role,'agent')='agent' and coalesce(trim(p_agent_no),'')='' then
       perform pg_advisory_xact_lock(1314001);
@@ -389,11 +389,11 @@ exception when unique_violation then
 end $$;
 grant execute on function public.admin_save_agent(uuid,text,text,text,text,boolean,int,text,boolean,text) to authenticated;
 
--- 普通客服自动工号: admin_save_agent role=agent 且工号为空时 1001 起顺延生成
+-- 见习客服自动工号: admin_save_agent role=agent 且工号为空时 1001 起顺延生成
 
--- ===== 客服体系定版: 普通<高级<主管<总监<首席<创始人(东东1314最高,不可升降) =====
+-- ===== 客服体系定版: 见习<高级<主管<总监<首席<创始人(东东1314最高,不可升降) =====
 -- 好评自动升降(服务端评分时): 近累计>=10评均分>=4.8升一级(首席封顶),
--- >=5评均分<=3.2降一级(普通保底), 7天冷却; 创始人永不升降/停用/改号。
+-- >=5评均分<=3.2降一级(见习保底), 7天冷却; 创始人永不升降/停用/改号。
 alter table public.support_agents drop constraint if exists support_agents_role_check;
 alter table public.support_agents add column if not exists last_role_change_at timestamptz;
 drop index if exists public.support_agents_one_gm;
@@ -603,7 +603,7 @@ end $$;
 grant execute on function public.admin_set_agent_password(uuid,text) to authenticated;
 
 -- 客服等级可配置结构: 等级名/排序/头像/名牌/管理权限由配置表下发,
--- 网页/App/服务端不写死等级名单。当前生效旧六级; 七级(普通/专员/高级专员/
+-- 网页/App/服务端不写死等级名单。当前生效旧六级; 七级(见习/专员/高级专员/
 -- 主管/首席/总监/创始人)待东东确认预览后把 active 切换定版, 不提前接入。
 create table if not exists public.support_role_config (
   role_key text primary key,
@@ -631,7 +631,7 @@ insert into public.support_role_config(role_key,label,rank,avatar,plate,can_mana
 on conflict (role_key) do nothing;
 
 -- ===== 客服七级定版(东东权限表 2026-12-19) =====
--- 普通客服<客服专员<高级专员<主管<首席客服<总监<创始人1314
+-- 见习客服<客服专员<高级专员<主管<首席客服<总监<创始人1314
 alter table public.support_agents add column if not exists group_key text not null default 'default';
 alter table public.support_role_config add column if not exists permissions jsonb not null default '{}'::jsonb;
 alter table public.support_role_config add column if not exists compensation_days int;
@@ -673,7 +673,7 @@ update public.support_messages set agent_role='founder' where agent_role='gm';
 alter table public.support_agents add constraint support_agents_role_check
  check (role in ('agent','specialist','senior_specialist','supervisor','chief','director','founder'));
 insert into public.support_role_config(role_key,label,rank,avatar,plate,can_manage,is_founder,active,compensation_days,plate_color,permissions) values
-('agent','普通客服',1,'cs-avatars/cs_avatar_agent_v2.png','普通客服',false,false,true,0,'#f472b6','{"serve_own":true,"customer_view":true,"ticket_scope":"own","data_scope":"own"}'),
+('agent','见习客服',1,'cs-avatars/cs_avatar_agent_v2.png','见习客服',false,false,true,0,'#f472b6','{"serve_own":true,"customer_view":true,"ticket_scope":"own","data_scope":"own"}'),
 ('specialist','客服专员',2,'cs-avatars/cs_avatar_specialist_v2.png','客服专员',false,false,true,0,'#34d399','{"serve_own":true,"customer_view":true,"ticket_scope":"related","tags":true,"data_scope":"own"}'),
 ('senior_specialist','高级专员',3,'cs-avatars/cs_avatar_senior_specialist_v2.png','高级专员',false,false,true,7,'#38bdf8','{"serve_own":true,"customer_view":true,"ticket_scope":"group","tags":true,"compensate":true,"quality":"mentor","data_scope":"group"}'),
 ('supervisor','主管',4,'cs-avatars/cs_avatar_supervisor_v2.png','主管',true,false,true,30,'#a78bfa','{"serve_own":true,"customer_view":true,"ticket_scope":"all","tags":true,"compensate":true,"quality":true,"takeover":true,"data_scope":"all"}'),

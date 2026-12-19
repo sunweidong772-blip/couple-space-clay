@@ -18,7 +18,7 @@ input:focus,textarea:focus,select:focus{border-color:var(--blue);box-shadow:0 0 
 aside{background:var(--side);color:#cbd5e1;display:flex;flex-direction:column;padding:18px 14px}
 .brand{color:#fff;font-size:19px;font-weight:800;letter-spacing:.5px}.brand small{display:block;color:#8fa6bf;font-size:12px;font-weight:500;margin-top:3px}
 .me{margin:20px 0;padding:12px;background:var(--side2);border-radius:12px;display:flex;gap:10px;align-items:center}
-.me img{width:42px;height:42px;border-radius:50%;object-fit:cover;border:2px solid #3b5878}
+.me img{width:42px;height:42px;border-radius:50%;object-fit:contain;background:#fff;padding:2px;box-sizing:border-box;border:2px solid #3b5878}
 .me b{color:#fff;display:block}.plate{display:inline-block;padding:1px 8px;border-radius:999px;color:#fff;font-size:11px;font-weight:700;margin-top:3px}
 nav{display:grid;gap:6px}nav button{background:transparent;border:0;color:#cbd5e1;text-align:left;padding:11px 12px;border-radius:9px}
 nav button:hover{background:var(--side2);color:#fff}nav button.on{background:var(--blue);color:#fff}
@@ -170,7 +170,7 @@ button:active{transform:scale(.97)} .sess:hover{transform:translateX(2px)}
 </div></section>
 
 <section id="view-tickets" class="view"><div class="page"><div class="card">
-<h3>工单中心</h3><p class="mut">认领锁定后由你处理；处理范围按七级权限：普通仅本人、专员本人相关、高级专员本组、主管起全部。</p>
+<h3>工单中心</h3><p class="mut">认领锁定后由你处理；处理范围按七级权限：见习仅本人、专员本人相关、高级专员本组、主管起全部。</p>
 <div style="overflow:auto"><table id="ticketTable"></table></div><p class="msgline" id="ticketMsg"></p></div></div></section>
 
 <section id="view-stats" class="view"><div class="page">
@@ -256,7 +256,7 @@ function renderCustomer(s){const n=s.customerNote||{tags:[],remark:''};
  <input id="noteTags" placeholder="标签，逗号分隔（如 VIP,退款）" value="${esc((n.tags||[]).join(','))}" ${me.rank<2?'disabled':''}>
  <h4>客户备注</h4><textarea id="noteRemark" rows="4" placeholder="备注（专员起可编辑）" ${me.rank<2?'disabled':''}>${esc(n.remark||'')}</textarea>
  <button class="pri" style="margin-top:10px" onclick="saveNote()" ${me.rank<2?'disabled':''}>保存标签备注</button>
- ${me.rank<2?'<p class="mut">普通客服可查看客户与备注，专员起可编辑。</p>':''}<p class="msgline" id="noteMsg"></p>`;}
+ ${me.rank<2?'<p class="mut">见习客服可查看客户与备注，专员起可编辑。</p>':''}<p class="msgline" id="noteMsg"></p>`;}
 async function saveNote(){try{await post('/console/customer-note',{code:cur,
  tags:$('noteTags').value.split(/[,，]/).map(x=>x.trim()).filter(Boolean),remark:$('noteRemark').value});
  $('noteMsg').textContent='已保存';openSession(cur,true);}catch(e){$('noteMsg').textContent=e.message;}}
@@ -315,7 +315,7 @@ function renderPromo(d){const pr=d.promotion;if(!pr)return;
  <div class="stat"><b style="font-size:20px">${pr.nextLabel?esc(pr.nextLabel):'—'}</b><span>下一级</span></div></div>
  <p>${esc(promoText(pr))}</p>
  <div class="bar dark"><i style="width:${pct}%"></i></div>
- <p class="mut" style="margin-top:8px">自动晋升规则：累计≥10评且均分≥4.8 升一级，封顶首席客服；总监由创始人手动任命；创始人不升降。降级：累计≥5评均分≤3.2 降一级（普通保底，总监/创始人锁定）。等级变更后7天冷却。</p>${risk}`;}
+ <p class="mut" style="margin-top:8px">自动晋升规则：累计≥10评且均分≥4.8 升一级，封顶首席客服；总监由创始人手动任命；创始人不升降。降级：累计≥5评均分≤3.2 降一级（见习保底，总监/创始人锁定）。等级变更后7天冷却。</p>${risk}`;}
 async function loadStats(){try{const d=await api('/console/stats');renderPromo(d);
  $('statBox').innerHTML=[['今日接待',d.todaySessions],['我今日接待',d.myTodaySessions],['今日已结束',d.closedToday],
  ['今日均分',(d.avgRating??'—')+'（'+d.ratingCount+'评）'],['我的累计均分',(d.myAvgRating??'—')+'（'+d.myRatingCount+'评）']]
@@ -326,7 +326,7 @@ async function loadStats(){try{const d=await api('/console/stats');renderPromo(d
  $('roleLogs').innerHTML=d.roleChanges.map(l=>`<p>${esc((l.createdAt||'').slice(0,16).replace('T',' '))} 工号 ${esc(l.agentNo)}：${esc(l.fromLabel)} → ${esc(l.toLabel)}</p>`).join('')||'<p class="mut">暂无等级变更</p>';}
  catch(e){$('statBox').textContent=e.message;}}
 function renderManage(){const r=me.rank;let h='';
- h+=`<div class="card"><h3>我的权限 · ${esc(me.roleLabel)}</h3><p class="mut">七级：普通客服 → 客服专员 → 高级专员 → 主管 → 首席客服 → 总监 → 创始人。所有敏感操作服务端校验并留痕。</p>
+ h+=`<div class="card"><h3>我的权限 · ${esc(me.roleLabel)}</h3><p class="mut">七级：见习客服 → 客服专员 → 高级专员 → 主管 → 首席客服 → 总监 → 创始人。所有敏感操作服务端校验并留痕。</p>
  <div>${roles.map(x=>`<span class="plate" style="--pc:${esc(x.plateColor||'#64748b')};margin-right:6px">${esc(x.label)}${x.compensationDays==null?' · 不限额':x.compensationDays?' · ≤'+x.compensationDays+'天':''}</span>`).join('')}</div></div>`;
  if(r===4)h+=`<div class="card"><h3>本组客服（主管只读）</h3><p class="mut">你只能看本组客服与接待数据（数据统计页），账号创建/停用/改等级由总监起处理。</p><div id="groupAgents" class="mut">加载中…</div></div>`;
  if(r>=3)h+=`<div class="card"><h3>投诉受理 / 退款回收 / 补天数</h3>
@@ -345,7 +345,7 @@ function renderManage(){const r=me.rank;let h='';
  <p class="msgline" id="mgMsg"></p></div>`;
  if(r>=6)h+=`<div class="card"><h3>客服账号管理（总监限主管及以下，创始人全部）</h3>
  <div class="form-grid"><label>客服ID（编辑时填，列表见数据页）<input id="agId" placeholder="新建留空"></label>
- <label>工号<input id="agNo" placeholder="普通/专员留空自动生成"></label>
+ <label>工号<input id="agNo" placeholder="见习/专员留空自动生成"></label>
  <label>姓名<input id="agName" placeholder="Aimely官方客服"></label>
  <label>等级<select id="agRole">${roles.filter(x=>x.key!=='founder').map(x=>`<option value="${x.key}">${esc(x.label)}</option>`).join('')}</select></label>
  <label>状态<select id="agStatus"><option value="active">启用</option><option value="disabled">停用</option></select></label>
