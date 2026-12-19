@@ -12,7 +12,7 @@ jobs:
         run: |
           python3 - <<'PYEOF'
           import json, os, urllib.request
-          sql = "delete from public.support_audit_logs where actor_agent_no like '99991%'; delete from public.support_role_changes where agent_no like '99991%'; delete from public.support_agent_sessions where agent_id in (select id from public.support_agents where agent_no like '99991%'); delete from public.support_sessions where code='S-E2E7LV'; delete from public.support_agents where agent_no like '99991%'; select agent_no,presence,accepting,last_seen_at from public.support_agents;"
+          sql = "update public.support_agents set presence='offline',accepting=false,status='disabled' where agent_no like '99991%'; select agent_no,role,status,presence,accepting,last_seen_at from public.support_agents order by agent_no;"
           req = urllib.request.Request(
               f"https://api.supabase.com/v1/projects/{os.environ['PROJECT_REF']}/database/query",
               data=json.dumps({'query': sql}).encode(),
