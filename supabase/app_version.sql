@@ -1,5 +1,5 @@
 -- Aimely 在线更新国内免 VPN: 版本信息存 Supabase(App 本就连它), RPC 供 App 检查更新
--- 执行时机: v1.5.44 Release 建好、直链实测可下之后再执行(种子即 1.5.44)
+-- 执行时机: v1.5.45 Release 建好、直链实测可下之后再执行(种子即 1.5.45)
 -- 以后每版发版: 更新本表一行(build/version/download_url/changelog), 并同步 version.json
 create table if not exists public.app_version (
   id int primary key default 1 check (id = 1),
@@ -11,13 +11,13 @@ create table if not exists public.app_version (
 alter table public.app_version enable row level security;
 
 insert into public.app_version (id, build, version, download_url, changelog)
-values (1, 54, '1.5.44',
-  'https://jduouhfpbcocthcgrvhd.supabase.co/storage/v1/object/public/downloads/Aimely-v1.5.44.apk',
-  '· 主题页换上真实预览图：每套主题都能先看到换上后的样子再选
-· 换主题后吉祥物大贴纸陪在首页，配色更柔和、装饰更清爽
-· 常用功能文字不再被裁切，排版更整齐
-· 相框预览更好看，选框一眼看清效果
-· 两台都要更新到 v1.5.44')
+values (1, 55, '1.5.45',
+  'https://jduouhfpbcocthcgrvhd.supabase.co/storage/v1/object/public/downloads/Aimely-v1.5.45.apk',
+  '· 主题预览图完整显示，不再被裁掉左右
+· 图标恢复官方彩色，换主题只换底色和吉祥物，图标颜色不变
+· 首页吉祥物更大更鲜明，每套主题都有自己的标语胶囊
+· 绑定卡文字完整显示，不再省略号截断
+· 两台都要更新到 v1.5.45')
 on conflict (id) do update
   set build = excluded.build, version = excluded.version,
       download_url = excluded.download_url, changelog = excluded.changelog;
@@ -33,11 +33,11 @@ as $$
     'downloadUrl', download_url,
     'downloadUrls', jsonb_build_array(
       download_url,
-      'https://sunweidong772-blip.github.io/couple-space-clay/download/Aimely-v1.5.44.apk',
-      'https://fastgit.cc/https://github.com/sunweidong772-blip/couple-space-clay/releases/download/v1.5.44/Aimely-v1.5.44.apk',
-      'https://github.ednovas.xyz/https://github.com/sunweidong772-blip/couple-space-clay/releases/download/v1.5.44/Aimely-v1.5.44.apk',
-      'https://gh-proxy.org/https://github.com/sunweidong772-blip/couple-space-clay/releases/download/v1.5.44/Aimely-v1.5.44.apk',
-      'https://github.com/sunweidong772-blip/couple-space-clay/releases/download/v1.5.44/Aimely-v1.5.44.apk'),
+      'https://sunweidong772-blip.github.io/couple-space-clay/download/Aimely-v1.5.45.apk',
+      'https://fastgit.cc/https://github.com/sunweidong772-blip/couple-space-clay/releases/download/v1.5.45/Aimely-v1.5.45.apk',
+      'https://github.ednovas.xyz/https://github.com/sunweidong772-blip/couple-space-clay/releases/download/v1.5.45/Aimely-v1.5.45.apk',
+      'https://gh-proxy.org/https://github.com/sunweidong772-blip/couple-space-clay/releases/download/v1.5.45/Aimely-v1.5.45.apk',
+      'https://github.com/sunweidong772-blip/couple-space-clay/releases/download/v1.5.45/Aimely-v1.5.45.apk'),
     'changelog', changelog)
   from public.app_version where id = 1;
 $$;
