@@ -614,6 +614,20 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     '冰淇淋小海豹': 'seal', '薄荷小龙': 'mint',
   };
   String get themeDecor => themeDecors[themeName] ?? '';
+  // 每套主题标语胶囊(首页绑定卡, 对齐效果图)
+  static const themeSlogans = <String, String>{
+    '云朵小狗': '今天也一起飘在云上吧', '蜂蜜小熊': '今天也一起甜甜的吧',
+    '草莓小兔': '今天也一起甜甜的吧', '柠檬小鸭': '今天也一起清清爽爽吧',
+    '桃桃小猪': '今天也一起软乎乎吧', '抹茶小蛙': '今天也一起慢慢来吧',
+    '葡萄小狐': '今天也一起亮晶晶吧', '雪糕小企鹅': '今天也一起凉快一下吧',
+    '橘子小虎': '今天也一起元气满满吧', '竹香小熊猫': '今天也一起悠哉悠哉吧',
+    '樱花小鹿': '今天也一起看樱花吧', '奶酪小仓鼠': '今天也一起囤点快乐吧',
+    '星空小鲸': '今天也一起看星星吧', '枫叶小松鼠': '今天也一起暖暖的吧',
+    '奶盖小猫': '今天也一起喝奶茶吧', '棉花糖小羊': '今天也一起软绵绵吧',
+    '蓝莓小刺猬': '今天也一起酸酸甜甜吧', '芒果小鸡': '今天也一起阳光灿烂吧',
+    '冰淇淋小海豹': '今天也一起清凉一夏吧', '薄荷小龙': '今天也一起清清凉凉吧',
+  };
+  String? get themeSlogan => themeSlogans[themeName];
   static const albumFrames = [
     '无相框', '爱心贴纸', '星星贴纸', '彩虹相框', '云朵相框',
     '蝴蝶结', '花花相框', '月亮相框', '糖果相框', '樱桃相框',
@@ -3979,7 +3993,7 @@ class HomePage extends StatelessWidget {
                             : const BindPage()),
                     child: Row(
                       children: [
-                        const StickerIcon('rings', size: 62),
+                        const StickerIcon('rings', size: 52),
                         const SizedBox(width: 14),
                         Expanded(
                           child: Column(
@@ -3991,8 +4005,7 @@ class HomePage extends StatelessWidget {
                                     : (s.pendingBind
                                         ? '等待对方确认绑定'
                                         : '还没绑定另一半'),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                                maxLines: 2,
                                 style: TextStyle(
                                     color: subInk,
                                     fontSize: 14,
@@ -4042,20 +4055,36 @@ class HomePage extends StatelessWidget {
                                               ? '等对方输入配对码'
                                               : '点这里绑定另一半')
                                           : '点这里设置在一起的日子',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
+                                      maxLines: 2,
                                       style: TextStyle(
                                           fontSize: 16,
                                           height: 1.35,
                                           fontWeight: FontWeight.w800,
                                           color: ink)),
                                 ),
+                              if (s.themeSlogan != null) ...[
+                                const SizedBox(height: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 10, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: pinkSoft,
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(s.themeSlogan!,
+                                      maxLines: 1,
+                                      style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: pink)),
+                                ),
+                              ],
                             ],
                           ),
                         ),
                         if (s.themeAsset != null) ...[
-                          const SizedBox(width: 8),
-                          themeMascot(s.themeAsset!, 86),
+                          const SizedBox(width: 6),
+                          themeMascot(s.themeAsset!, 104),
                         ] else
                           const StickerIcon('chevron', size: 26, bare: true),
                       ],
@@ -9459,13 +9488,14 @@ class BenefitsPage extends StatelessWidget {
         // 真实预览: 直接用该主题首页效果图, 一眼看到换上什么样
         Widget themePreview(String t, {bool big = false}) {
           final img = Store.themePreviews[t]!;
+          // 预览图完整显示不裁左右: 宽高比匹配效果图(420x504), 按宽度完整呈现
           return ClipRRect(
             borderRadius: BorderRadius.circular(big ? 20 : 14),
-            child: Image.asset(img,
-                height: big ? 252 : 122,
-                width: double.infinity,
-                fit: BoxFit.cover,
-                alignment: Alignment.topCenter),
+            child: AspectRatio(
+              aspectRatio: 420 / 504,
+              child: Image.asset(img,
+                  width: double.infinity, fit: BoxFit.fitWidth),
+            ),
           );
         }
 
@@ -9637,7 +9667,7 @@ class BenefitsPage extends StatelessWidget {
                 physics: const NeverScrollableScrollPhysics(),
                 mainAxisSpacing: 10,
                 crossAxisSpacing: 10,
-                mainAxisExtent: 172,
+                mainAxisExtent: 152,
                 children: [for (final t in Store.themeNames) themeCard(t)],
               ),
             ])),

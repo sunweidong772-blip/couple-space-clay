@@ -42,17 +42,9 @@ class AimelyPalette {
     sub = Color.lerp(const Color(0xFFB08A72), accent, 0.24)!;
     _hueDelta = HSLColor.fromColor(accent).hue - 343;
   }
-  /// 辅助色固定柔和粉彩, 只向主题色轻染一点并降饱和(官方主题原样返回)。
-  /// 旧版整体色相旋转会转出饱和紫/绿很难看, 已弃用。
-  static Color rotate(Color base) {
-    if (official) return base;
-    final h = HSLColor.fromColor(base);
-    final soft = h
-        .withSaturation((h.saturation * 0.72).clamp(0.0, 1.0))
-        .withLightness((h.lightness + (1 - h.lightness) * 0.18).clamp(0.0, 1.0))
-        .toColor();
-    return Color.lerp(soft, accent, 0.14)!;
-  }
+  /// 辅助色固定官方彩色粉彩, 换主题不改(东东定版: 图标跟官方主题一样)。
+  /// 主题只换背景/卡片底色/按钮/导航选中态/装饰/吉祥物。
+  static Color rotate(Color base) => base;
   static Color get deep => Color.lerp(accent, const Color(0xFF2A1A22), 0.38)!;
 }
 const cuteCream = Color(0xFFFFF9F0); // 奶油白
@@ -1132,6 +1124,18 @@ String moodKindFor(String mood) => switch (mood) {
 class _StickerPainter extends CustomPainter {
   _StickerPainter(this.kind);
   final String kind;
+
+  // 图标配色固定官方彩色版, 换主题不跟着变(遮蔽顶层主题 getter)
+  Color get cutePink => const Color(0xFFFF7D9C);
+  Color get cutePink2 => const Color(0xFFFF8FAB);
+  Color get cuteYellow => const Color(0xFFFFCF6B);
+  Color get cuteYellowDeep => const Color(0xFFF0A13C);
+  Color get cutePurple => const Color(0xFFB8A7F5);
+  Color get cutePurpleDeep => const Color(0xFF8B7BD8);
+  Color get cuteGreen => const Color(0xFF6FD68F);
+  Color get cuteGreenDeep => const Color(0xFF3FA97C);
+  Color get cuteBlue => const Color(0xFF7CC7FF);
+  Color get cuteBlueDeep => const Color(0xFF4A90D9);
 
   Paint fill(Color c) => Paint()..color = c;
   Paint get line => Paint()
