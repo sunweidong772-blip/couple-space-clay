@@ -3450,10 +3450,10 @@ class _CapsuleNav extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const items = [
-      ('home', '首页'),
-      ('chat', '消息'),
-      ('compass', '活动'),
-      ('person', '我的'),
+      ('nav_home', '首页'),
+      ('nav_chat', '消息'),
+      ('nav_act', '活动'),
+      ('nav_me', '我的'),
     ];
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 6, 24, 18),
@@ -3462,10 +3462,10 @@ class _CapsuleNav extends StatelessWidget {
         decoration: BoxDecoration(
           color: Colors.white.withValues(alpha: 0.97),
           borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: Colors.white, width: 2),
+          border: Border.all(color: cuteCocoa.withValues(alpha: 0.38), width: 1.6),
           boxShadow: [
             BoxShadow(
-              color: pink.withValues(alpha: 0.28),
+              color: pink.withValues(alpha: 0.20),
               blurRadius: 34,
               offset: const Offset(0, 14),
             ),
@@ -3497,7 +3497,7 @@ class _CapsuleNav extends StatelessWidget {
                               curve: Curves.easeOutBack,
                               child: Opacity(
                                 opacity: index == i ? 1 : 0.55,
-                                child: StickerIcon(items[i].$1, size: 30, bare: true),
+                                child: IllustIcon(items[i].$1, size: 34),
                               ),
                             ),
                             if (i == 1 && Store.I.unreadChat > 0)
@@ -3565,7 +3565,7 @@ Widget pageTitle(String title, [String? sub]) => Align(
             ),
           ),
           const SizedBox(width: 8),
-          const StickerIcon('heart', size: 30, bare: true),
+          const IllustIcon('heart', size: 34),
         ],
       ),
       if (sub != null)
@@ -3993,7 +3993,7 @@ class HomePage extends StatelessWidget {
                             : const BindPage()),
                     child: Row(
                       children: [
-                        const StickerIcon('rings', size: 52),
+                        const IllustIcon('rings', size: 64),
                         const SizedBox(width: 14),
                         Expanded(
                           child: Column(
@@ -4197,7 +4197,7 @@ class HomePage extends StatelessWidget {
                     child: CuteButton(
                       secondary: true,
                       onPressed: () => callPartner(context),
-                      icon: 'sos',
+                      icon: const IllustIcon('phone', size: 30),
                       child: Text(s.partnerPhone.trim().isEmpty
                           ? '紧急联系 · 填 Ta 手机号一键拨打'
                           : '紧急联系 · 一键拨打 Ta'),
@@ -4248,7 +4248,12 @@ class _Stat extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Column(
     children: [
-      StickerIcon(stickerKindFor(icon), size: 38, bare: true),
+      IllustIcon(switch (icon) {
+        Icons.directions_walk => 'steps',
+        Icons.battery_charging_full => 'battery',
+        Icons.wifi => 'sync',
+        _ => 'weather',
+      }, size: 52),
       const SizedBox(height: 4),
       FittedBox(
           fit: BoxFit.scaleDown,
@@ -4283,7 +4288,19 @@ class _Entry extends StatelessWidget {
     child: Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        kind != null ? StickerIcon(kind!, size: 46) : iconTile(icon, bg, fg, 44),
+        switch (label) {
+          '实时定位' => const IllustIcon('pin', size: 58),
+          '定位轨迹' => const IllustIcon('route', size: 58),
+          '今天吃什么' => const IllustIcon('food', size: 58),
+          '心动日常' => const IllustIcon('daily', size: 58),
+          '一起看片' => const IllustIcon('watch', size: 58),
+          '情侣相册' => const IllustIcon('album', size: 58),
+          '100件小事' => const IllustIcon('todo', size: 58),
+          '双人绑定' => const IllustIcon('bind', size: 58),
+          _ => kind != null
+              ? StickerIcon(kind!, size: 46)
+              : iconTile(icon, bg, fg, 44),
+        },
         const SizedBox(height: 6),
         FittedBox(
           fit: BoxFit.scaleDown,
@@ -6038,7 +6055,7 @@ class _BindPageState extends State<BindPage> {
                           }
                           callPartner(context);
                         },
-                        icon: 'sos',
+                        icon: const IllustIcon('phone', size: 30),
                         child: const Text('紧急联系 · 一键拨打 Ta'),
                       ),
                     ),

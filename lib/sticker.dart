@@ -68,6 +68,43 @@ Color get cuteBlue => AimelyPalette.rotate(const Color(0xFF7CC7FF));
 Color get cuteBlueSoft => AimelyPalette.rotate(const Color(0xFFE1EFFF));
 Color get cuteBlueDeep => AimelyPalette.rotate(const Color(0xFF4A90D9));
 
+/// 效果图裁切的彩铅插画图标(assets/icons/), 首页/导航/状态格共用
+class IllustIcon extends StatelessWidget {
+  const IllustIcon(this.name, {super.key, this.size = 48});
+  final String name;
+  final double size;
+  @override
+  Widget build(BuildContext context) => Image.asset('assets/icons/$name.png',
+      width: size, height: size, fit: BoxFit.contain,
+      filterQuality: FilterQuality.medium);
+}
+
+/// 纸纹质感: 确定性伪随机细点+短笔触, 铺满背景模拟彩铅纸面
+class PaperTexturePainter extends CustomPainter {
+  const PaperTexturePainter();
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rnd = Random(42);
+    final dot = Paint()..color = cuteCocoa.withValues(alpha: 0.05);
+    final light = Paint()..color = Colors.white.withValues(alpha: 0.35);
+    for (var i = 0; i < 900; i++) {
+      final o = Offset(rnd.nextDouble() * size.width, rnd.nextDouble() * size.height);
+      canvas.drawCircle(o, rnd.nextDouble() * 1.3 + 0.4, i.isEven ? dot : light);
+    }
+    final stroke = Paint()
+      ..color = cuteCocoa.withValues(alpha: 0.045)
+      ..strokeWidth = 1.1
+      ..strokeCap = StrokeCap.round;
+    for (var i = 0; i < 260; i++) {
+      final o = Offset(rnd.nextDouble() * size.width, rnd.nextDouble() * size.height);
+      final a = rnd.nextDouble() * 0.9 - 0.45;
+      canvas.drawLine(o, o + Offset(7 * cos(a), 7 * sin(a)), stroke);
+    }
+  }
+  @override
+  bool shouldRepaint(covariant CustomPainter old) => false;
+}
+
 /// 奶油裱花波浪边: 一排圆润奶油滴落的波浪带(卡片顶边/背景上下沿/主题卡共用)
 class CreamWavePainter extends CustomPainter {
   const CreamWavePainter({this.color = Colors.white, this.flip = false});
@@ -475,6 +512,7 @@ class CuteBackground extends StatelessWidget {
         ),
         child: Stack(
           children: [
+            const Positioned.fill(child: CustomPaint(painter: PaperTexturePainter())),
             const Positioned.fill(child: CustomPaint(painter: _DecoPainter())),
             if (!AimelyPalette.official)
               Positioned.fill(
@@ -564,10 +602,10 @@ class CuteCard extends StatelessWidget {
             colors: [base.withValues(alpha: 0.96), Color.lerp(base, Colors.white, 0.45)!],
           ),
           borderRadius: BorderRadius.circular(32),
-          border: Border.all(color: Colors.white, width: 2),
+          border: Border.all(color: cuteCocoa.withValues(alpha: 0.38), width: 1.6),
           boxShadow: [
             BoxShadow(
-                color: cutePink.withValues(alpha: 0.20),
+                color: cutePink.withValues(alpha: 0.16),
                 blurRadius: 30,
                 offset: const Offset(0, 13)),
           ],
@@ -599,10 +637,10 @@ class CuteCard extends StatelessWidget {
             Color.lerp(base, isCream ? cuteCream : Colors.white, 0.5)!],
         ),
         borderRadius: BorderRadius.circular(32),
-        border: Border.all(color: Colors.white, width: 2),
+        border: Border.all(color: cuteCocoa.withValues(alpha: 0.38), width: 1.6),
         boxShadow: [
           BoxShadow(
-              color: cutePink.withValues(alpha: 0.24),
+              color: cutePink.withValues(alpha: 0.18),
               blurRadius: 30,
               offset: const Offset(0, 13)),
         ],
@@ -703,7 +741,7 @@ class CuteButton extends StatelessWidget {
                     ? LinearGradient(colors: [Colors.white, cutePinkSoft])
                     : LinearGradient(colors: [cutePink2, cutePink])),
             borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: Colors.white, width: 2),
+            border: Border.all(color: cuteCocoa.withValues(alpha: 0.35), width: 1.5),
             boxShadow: [
               BoxShadow(
                   color: cutePink.withValues(alpha: secondary ? 0.18 : 0.42),
@@ -768,7 +806,7 @@ class CuteSwitch extends StatelessWidget {
                 ? LinearGradient(colors: [cutePink2, cutePink])
                 : LinearGradient(colors: [cutePinkSoft, Color.lerp(cutePinkSoft, Colors.white, 0.5)!]),
             borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: Colors.white, width: 2),
+            border: Border.all(color: cuteCocoa.withValues(alpha: 0.35), width: 1.5),
             boxShadow: [
               BoxShadow(
                   color: cutePink.withValues(alpha: 0.3),
