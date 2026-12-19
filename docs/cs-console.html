@@ -230,7 +230,7 @@ function enter(){$('login').style.display='none';$('app').style.display='block';
 function useQuick(k){$('reply').value=quick[k]||'';$('reply').focus();}
 async function logout(){try{await post('/console/logout');}catch(e){}token='';localStorage.removeItem('aimely_cs_token');location.reload();}
 let serviceHours=true;
-function applyServiceHours(){const sel=$('presence');[...sel.options].forEach(o=>{o.disabled=!serviceHours&&o.value!=='offline';});if(!serviceHours)sel.value='offline';sel.title=serviceHours?'在线接单才自动分配，忙碌只处理现有，下线不分配':'人工客服9:00-18:00，非时段只能下线';}
+function applyServiceHours(){const sel=$('presence');[...sel.options].forEach(o=>{o.disabled=!serviceHours&&o.value!=='offline';});if(!serviceHours)sel.value='offline';sel.title=serviceHours?'在线优先分配，忙碌兜底分配，下线不分配':'人工客服9:00-18:00，非时段只能下线';}
 async function setPresence(){const v=$('presence').value;try{await post('/console/presence',{presence:v});me.presence=v;}catch(e){alert(e.message);$('presence').value=me.presence||'offline';}}
 const titles={desk:'接待台',tickets:'工单中心',stats:'数据统计',manage:'管理中心'};
 function showView(v){for(const x of Object.keys(titles)){$('view-'+x).classList.toggle('on',x===v);$('nav-'+x).classList.toggle('on',x===v);}
