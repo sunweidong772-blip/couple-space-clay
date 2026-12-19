@@ -141,9 +141,10 @@ const canAccessSession = (a: any, sess: any) => !!a && (
 const canReplySession = (a:any,sess:any) => !!a && (sess.assigned_agent_id === a.id ||
   (!sess.assigned_agent_id && roleOf(a) !== "founder"));
 // 强行接入: 必须比当前接待客服等级高(主管起且高于对方), 同级/低级不能抢
-const canTakeoverSession = (a:any,sess:any) => !!a && sess.assigned_agent_id !== a.id &&
-  (!sess.assigned_agent_id ? roleOf(a) !== "founder"
-    : rankOf(a) >= 4 && rankOf(a) > (AGENT_RANK[sess.assigned_agent_id] || 1));
+const canTakeoverSession = (a:any,sess:any) => !!a && sess.human_status !== "closed" &&
+  sess.assigned_agent_id !== a.id &&
+  (roleOf(a) === "founder" || !sess.assigned_agent_id ||
+    (rankOf(a) >= 4 && rankOf(a) > (AGENT_RANK[sess.assigned_agent_id] || 1)));
 const canTransferSession = (a:any,sess:any) => !!a && (sess.assigned_agent_id === a.id || rankOf(a) >= 4);
 const canCloseSession = canTransferSession;
 const canAccessTicket = (a: any, t: any) => !!a && (
@@ -937,7 +938,7 @@ async function handleConsole(req:Request,path:string):Promise<Response>{
   const {data:msgs}=await db.from("support_messages").select("id,sender,content,created_at,agent_id,agent_no,agent_role").eq("session_id",s.id).order("id").limit(500);
   const {data:note}=await db.from("support_customer_notes").select("*").eq("session_id",s.id).maybeSingle();
   const amap=new Map((await listAgents()).map((a:any)=>[a.id,a]));
-  return json({ok:true,session:{code:s.code,nickname:s.nickname,contact:s.contact,humanStatus:s.human_status,agentNo:s.agent_no,mine:s.assigned_agent_id===me.id,assignedAgentId:s.assigned_agent_id,canReply:canReplySession(me,s),canTakeover:canTakeoverSession(me,s),canTransfer:canTransferSession(me,s),canClose:canCloseSession(me,s),qualityView:!!s.assigned_agent_id&&s.assigned_agent_id!==me.id,customerNote:{tags:note?.tags||[],remark:note?.remark||''},rating:s.rating,closedBy:s.closed_by,duration:durationText(s)},messages:(msgs??[]).map((m:any)=>({...m,agentNo:m.agent_no||amap.get(m.agent_id)?.agent_no||null,agentRole:m.agent_role||(amap.get(m.agent_id)?roleOf(amap.get(m.agent_id)):null)}))});
+  return json({ok:true,session:{code:s.code,nickname:s.nickname,contact:s.contact,humanStatus:s.human_status,agentNo:s.agent_no,mine:s.assigned_agent_id===me.id,assignedAgentId:s.assigned_agent_id,canReply:canReplySession(me,s),canTakeover:canTakeoverSession(me,s),canTransfer:canTransferSession(me,s),canClose:canCloseSession(me,s),qualityView:s.human_status!=="closed"&&!!s.assigned_agent_id&&s.assigned_agent_id!==me.id,closedBy:s.closed_by,closedAt:s.closed_at,customerNote:{tags:note?.tags||[],remark:note?.remark||''},rating:s.rating,closedBy:s.closed_by,duration:durationText(s)},messages:(msgs??[]).map((m:any)=>({...m,agentNo:m.agent_no||amap.get(m.agent_id)?.agent_no||null,agentRole:m.agent_role||(amap.get(m.agent_id)?roleOf(amap.get(m.agent_id)):null)}))});
  }
  if(path==="/console/reply"&&req.method==="POST"){
   const s=await sessByCode(b.code||""); if(!s) return json({error:"没找到会话"},404);

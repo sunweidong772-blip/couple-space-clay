@@ -220,11 +220,11 @@ function toggleCustomer(open){document.body.classList.toggle('cust-open',open);}
 async function openSession(code,quiet){cur=code;if(!quiet)document.body.classList.add('chat-open');try{const d=await api('/console/session?code='+encodeURIComponent(code));curDetail=d;
  const s=d.session;$('chatTitle').textContent=s.nickname+'（'+s.code+'）';
  $('chatMeta').textContent=(s.humanStatus==='closed'?'已结束'+(s.rating?' · ★'+s.rating:''):s.agentNo?'接待工号 '+s.agentNo:'排队待接入')
-  +(s.qualityView?' · 质检旁听':'')+(s.contact?' · '+s.contact:'');
+  +(s.humanStatus==='closed'?' · 已结束'+(s.closedBy==='timeout'?'（超过3分钟未回复自动结束）':'')+'，不能接入，用户需重新转人工':s.qualityView?' · 质检旁听':'')+(s.contact?' · '+s.contact:'');
  $('msgs').innerHTML=d.messages.map(m=>`<div class="msg ${esc(m.sender)}">${m.sender==='agent'?`<div class="who">${esc(roleName[m.agentRole]||'客服')} · 工号 ${esc(m.agentNo||'')}</div>`:''}${esc(m.content)}<div class="mut">${esc((m.created_at||'').slice(5,16).replace('T',' '))}</div></div>`).join('');
  $('msgs').scrollTop=$('msgs').scrollHeight;
  $('sendBtn').disabled=!s.canReply;$('reply').disabled=!s.canReply;
- $('reply').placeholder=s.canReply?'回复用户，同步到 App 原生客服页':'当前会话由其他客服接待，你不能回复（已被强行接入/转接后输入锁定）';
+ $('reply').placeholder=s.humanStatus==='closed'?'会话已结束，不能回复或接入，用户重新转人工后会生成新接待':s.canReply?'回复用户，同步到 App 原生客服页':'当前会话由其他客服接待，你不能回复（已被强行接入/转接后输入锁定）';
  $('takeoverBtn').disabled=!s.canTakeover;$('transferBtn').disabled=!s.canTransfer;$('closeBtn').disabled=!s.canClose;
  renderCustomer(s);renderSessions();}
  catch(e){if(!quiet)$('chatMsg').textContent=e.message;}}

@@ -12,7 +12,7 @@ jobs:
         run: |
           python3 - <<'PYEOF'
           import json, os, urllib.request
-          sql = "select agent_no, display_name, role, status, accepting, presence, max_concurrent, feishu_open_id is not null as bound, (select count(*) from public.support_sessions s where s.assigned_agent_id=a.id and s.human_status='human') as load from public.support_agents a order by agent_no;"
+          sql = "select code,nickname,human_status,agent_no,assigned_agent_id,created_at,assigned_at,last_visitor_at,last_agent_at,closed_by,closed_at,rating from public.support_sessions where code='S-FC9CT4';"
           req = urllib.request.Request(
               f"https://api.supabase.com/v1/projects/{os.environ['PROJECT_REF']}/database/query",
               data=json.dumps({'query': sql}).encode(),
