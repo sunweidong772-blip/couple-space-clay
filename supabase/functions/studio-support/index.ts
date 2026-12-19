@@ -239,7 +239,7 @@ const idx = (data ?? []).findIndex((x: any) => x.id === sess.id);
 return idx >= 0 ? idx + 1 : null;
 }
 const inServiceHours=()=>{const h=Number(new Intl.DateTimeFormat("en-US",{timeZone:"Asia/Shanghai",hour:"numeric",hour12:false}).format(new Date()));return h>=9&&h<18;};
-const SERVICE_HOURS_MSG="人工客服服务时间9:00-18:00，当前由小me为您服务，可留言或提交工单，工作时间第一时间回复";
+const SERVICE_HOURS_MSG="您好，人工客服工作时间为每日 9:00–18:00，非工作时间由智能客服小me接待。您的留言与工单将在工作时间优先处理，感谢理解。";
 async function enforceServiceHours(){if(inServiceHours())return true;try{await (await getDb()).from("support_agents").update({presence:"offline",updated_at:new Date().toISOString()}).eq("presence","online");}catch(_){}return false;}
 async function anyOnlineAgent() {
 if(!(await enforceServiceHours())) return false;
