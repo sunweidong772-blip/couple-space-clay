@@ -752,6 +752,11 @@ class _StickerPainter extends CustomPainter {
       case 'sunrise': _sunrise(canvas); break;
       case 'ticket': _ticket(canvas); break;
       case 'rainbow': _rainbow(canvas); break;
+      case 'cloud': _cloud(canvas); break;
+      case 'bow': _bow(canvas); break;
+      case 'flower': _flower(canvas); break;
+      case 'candy': _candy(canvas); break;
+      case 'cherry': _cherry(canvas); break;
       default: _heartFace(canvas, 24, 24, 17, cutePink2);
     }
   }
@@ -1593,5 +1598,72 @@ class _StickerPainter extends CustomPainter {
     circle(c, const Offset(8, 35), 6, Colors.white);
     circle(c, const Offset(40, 35), 6, Colors.white);
     shape(c, heartPath(24, 36, 5), cutePink);
+  }
+  void _cloud(Canvas c) {
+    final p = Path()
+      ..moveTo(13, 36)
+      ..cubicTo(6, 36, 5, 28, 10, 25)
+      ..cubicTo(11, 17, 19, 13, 25, 16)
+      ..cubicTo(30, 12, 38, 16, 38, 23)
+      ..cubicTo(44, 26, 43, 36, 36, 36)
+      ..close();
+    shape(c, p, Colors.white);
+    face(c, 24, 27, 0.8);
+    shape(c, heartPath(38, 12, 4.5), cutePink2);
+  }
+  void _bow(Canvas c) {
+    final left = Path()
+      ..moveTo(23, 24)
+      ..cubicTo(14, 12, 5, 13, 6, 21)
+      ..cubicTo(7, 29, 15, 31, 23, 27)
+      ..close();
+    final right = Path()
+      ..moveTo(25, 24)
+      ..cubicTo(34, 12, 43, 13, 42, 21)
+      ..cubicTo(41, 29, 33, 31, 25, 27)
+      ..close();
+    shape(c, left, cutePink2);
+    shape(c, right, cutePink2);
+    final tailL = Path()
+      ..moveTo(21, 29)..lineTo(15, 41)..lineTo(21, 38)..lineTo(24, 42)..lineTo(24, 30)..close();
+    final tailR = Path()
+      ..moveTo(27, 29)..lineTo(33, 41)..lineTo(27, 38)..lineTo(24, 42)..lineTo(24, 30)..close();
+    shape(c, tailL, cutePink);
+    shape(c, tailR, cutePink);
+    circle(c, const Offset(24, 25), 5.5, cuteYellow);
+    face(c, 24, 24.4, 0.42);
+  }
+  void _flower(Canvas c) {
+    for (var i = 0; i < 5; i++) {
+      final a = -pi / 2 + i * 2 * pi / 5;
+      circle(c, Offset(24 + 11 * cos(a), 24 + 11 * sin(a)), 8.5, cutePink2);
+    }
+    circle(c, const Offset(24, 24), 9, cuteYellow);
+    face(c, 24, 23, 0.72);
+  }
+  void _candy(Canvas c) {
+    final wl = Path()
+      ..moveTo(15, 24)..lineTo(5, 15)..cubicTo(8, 21, 8, 27, 5, 33)..close();
+    final wr = Path()
+      ..moveTo(33, 24)..lineTo(43, 15)..cubicTo(40, 21, 40, 27, 43, 33)..close();
+    shape(c, wl, cuteYellow);
+    shape(c, wr, cutePurple);
+    circle(c, const Offset(24, 24), 12, cutePink2);
+    c.drawArc(Rect.fromCircle(center: const Offset(24, 24), radius: 7),
+        -0.6, 2.2, false, line..color = Colors.white..strokeWidth = 3.4);
+    face(c, 24, 24, 0.66);
+  }
+  void _cherry(Canvas c) {
+    final stem = Path()
+      ..moveTo(17, 30)..cubicTo(18, 18, 26, 11, 34, 9)
+      ..moveTo(33, 33)..cubicTo(33, 22, 34, 14, 34, 9);
+    c.drawPath(stem, line..color = cuteGreenDeep..strokeWidth = 3.2);
+    final leaf = Path()
+      ..moveTo(34, 9)..cubicTo(38, 3, 45, 4, 44, 10)..cubicTo(40, 14, 35, 13, 34, 9)..close();
+    shape(c, leaf, cuteGreen);
+    circle(c, const Offset(16, 34), 10, cutePink);
+    circle(c, const Offset(33, 36), 9, AimelyPalette.rotate(const Color(0xFFE5486C)));
+    face(c, 16, 33, 0.62);
+    c.drawCircle(const Offset(30, 32.5), 2, fill(Colors.white));
   }
 }

@@ -84,7 +84,7 @@ class CoupleApp extends StatelessWidget {
       listenable: Store.I,
       builder: (context, _) {
         AimelyPalette.apply(accent: Store.I.themeAccent, bg: Store.I.appBg,
-            official: Store.I.themeName == '奶油粉');
+            official: Store.I.themeName == Store.officialTheme);
         return MaterialApp(
       title: 'Aimely',
       debugShowCheckedModeBanner: false,
@@ -543,33 +543,71 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   int jarTarget = 5200;
   int jarSaved = 0;
   final Set<String> jarDays = {};
-  String themeName = '奶油粉';
+  String themeName = officialTheme;
   String albumFrame = '无相框';
+  // 官方主题免费放第一个; 其余二十套原创吉祥物主题为 Aimely Plus 专属。
+  // 旧十二套纯颜色主题已下架, 存量 themeName 读入时自动迁移到官方主题。
+  static const officialTheme = '官方主题';
   static const themeNames = [
-    '奶油粉', '蜜桃橙', '柠檬黄', '樱花粉', '玫瑰红', '薰衣草',
-    '葡萄紫', '天空蓝', '海盐蓝', '薄荷绿', '抹茶绿', '可可棕',
+    officialTheme,
+    '云朵小狗', '蜂蜜小熊', '草莓小兔', '柠檬小鸭', '桃桃小猪',
+    '抹茶小蛙', '葡萄小狐', '雪糕小企鹅', '橘子小虎', '竹香小熊猫',
+    '樱花小鹿', '奶酪小仓鼠', '星空小鲸', '枫叶小松鼠', '奶盖小猫',
+    '棉花糖小羊', '蓝莓小刺猬', '芒果小鸡', '冰淇淋小海豹', '薄荷小龙',
   ];
+  static const themeAssets = <String, String>{
+    '云朵小狗': 'assets/themes/cloud_puppy.jpg',
+    '蜂蜜小熊': 'assets/themes/honey_bear.jpg',
+    '草莓小兔': 'assets/themes/strawberry_bunny.jpg',
+    '柠檬小鸭': 'assets/themes/lemon_duck.jpg',
+    '桃桃小猪': 'assets/themes/peach_pig.jpg',
+    '抹茶小蛙': 'assets/themes/matcha_frog.jpg',
+    '葡萄小狐': 'assets/themes/grape_fox.jpg',
+    '雪糕小企鹅': 'assets/themes/icecream_penguin.jpg',
+    '橘子小虎': 'assets/themes/orange_tiger.jpg',
+    '竹香小熊猫': 'assets/themes/bamboo_panda.jpg',
+    '樱花小鹿': 'assets/themes/sakura_deer.jpg',
+    '奶酪小仓鼠': 'assets/themes/cheese_hamster.jpg',
+    '星空小鲸': 'assets/themes/star_whale.jpg',
+    '枫叶小松鼠': 'assets/themes/maple_squirrel.jpg',
+    '奶盖小猫': 'assets/themes/milktea_cat.jpg',
+    '棉花糖小羊': 'assets/themes/cottoncandy_lamb.jpg',
+    '蓝莓小刺猬': 'assets/themes/blueberry_hedgehog.jpg',
+    '芒果小鸡': 'assets/themes/mango_chick.jpg',
+    '冰淇淋小海豹': 'assets/themes/icecream_seal.jpg',
+    '薄荷小龙': 'assets/themes/mint_dragon.jpg',
+  };
+  String? get themeAsset => themeAssets[themeName];
+  static const albumFrames = [
+    '无相框', '爱心贴纸', '星星贴纸', '彩虹相框', '云朵相框',
+    '蝴蝶结', '花花相框', '月亮相框', '糖果相框', '樱桃相框',
+  ];
+  // 奶乎乎低饱和: 奶油白留白底 + 柔和主色(参考各套效果图主色)
   Color get appBg => const {
-        '奶油粉': Color(0xFFFFF6F8),
-        '蜜桃橙': Color(0xFFFFE8D6),
-        '柠檬黄': Color(0xFFFFF3C4),
-        '樱花粉': Color(0xFFFFE0EC),
-        '玫瑰红': Color(0xFFFFDCE4),
-        '薰衣草': Color(0xFFE6DEFF),
-        '葡萄紫': Color(0xFFEBDFFF),
-        '天空蓝': Color(0xFFDCEEFF),
-        '海盐蓝': Color(0xFFD2F2F7),
-        '薄荷绿': Color(0xFFDDF5E4),
-        '抹茶绿': Color(0xFFE4F0CE),
-        '可可棕': Color(0xFFF0DFCE),
+        officialTheme: Color(0xFFFFF6F8),
+        '云朵小狗': Color(0xFFEFF6FB), '蜂蜜小熊': Color(0xFFFDF3E0),
+        '草莓小兔': Color(0xFFFFF0F2), '柠檬小鸭': Color(0xFFFFF8DC),
+        '桃桃小猪': Color(0xFFFFF1F2), '抹茶小蛙': Color(0xFFF0F7E8),
+        '葡萄小狐': Color(0xFFF3EFFB), '雪糕小企鹅': Color(0xFFEAF5FB),
+        '橘子小虎': Color(0xFFFDF0E2), '竹香小熊猫': Color(0xFFF1F6EA),
+        '樱花小鹿': Color(0xFFFFF0F6), '奶酪小仓鼠': Color(0xFFFDF6E0),
+        '星空小鲸': Color(0xFFEDF2FB), '枫叶小松鼠': Color(0xFFFBF0E6),
+        '奶盖小猫': Color(0xFFFAF2EA), '棉花糖小羊': Color(0xFFFBF0F8),
+        '蓝莓小刺猬': Color(0xFFEEF0FB), '芒果小鸡': Color(0xFFFFF4DE),
+        '冰淇淋小海豹': Color(0xFFECF7F5), '薄荷小龙': Color(0xFFEAF7F1),
       }[themeName] ?? cream;
   Color get themeAccent => const {
-        '奶油粉': Color(0xFFF06A93), '蜜桃橙': Color(0xFFF08A4B),
-        '柠檬黄': Color(0xFFE0A81C), '樱花粉': Color(0xFFF28BB4),
-        '玫瑰红': Color(0xFFE5486C), '薰衣草': Color(0xFF9B8CF2),
-        '葡萄紫': Color(0xFF8B5CF6), '天空蓝': Color(0xFF4A90D9),
-        '海盐蓝': Color(0xFF2AA8B5), '薄荷绿': Color(0xFF3FA97C),
-        '抹茶绿': Color(0xFF7BA23F), '可可棕': Color(0xFFA9744F),
+        officialTheme: Color(0xFFF06A93),
+        '云朵小狗': Color(0xFF6FA8C9), '蜂蜜小熊': Color(0xFFC98A3D),
+        '草莓小兔': Color(0xFFE86A7E), '柠檬小鸭': Color(0xFFD9A62E),
+        '桃桃小猪': Color(0xFFEE8FA3), '抹茶小蛙': Color(0xFF7BAE6A),
+        '葡萄小狐': Color(0xFF9B86C9), '雪糕小企鹅': Color(0xFF5E9CC4),
+        '橘子小虎': Color(0xFFE08A3C), '竹香小熊猫': Color(0xFF7D9B6A),
+        '樱花小鹿': Color(0xFFE58BB1), '奶酪小仓鼠': Color(0xFFD9A94E),
+        '星空小鲸': Color(0xFF6E8FC4), '枫叶小松鼠': Color(0xFFD17A4A),
+        '奶盖小猫': Color(0xFFC49A7C), '棉花糖小羊': Color(0xFFD89BC4),
+        '蓝莓小刺猬': Color(0xFF7E86C4), '芒果小鸡': Color(0xFFE8A83E),
+        '冰淇淋小海豹': Color(0xFF7FB8B0), '薄荷小龙': Color(0xFF5FAE94),
       }[themeName] ?? const Color(0xFFF06A93);
   static String dayKey(DateTime d) =>
       '${d.year.toString().padLeft(4,'0')}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
@@ -1000,8 +1038,11 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     jarTarget = p.getInt('jarTarget') ?? 5200;
     jarSaved = p.getInt('jarSaved') ?? 0;
     jarDays.addAll(p.getStringList('jarDays') ?? []);
-    themeName = p.getString('themeName') ?? '奶油粉';
+    // 旧颜色主题已下架: 存量值不在新列表里的一律迁移到官方主题
+    themeName = p.getString('themeName') ?? officialTheme;
+    if (!themeNames.contains(themeName)) themeName = officialTheme;
     albumFrame = p.getString('albumFrame') ?? '无相框';
+    if (!albumFrames.contains(albumFrame)) albumFrame = '无相框';
     todayDish = p.getString('dish');
     myVote = p.getString('myVote') ?? '';
     myVoteDay = p.getString('myVoteDay') ?? '';
@@ -1212,7 +1253,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     claimedMilestones.clear(); claimedTasks.clear();
     diary.clear(); wishes.clear();
     jarGoalName = '一起去旅行'; jarTarget = 5200; jarSaved = 0; jarDays.clear();
-    themeName = '奶油粉'; albumFrame = '无相框';
+    themeName = officialTheme; albumFrame = '无相框';
     todayDish = null; myVote = ''; myVoteDay = ''; partnerVote = ''; partnerVoteDay = '';
     myAvatarB64 = ''; partnerAvatarB64 = '';
     todoDone.clear(); todoDeleted.clear(); todoCustom.clear();
@@ -3007,11 +3048,11 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// 切主题: 立刻写全局调色板+通知重绘, 不用杀后台重进;
-  /// 官方奶油粉免费, 任何时候都能切回。
+  /// 官方主题免费, 任何时候都能切回; 不在列表里的旧主题名按官方主题处理。
   void setTheme(String name) {
-    themeName = name;
+    themeName = themeNames.contains(name) ? name : officialTheme;
     AimelyPalette.apply(accent: themeAccent, bg: appBg,
-        official: name == '奶油粉');
+        official: themeName == officialTheme);
     notifyListeners();
     save();
   }
@@ -3488,6 +3529,40 @@ Widget pageTitle(String title, [String? sub]) => Align(
 Widget clayCard({required Widget child, Color? color, VoidCallback? onTap, EdgeInsetsGeometry? padding}) =>
     CuteCard(color: color, onTap: onTap, padding: padding, child: child);
 
+/// 相册相框 -> 贴纸 kind + 边框色(主题页预览与相册页共用同一映射)
+(String, Color) albumFrameStyle(String frame) => switch (frame) {
+      '爱心贴纸' => ('heart', pink),
+      '星星贴纸' => ('star', yellow),
+      '彩虹相框' => ('rainbow', purple),
+      '云朵相框' => ('cloud', blue),
+      '蝴蝶结' => ('bow', pink),
+      '花花相框' => ('flower', green),
+      '月亮相框' => ('moon', purple),
+      '糖果相框' => ('candy', pink),
+      '樱桃相框' => ('cherry', green),
+      _ => ('heart', pink),
+    };
+
+/// 吉祥物贴纸图: 圆角+白描边+柔影, 首页绑定卡与主题页缩略图共用
+Widget themeMascot(String asset, double width) => Container(
+      width: width,
+      height: width * 1.16,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Colors.white, width: 2.5),
+        boxShadow: [
+          BoxShadow(
+              color: pink.withValues(alpha: 0.25),
+              blurRadius: 14,
+              offset: const Offset(0, 6)),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: Image.asset(asset, fit: BoxFit.cover),
+      ),
+    );
+
 /// 图标统一走手绘贴纸 (bg/fg 仅保留兼容, 贴纸自带配色)
 Widget iconTile(IconData icon, Color bg, Color fg, [double size = 44]) =>
     StickerIcon(stickerKindFor(icon), size: size + 14);
@@ -3912,11 +3987,18 @@ class HomePage extends StatelessWidget {
                                       child: Text('天'),
                                     ),
                                     const SizedBox(width: 10),
-                                    Padding(
-                                      padding: const EdgeInsets.only(bottom: 6),
-                                      child: CuteTag(
-                                        Text(
-                                            '距 ${s.days + s.to100} 天还有 ${s.to100} 天'),
+                                    Flexible(
+                                      child: Padding(
+                                        padding:
+                                            const EdgeInsets.only(bottom: 6),
+                                        child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          alignment: Alignment.centerLeft,
+                                          child: CuteTag(
+                                            Text(
+                                                '距 ${s.days + s.to100} 天还有 ${s.to100} 天'),
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ],
@@ -3938,7 +4020,11 @@ class HomePage extends StatelessWidget {
                             ],
                           ),
                         ),
-                        const StickerIcon('chevron', size: 26, bare: true),
+                        if (s.themeAsset != null) ...[
+                          const SizedBox(width: 8),
+                          themeMascot(s.themeAsset!, 62),
+                        ] else
+                          const StickerIcon('chevron', size: 26, bare: true),
                       ],
                     ),
                   ),
@@ -7275,25 +7361,27 @@ class _AlbumPageState extends State<AlbumPage> {
                                   gaplessPlayback: true)
                             else
                               Container(color: pinkSoft),
-                            if (s.albumFrame != '无相框')
-                              Positioned(
-                                top: 4, right: 4,
-                                child: StickerIcon(
-                                    s.albumFrame == '星星贴纸' ? 'star' : (s.albumFrame == '彩虹相框' ? 'rainbow' : 'heart'),
-                                    size: 34, bare: true),
-                              ),
-                            if (s.albumFrame == '彩虹相框')
+                            if (s.albumFrame != '无相框') ...[
                               Positioned.fill(
                                 child: IgnorePointer(
                                   child: DecoratedBox(
                                     decoration: BoxDecoration(
                                       borderRadius: BorderRadius.circular(20),
                                       border: Border.all(
-                                          color: purple, width: 5),
+                                          color:
+                                              albumFrameStyle(s.albumFrame).$2,
+                                          width: 5),
                                     ),
                                   ),
                                 ),
                               ),
+                              Positioned(
+                                top: 4, right: 4,
+                                child: StickerIcon(
+                                    albumFrameStyle(s.albumFrame).$1,
+                                    size: 34, bare: true),
+                              ),
+                            ],
                             if (photo.caption.isNotEmpty)
                               Positioned(
                                 left: 0,
@@ -8523,7 +8611,7 @@ class _MemberPageState extends State<MemberPage> {
                 ('定位轨迹', '今日轨迹点', '近7天轨迹回放'),
                 ('情侣相册', '双人可见', '双人可见 · 专属贴纸相框'),
                 ('一起看片', '同步播放', '异地同步 · 弹幕互动'),
-                ('专属主题', '默认奶油粉', '心动专属主题与贴纸'),
+                ('专属主题', '官方主题', '二十套原创吉祥物主题'),
               ])
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
@@ -9276,36 +9364,162 @@ class BenefitsPage extends StatelessWidget {
       listenable: Store.I,
       builder: (context, _) {
         final s = Store.I;
-        Widget chip(String label, bool selected, bool locked, VoidCallback onTap) =>
-            CuteButton(secondary: !selected, onPressed: () {
-              if (locked) {
-                toast(context, '这是 Aimely Plus 专属权益');
-                push(context, const MemberPage());
-                return;
-              }
-              onTap();
-            }, child: Text(locked ? '$label 🔒' : label));
+        void lockedTap() {
+          toast(context, '这是 Aimely Plus 专属权益');
+          push(context, const MemberPage());
+        }
+
+        // 主题卡: 等宽三列, 吉祥物缩略图+名字, 选中描边+对勾, 锁定带锁标
+        Widget themeCard(String t) {
+          final selected = s.themeName == t;
+          final locked = t != Store.officialTheme && !s.isMember;
+          final asset = Store.themeAssets[t];
+          return GestureDetector(
+            onTap: () {
+              if (locked) return lockedTap();
+              s.setTheme(t);
+              toast(context, '主题已切换为$t');
+            },
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(6, 8, 6, 8),
+              decoration: BoxDecoration(
+                color: selected ? pinkSoft : Colors.white,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                    color: selected ? pink : Colors.white,
+                    width: selected ? 2.5 : 2),
+                boxShadow: [
+                  BoxShadow(
+                      color: pink.withValues(alpha: 0.14),
+                      blurRadius: 12,
+                      offset: const Offset(0, 5)),
+                ],
+              ),
+              child: Stack(children: [
+                Column(mainAxisSize: MainAxisSize.min, children: [
+                  if (asset != null)
+                    themeMascot(asset, 58)
+                  else
+                    Container(
+                      width: 58,
+                      height: 58 * 1.16,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(colors: [
+                          Color(0xFFFFE3EC),
+                          Color(0xFFFFF6F8),
+                        ]),
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: Colors.white, width: 2.5),
+                      ),
+                      child: const StickerIcon('heart', size: 44, bare: true),
+                    ),
+                  const SizedBox(height: 6),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(t,
+                        maxLines: 1,
+                        softWrap: false,
+                        style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w900,
+                            color: ink)),
+                  ),
+                ]),
+                if (locked)
+                  const Positioned(
+                      top: 0,
+                      right: 0,
+                      child: StickerIcon('lockYellow', size: 22, bare: true)),
+                if (selected)
+                  const Positioned(
+                      top: 0,
+                      right: 0,
+                      child: StickerIcon('check', size: 22, bare: true)),
+              ]),
+            ),
+          );
+        }
+
+        // 相框卡: 等宽五列, 小预览(贴纸+边框色)+名字, 选中描边, 锁定带锁标
+        Widget frameCard(String f) {
+          final selected = s.albumFrame == f;
+          final locked = f != '无相框' && !s.isMember;
+          final style = albumFrameStyle(f);
+          return GestureDetector(
+            onTap: () {
+              if (locked) return lockedTap();
+              s.update(() => s.albumFrame = f);
+              toast(context, '相框已切换为$f');
+            },
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(2, 7, 2, 7),
+              decoration: BoxDecoration(
+                color: selected ? pinkSoft : Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                    color: selected ? pink : Colors.white,
+                    width: selected ? 2.5 : 2),
+              ),
+              child: Stack(children: [
+                Column(mainAxisSize: MainAxisSize.min, children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                          color: f == '无相框'
+                              ? pinkSoft
+                              : style.$2,
+                          width: f == '无相框' ? 2 : 3.5),
+                    ),
+                    child: f == '无相框'
+                        ? Icon(Icons.block_outlined, size: 20, color: subInk)
+                        : StickerIcon(style.$1, size: 30, bare: true),
+                  ),
+                  const SizedBox(height: 5),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(f,
+                        maxLines: 1,
+                        softWrap: false,
+                        style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w900,
+                            color: ink)),
+                  ),
+                ]),
+                if (locked)
+                  const Positioned(
+                      top: 0,
+                      right: 0,
+                      child: StickerIcon('lockYellow', size: 18, bare: true)),
+              ]),
+            ),
+          );
+        }
+
         return ListView(padding: const EdgeInsets.all(16), children: [
           clayCard(color: purpleSoft, child: Column(
             crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('专属主题',
                   style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
               const SizedBox(height: 4),
-              Text(s.isMember ? 'Aimely Plus 已解锁全部主题' : '奶油粉免费，其余主题 Aimely Plus 专属',
+              Text(s.isMember ? 'Aimely Plus 已解锁全部主题' : '官方主题免费，其余二十套原创主题 Aimely Plus 专属',
                   style: TextStyle(color: subInk, fontSize: 12)),
               const SizedBox(height: 12),
-              Wrap(spacing: 8, runSpacing: 8, children: [
-                for (final t in Store.themeNames)
-                  chip(t, s.themeName == t, t != '奶油粉' && !s.isMember, () {
-                    s.setTheme(t);
-                    toast(context, '主题已切换为$t');
-                  }),
-              ]),
-              const SizedBox(height: 12),
-              CuteButton(secondary: s.themeName == '奶油粉', onPressed: () {
-                s.setTheme('奶油粉');
-                toast(context, '已恢复官方主题奶油粉');
-              }, child: const Text('恢复官方主题（奶油粉）')),
+              GridView.count(
+                crossAxisCount: 3,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                mainAxisSpacing: 10,
+                crossAxisSpacing: 10,
+                mainAxisExtent: 122,
+                children: [for (final t in Store.themeNames) themeCard(t)],
+              ),
             ])),
           const SizedBox(height: 14),
           clayCard(color: pinkSoft, child: Column(
@@ -9316,17 +9530,22 @@ class BenefitsPage extends StatelessWidget {
               Text(s.isMember ? '选好后情侣相册照片自动带上' : '贴纸相框为 Aimely Plus 专属',
                   style: TextStyle(color: subInk, fontSize: 12)),
               const SizedBox(height: 12),
-              Wrap(spacing: 8, runSpacing: 8, children: [
-                for (final f in ['无相框', '爱心贴纸', '星星贴纸', '彩虹相框'])
-                  chip(f, s.albumFrame == f, f != '无相框' && !s.isMember, () {
-                    s.update(() => s.albumFrame = f);
-                    toast(context, '相框已切换为$f');
-                  }),
-              ]),
+              GridView.count(
+                crossAxisCount: 5,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                mainAxisSpacing: 8,
+                crossAxisSpacing: 8,
+                mainAxisExtent: 86,
+                children: [for (final f in Store.albumFrames) frameCard(f)],
+              ),
               const SizedBox(height: 12),
-              CuteButton(secondary: true,
-                  onPressed: () => push(context, const AlbumPage()),
-                  child: const Text('去情侣相册看看')),
+              SizedBox(
+                width: double.infinity,
+                child: CuteButton(secondary: true,
+                    onPressed: () => push(context, const AlbumPage()),
+                    child: const Text('去情侣相册看看')),
+              ),
             ])),
           const SizedBox(height: 14),
           clayCard(color: blueSoft, child: Column(
