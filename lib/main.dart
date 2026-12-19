@@ -595,7 +595,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     '蝴蝶结', '花花相框', '月亮相框', '糖果相框', '樱桃相框',
   ];
   // 奶乎乎低饱和底色; 只有云朵小狗是奶油白/淡奶黄(轻奶油)
-  Color get appBg => const {
+  static const themeBgs = <String, Color>{
         officialTheme: Color(0xFFFFF6F8),
         '云朵小狗': Color(0xFFFFF9F0), '蜂蜜小熊': Color(0xFFFDF3E0),
         '草莓小兔': Color(0xFFFFF0F2), '柠檬小鸭': Color(0xFFFFF8DC),
@@ -607,8 +607,9 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         '奶盖小猫': Color(0xFFFAF2EA), '棉花糖小羊': Color(0xFFFBF0F8),
         '蓝莓小刺猬': Color(0xFFEEF0FB), '芒果小鸡': Color(0xFFFFF4DE),
         '冰淇淋小海豹': Color(0xFFECF7F5), '薄荷小龙': Color(0xFFEAF7F1),
-      }[themeName] ?? cream;
-  Color get themeAccent => const {
+  };
+  Color get appBg => themeBgs[themeName] ?? cream;
+  static const themeAccents = <String, Color>{
         officialTheme: Color(0xFFF06A93),
         '云朵小狗': Color(0xFF7FB0CC), '蜂蜜小熊': Color(0xFFD29A52),
         '草莓小兔': Color(0xFFE87A8A), '柠檬小鸭': Color(0xFFD9AC45),
@@ -620,7 +621,8 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         '奶盖小猫': Color(0xFFCBA887), '棉花糖小羊': Color(0xFFE0AACB),
         '蓝莓小刺猬': Color(0xFF8E95C9), '芒果小鸡': Color(0xFFECB356),
         '冰淇淋小海豹': Color(0xFF8FC2BA), '薄荷小龙': Color(0xFF72B9A2),
-      }[themeName] ?? const Color(0xFFF06A93);
+  };
+  Color get themeAccent => themeAccents[themeName] ?? const Color(0xFFF06A93);
   static String dayKey(DateTime d) =>
       '${d.year.toString().padLeft(4,'0')}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
   String get todayKey => dayKey(DateTime.now());
@@ -9381,7 +9383,82 @@ class BenefitsPage extends StatelessWidget {
           push(context, const MemberPage());
         }
 
-        // 主题卡: 等宽三列, 吉祥物缩略图+名字, 选中描边+对勾, 锁定带锁标
+
+        // 迷你首页预览: 用该主题真实配色画背景/绑定卡/吉祥物/按钮/导航选中态
+        Widget themePreview(String t, {bool big = false}) {
+          final bg = Store.themeBgs[t] ?? cream;
+          final ac = Store.themeAccents[t] ?? pink;
+          final asset = Store.themeAssets[t];
+          final soft = Color.lerp(ac, Colors.white, 0.82)!;
+          Widget line(double w, Color c) => Container(
+              width: w, height: big ? 7 : 5,
+              decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(4)));
+          return Container(
+            height: big ? 150 : 104,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
+                  colors: [bg, Color.lerp(bg, Colors.white, 0.5)!, soft]),
+              borderRadius: BorderRadius.circular(big ? 22 : 16),
+              border: Border.all(color: Colors.white, width: 2),
+            ),
+            child: Stack(children: [
+              if (Store.themeDecors[t] != null)
+                Positioned.fill(child: CustomPaint(
+                    painter: ThemeDecorPainter(Store.themeDecors[t]!))),
+              Padding(
+                padding: EdgeInsets.all(big ? 14 : 8),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [
+                    line(big ? 74 : 42, ac),
+                    const SizedBox(width: 5),
+                    StickerIcon('heart', size: big ? 20 : 14, bare: true),
+                  ]),
+                  SizedBox(height: big ? 10 : 6),
+                  Container(
+                    padding: EdgeInsets.all(big ? 10 : 6),
+                    decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.92),
+                        borderRadius: BorderRadius.circular(big ? 18 : 13),
+                        border: Border.all(color: soft, width: 1.6)),
+                    child: Row(children: [
+                      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        line(big ? 92 : 46, ac),
+                        SizedBox(height: big ? 7 : 4),
+                        line(big ? 66 : 34, soft),
+                        SizedBox(height: big ? 9 : 5),
+                        Container(
+                          padding: EdgeInsets.symmetric(horizontal: big ? 12 : 7, vertical: big ? 5 : 3),
+                          decoration: BoxDecoration(color: ac, borderRadius: BorderRadius.circular(99)),
+                          child: Text('在一起', style: TextStyle(
+                              fontSize: big ? 12 : 8, fontWeight: FontWeight.w900, color: Colors.white)),
+                        ),
+                      ])),
+                      if (asset != null)
+                        themeMascot(asset, big ? 76 : 44)
+                      else
+                        StickerIcon('heart', size: big ? 64 : 40, bare: true),
+                    ]),
+                  ),
+                  const Spacer(),
+                  Container(
+                    padding: EdgeInsets.symmetric(horizontal: big ? 18 : 10, vertical: big ? 7 : 4),
+                    decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.95),
+                        borderRadius: BorderRadius.circular(99),
+                        border: Border.all(color: soft, width: 1.4)),
+                    child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                      for (var i = 0; i < 4; i++)
+                        Container(width: big ? 30 : 18, height: big ? 18 : 12,
+                            decoration: BoxDecoration(
+                                color: i == 0 ? ac : soft,
+                                borderRadius: BorderRadius.circular(99))),
+                    ]),
+                  ),
+                ]),
+              ),
+            ]),
+          );
+        }
+
+        // 主题卡: 等宽三列带迷你首页真实预览, 吉祥物缩略图+名字, 选中描边+对勾, 锁定带锁标
         Widget themeCard(String t) {
           final selected = s.themeName == t;
           final locked = t != Store.officialTheme && !s.isMember;
@@ -9432,24 +9509,8 @@ class BenefitsPage extends StatelessWidget {
                             strip: true)),
                   ),
                 Column(mainAxisSize: MainAxisSize.min, children: [
-                  if (asset != null)
-                    themeMascot(asset, 58)
-                  else
-                    Container(
-                      width: 58,
-                      height: 58 * 1.16,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(colors: [
-                          Color(0xFFFFE3EC),
-                          Color(0xFFFFF6F8),
-                        ]),
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: Colors.white, width: 2.5),
-                      ),
-                      child: const StickerIcon('heart', size: 44, bare: true),
-                    ),
-                  const SizedBox(height: 6),
+                  themePreview(t),
+                  const SizedBox(height: 7),
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text(t,
@@ -9505,21 +9566,43 @@ class BenefitsPage extends StatelessWidget {
               child: Stack(children: [
                 Column(mainAxisSize: MainAxisSize.min, children: [
                   Container(
-                    width: 40,
-                    height: 40,
-                    alignment: Alignment.center,
+                    width: 54,
+                    height: 54,
+                    clipBehavior: Clip.antiAlias,
                     decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(14),
                       border: Border.all(
-                          color: f == '无相框'
-                              ? pinkSoft
-                              : style.$2,
-                          width: f == '无相框' ? 2 : 3.5),
+                          color: f == '无相框' ? pinkSoft : style.$2,
+                          width: f == '无相框' ? 2 : 4),
                     ),
-                    child: f == '无相框'
-                        ? Icon(Icons.block_outlined, size: 20, color: subInk)
-                        : StickerIcon(style.$1, size: 30, bare: true),
+                    child: Stack(children: [
+                      const Positioned.fill(child: DecoratedBox(
+                        decoration: BoxDecoration(gradient: LinearGradient(
+                          begin: Alignment.topCenter, end: Alignment.bottomCenter,
+                          colors: [Color(0xFFDFF2FF), Color(0xFFFFF3D6), Color(0xFFCDEBCB)],
+                        )),
+                      )),
+                      Positioned(top: 6, right: 8, child: Container(
+                        width: 13, height: 13,
+                        decoration: const BoxDecoration(color: Color(0xFFFFCF6B), shape: BoxShape.circle),
+                      )),
+                      Positioned(left: -8, bottom: -14, child: Container(
+                        width: 42, height: 30,
+                        decoration: BoxDecoration(color: const Color(0xFF9BD89B),
+                            borderRadius: BorderRadius.circular(99)),
+                      )),
+                      Positioned(right: -10, bottom: -16, child: Container(
+                        width: 44, height: 32,
+                        decoration: BoxDecoration(color: const Color(0xFF7CC98A),
+                            borderRadius: BorderRadius.circular(99)),
+                      )),
+                      if (f != '无相框') ...[
+                        Positioned(top: 1, left: 2,
+                            child: StickerIcon(style.$1, size: 20, bare: true)),
+                        Positioned(bottom: 1, right: 2,
+                            child: StickerIcon(style.$1, size: 18, bare: true)),
+                      ],
+                    ]),
                   ),
                   const SizedBox(height: 5),
                   FittedBox(
@@ -9552,13 +9635,18 @@ class BenefitsPage extends StatelessWidget {
               Text(s.isMember ? 'Aimely Plus 已解锁全部主题' : '官方主题免费，其余二十套原创主题 Aimely Plus 专属',
                   style: TextStyle(color: subInk, fontSize: 12)),
               const SizedBox(height: 12),
+              themePreview(s.themeName, big: true),
+              const SizedBox(height: 8),
+              Text('当前主题：${s.themeName}',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: ink)),
+              const SizedBox(height: 12),
               GridView.count(
                 crossAxisCount: 3,
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
                 mainAxisSpacing: 10,
                 crossAxisSpacing: 10,
-                mainAxisExtent: 122,
+                mainAxisExtent: 158,
                 children: [for (final t in Store.themeNames) themeCard(t)],
               ),
             ])),
@@ -9577,7 +9665,7 @@ class BenefitsPage extends StatelessWidget {
                 physics: const NeverScrollableScrollPhysics(),
                 mainAxisSpacing: 8,
                 crossAxisSpacing: 8,
-                mainAxisExtent: 86,
+                mainAxisExtent: 104,
                 children: [for (final f in Store.albumFrames) frameCard(f)],
               ),
               const SizedBox(height: 12),
