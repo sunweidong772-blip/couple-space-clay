@@ -239,9 +239,17 @@ return idx >= 0 ? idx + 1 : null;
 }
 async function anyOnlineAgent() {
 const agents = await listAgents();
-// 创始人在线接单也算在线(不参与自动分配,但用户端显示等待接入不显示离线)
-return agents.some((a: any) => (a.presence || "online") === "online"
-  && a.accepting && (a.feishu_open_id || a.password_hash));
+// 在线判定只看 presence+心跳新鲜度, 不看 accepting:
+// accepting 只决定自动分配(创始人不参与自动分配 accepting=false),
+// 在线但不自动接单的客服仍在线, 用户应排队等待接入, 绝不显示离线留言。
+// 网页/App客服靠30秒心跳: last_seen 超10分钟视为已离开; 飞书客服手动上下线不查心跳。
+return agents.some((a: any) => {
+  if ((a.presence || "online") !== "online") return false;
+  if (a.feishu_open_id) return true;
+  if (!a.password_hash) return false;
+  const seen = a.last_seen_at ? Date.parse(a.last_seen_at) : 0;
+  return Date.now() - seen < 10 * 60_000;
+});
 }
 async function assignNextQueued(agent: any) {
 if (!agent || roleOf(agent)==="founder" || !agent.accepting || !(agent.feishu_open_id || agent.password_hash) || (agent.presence || "online") !== "online") return;
@@ -890,8 +898,8 @@ async function handleConsole(req:Request,path:string):Promise<Response>{
   if(await sha256((a.password_salt||"")+pw)!==a.password_hash) return json({error:"工号或密码不对"},401);
   const token=crypto.randomUUID()+crypto.randomUUID();
   await db.from("support_agent_sessions").insert({token_hash:await sha256(token),agent_id:a.id,expires_at:new Date(Date.now()+7*86400000).toISOString()});
-  await db.from("support_agents").update({last_seen_at:new Date().toISOString()}).eq("id",a.id);
-  return json({ok:true,token,agent:agentPublic(a),roles:rolesPublic(),quickReplies:QUICK_REPLIES});
+  await db.from("support_agents").update({presence:"online",last_seen_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",a.id);
+  return json({ok:true,token,agent:agentPublic({...a,presence:"online"}),roles:rolesPublic(),quickReplies:QUICK_REPLIES});
  }
  const me=await consoleAgent(req);
  if(!me) return json({error:"登录已失效，请重新登录"},401);
