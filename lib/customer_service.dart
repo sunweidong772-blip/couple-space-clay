@@ -652,15 +652,15 @@ class _State extends State<CustomerServicePage> {
       '普通客服';
   String get _roleLabel => _roleLabelOf(_agentRole);
   String _humanAvatarOf(String? role) => const {
-        'founder': 'assets/cs_avatar_founder.png',
-        'director': 'assets/cs_avatar_director.png',
-        'chief': 'assets/cs_avatar_chief.png',
-        'supervisor': 'assets/cs_avatar_supervisor.png',
-        'senior_specialist': 'assets/cs_avatar_senior_specialist.png',
-        'specialist': 'assets/cs_avatar_specialist.png',
-        'agent': 'assets/cs_avatar_agent.png',
+        'founder': 'assets/cs_avatar_founder_v2.png',
+        'director': 'assets/cs_avatar_director_v2.png',
+        'chief': 'assets/cs_avatar_chief_v2.png',
+        'supervisor': 'assets/cs_avatar_supervisor_v2.png',
+        'senior_specialist': 'assets/cs_avatar_senior_specialist_v2.png',
+        'specialist': 'assets/cs_avatar_specialist_v2.png',
+        'agent': 'assets/cs_avatar_agent_v2.png',
       }[_roleKeyOf(role)] ??
-      'assets/cs_avatar_agent.png';
+      'assets/cs_avatar_agent_v2.png';
   String get _humanAvatar => _humanAvatarOf(_agentRole);
 
   Widget _avatar(_Kind kind, double size, {String? role}) {

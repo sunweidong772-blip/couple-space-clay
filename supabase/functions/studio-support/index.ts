@@ -239,8 +239,9 @@ return idx >= 0 ? idx + 1 : null;
 }
 async function anyOnlineAgent() {
 const agents = await listAgents();
+// 创始人在线接单也算在线(不参与自动分配,但用户端显示等待接入不显示离线)
 return agents.some((a: any) => (a.presence || "online") === "online"
-  && a.accepting && (a.feishu_open_id || a.password_hash) && roleOf(a) !== "founder");
+  && a.accepting && (a.feishu_open_id || a.password_hash));
 }
 async function assignNextQueued(agent: any) {
 if (!agent || roleOf(agent)==="founder" || !agent.accepting || !(agent.feishu_open_id || agent.password_hash) || (agent.presence || "online") !== "online") return;
@@ -866,7 +867,7 @@ return adm ? data.user : null;
 } catch (_) { return null; }
 }
 // ---------- 独立客服后台(网页/App共用): 工号+密码登录, 服务端权限校验 ----------
-const agentPublic = (a:any)=>a?{id:a.id,agentNo:a.agent_no,displayName:a.display_name,role:roleOf(a),roleLabel:ROLE_LABEL[roleOf(a)]||roleOf(a),avatar:ROLE_AVATAR[roleOf(a)]||('cs-avatars/cs_avatar_'+roleOf(a)+'.png'),plate:ROLE_PLATE[roleOf(a)]||'',canManage:isManager(a),rank:rankOf(a),permissions:ROLE_PERMS[roleOf(a)]||{},compensationDays:ROLE_QUOTA[roleOf(a)]??null,plateColor:ROLE_COLOR[roleOf(a)]||'#64748b',groupKey:a.group_key||'default',presence:a.presence||"online",accepting:a.accepting,status:a.status,maxConcurrent:a.max_concurrent}:null;
+const agentPublic = (a:any)=>a?{id:a.id,agentNo:a.agent_no,displayName:a.display_name,role:roleOf(a),roleLabel:ROLE_LABEL[roleOf(a)]||roleOf(a),avatar:ROLE_AVATAR[roleOf(a)]||('cs-avatars/cs_avatar_'+roleOf(a)+'_v2.png'),plate:ROLE_PLATE[roleOf(a)]||'',canManage:isManager(a),rank:rankOf(a),permissions:ROLE_PERMS[roleOf(a)]||{},compensationDays:ROLE_QUOTA[roleOf(a)]??null,plateColor:ROLE_COLOR[roleOf(a)]||'#64748b',groupKey:a.group_key||'default',presence:a.presence||"online",accepting:a.accepting,status:a.status,maxConcurrent:a.max_concurrent}:null;
 const rolesPublic=()=>ROLE_CONFIG.map((r:any)=>({key:r.role_key,label:r.label,rank:r.rank,avatar:r.avatar,plate:r.plate,plateColor:r.plate_color,canManage:!!r.can_manage,isFounder:!!r.is_founder,permissions:r.permissions||{},compensationDays:r.compensation_days}));
 async function consoleAgent(req:Request){
  const token=(req.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"").trim();
@@ -907,6 +908,10 @@ async function handleConsole(req:Request,path:string):Promise<Response>{
   await db.from("support_agents").update({presence:p,last_seen_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",me.id);
   if(p==="online") await assignNextQueued({...me,presence:p}).catch(()=>{});
   return json({ok:true,presence:p});
+ }
+ if(path==="/console/heartbeat"&&req.method==="POST"){
+  await db.from("support_agents").update({last_seen_at:new Date().toISOString()}).eq("id",me.id);
+  return json({ok:true,presence:me.presence||"online"});
  }
  if(path==="/console/agents"){
   const all=await listAgents();

@@ -609,7 +609,7 @@ create table if not exists public.support_role_config (
   role_key text primary key,
   label text not null,
   rank int not null,
-  avatar text not null default 'cs-avatars/cs_avatar_agent.png',
+  avatar text not null default 'cs-avatars/cs_avatar_agent_v2.png',
   plate text not null default '',
   can_manage boolean not null default false,
   is_founder boolean not null default false,
@@ -620,13 +620,13 @@ alter table public.support_role_config enable row level security;
 revoke all on public.support_role_config from anon, authenticated;
 grant all on public.support_role_config to service_role;
 insert into public.support_role_config(role_key,label,rank,avatar,plate,can_manage,is_founder,active) values
-('agent','客服',1,'cs-avatars/cs_avatar_agent.png','',false,false,true),
+('agent','客服',1,'cs-avatars/cs_avatar_agent_v2.png','',false,false,true),
 ('senior','高级客服',2,'cs-avatars/cs_avatar_senior.png','高级客服',false,false,true),
-('supervisor','主管',3,'cs-avatars/cs_avatar_supervisor.png','主管',true,false,true),
-('director','总监',4,'cs-avatars/cs_avatar_director.png','总监',true,false,true),
-('chief','首席客服',5,'cs-avatars/cs_avatar_chief.png','首席客服',true,false,true),
-('founder','创始人',6,'cs-avatars/cs_avatar_founder.png','创始人',true,true,true),
-('specialist','专员',2,'cs-avatars/cs_avatar_agent.png','专员',false,false,false),
+('supervisor','主管',3,'cs-avatars/cs_avatar_supervisor_v2.png','主管',true,false,true),
+('director','总监',4,'cs-avatars/cs_avatar_director_v2.png','总监',true,false,true),
+('chief','首席客服',5,'cs-avatars/cs_avatar_chief_v2.png','首席客服',true,false,true),
+('founder','创始人',6,'cs-avatars/cs_avatar_founder_v2.png','创始人',true,true,true),
+('specialist','专员',2,'cs-avatars/cs_avatar_agent_v2.png','专员',false,false,false),
 ('senior_specialist','高级专员',3,'cs-avatars/cs_avatar_senior.png','高级专员',false,false,false)
 on conflict (role_key) do nothing;
 
@@ -673,13 +673,13 @@ update public.support_messages set agent_role='founder' where agent_role='gm';
 alter table public.support_agents add constraint support_agents_role_check
  check (role in ('agent','specialist','senior_specialist','supervisor','chief','director','founder'));
 insert into public.support_role_config(role_key,label,rank,avatar,plate,can_manage,is_founder,active,compensation_days,plate_color,permissions) values
-('agent','普通客服',1,'cs-avatars/cs_avatar_agent.png','普通客服',false,false,true,0,'#f472b6','{"serve_own":true,"customer_view":true,"ticket_scope":"own","data_scope":"own"}'),
-('specialist','客服专员',2,'cs-avatars/cs_avatar_specialist.png','客服专员',false,false,true,0,'#34d399','{"serve_own":true,"customer_view":true,"ticket_scope":"related","tags":true,"data_scope":"own"}'),
-('senior_specialist','高级专员',3,'cs-avatars/cs_avatar_senior_specialist.png','高级专员',false,false,true,7,'#38bdf8','{"serve_own":true,"customer_view":true,"ticket_scope":"group","tags":true,"compensate":true,"quality":"mentor","data_scope":"group"}'),
-('supervisor','主管',4,'cs-avatars/cs_avatar_supervisor.png','主管',true,false,true,30,'#a78bfa','{"serve_own":true,"customer_view":true,"ticket_scope":"all","tags":true,"compensate":true,"quality":true,"takeover":true,"data_scope":"all"}'),
-('chief','首席客服',5,'cs-avatars/cs_avatar_chief.png','首席客服',true,false,true,90,'#fb7185','{"serve_own":true,"customer_view":true,"ticket_scope":"all","tags":true,"compensate":true,"quality":true,"takeover":true,"data_scope":"all","ban":true,"grant":true}'),
-('director','总监',6,'cs-avatars/cs_avatar_director.png','总监',true,false,true,365,'#1e3a5f','{"serve_own":true,"customer_view":true,"ticket_scope":"all","tags":true,"compensate":true,"quality":true,"takeover":true,"data_scope":"all","ban":true,"grant":true,"manage_agents":"supervisor_below","export":true,"channel":true,"locked":true}'),
-('founder','创始人',7,'cs-avatars/cs_avatar_founder.png','创始人',true,true,true,null,'#d97706','{"serve_own":false,"customer_view":true,"ticket_scope":"all","tags":true,"compensate":true,"quality":true,"takeover":true,"data_scope":"all","ban":true,"grant":true,"manage_agents":"all","export":true,"channel":true,"system":true,"locked":true}')
+('agent','普通客服',1,'cs-avatars/cs_avatar_agent_v2.png','普通客服',false,false,true,0,'#f472b6','{"serve_own":true,"customer_view":true,"ticket_scope":"own","data_scope":"own"}'),
+('specialist','客服专员',2,'cs-avatars/cs_avatar_specialist_v2.png','客服专员',false,false,true,0,'#34d399','{"serve_own":true,"customer_view":true,"ticket_scope":"related","tags":true,"data_scope":"own"}'),
+('senior_specialist','高级专员',3,'cs-avatars/cs_avatar_senior_specialist_v2.png','高级专员',false,false,true,7,'#38bdf8','{"serve_own":true,"customer_view":true,"ticket_scope":"group","tags":true,"compensate":true,"quality":"mentor","data_scope":"group"}'),
+('supervisor','主管',4,'cs-avatars/cs_avatar_supervisor_v2.png','主管',true,false,true,30,'#a78bfa','{"serve_own":true,"customer_view":true,"ticket_scope":"all","tags":true,"compensate":true,"quality":true,"takeover":true,"data_scope":"all"}'),
+('chief','首席客服',5,'cs-avatars/cs_avatar_chief_v2.png','首席客服',true,false,true,90,'#fb7185','{"serve_own":true,"customer_view":true,"ticket_scope":"all","tags":true,"compensate":true,"quality":true,"takeover":true,"data_scope":"all","ban":true,"grant":true}'),
+('director','总监',6,'cs-avatars/cs_avatar_director_v2.png','总监',true,false,true,365,'#1e3a5f','{"serve_own":true,"customer_view":true,"ticket_scope":"all","tags":true,"compensate":true,"quality":true,"takeover":true,"data_scope":"all","ban":true,"grant":true,"manage_agents":"supervisor_below","export":true,"channel":true,"locked":true}'),
+('founder','创始人',7,'cs-avatars/cs_avatar_founder_v2.png','创始人',true,true,true,null,'#d97706','{"serve_own":false,"customer_view":true,"ticket_scope":"all","tags":true,"compensate":true,"quality":true,"takeover":true,"data_scope":"all","ban":true,"grant":true,"manage_agents":"all","export":true,"channel":true,"system":true,"locked":true}')
 on conflict(role_key) do update set label=excluded.label,rank=excluded.rank,avatar=excluded.avatar,plate=excluded.plate,
  can_manage=excluded.can_manage,is_founder=excluded.is_founder,active=true,
  compensation_days=coalesce(public.support_role_config.compensation_days,excluded.compensation_days),
@@ -800,7 +800,8 @@ alter table public.support_sessions add column if not exists rated_agent_id uuid
 alter table public.support_sessions add column if not exists rated_agent_no text;
 update public.support_sessions set rated_agent_id=assigned_agent_id, rated_agent_no=agent_no
  where rated_agent_id is null and assigned_agent_id is not null and human_status='closed';
-create or replace function public._cs_user_by_email(p_email text)
+drop function if exists public._cs_user_by_email(text);
+create function public._cs_user_by_email(p_email text)
 returns jsonb language plpgsql security definer set search_path=public as $$
 declare uid uuid; uemail text; begin
  select id,email into uid,uemail from auth.users where lower(email)=lower(trim(p_email)) limit 1;
