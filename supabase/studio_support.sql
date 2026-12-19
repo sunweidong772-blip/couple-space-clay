@@ -620,3 +620,169 @@ insert into public.support_role_config(role_key,label,rank,avatar,plate,can_mana
 ('specialist','专员',2,'cs-avatars/cs_avatar_agent.png','专员',false,false,false),
 ('senior_specialist','高级专员',3,'cs-avatars/cs_avatar_senior.png','高级专员',false,false,false)
 on conflict (role_key) do nothing;
+
+-- ===== 客服七级定版(东东权限表 2026-12-19) =====
+-- 普通客服<客服专员<高级专员<主管<首席客服<总监<创始人1314
+alter table public.support_agents add column if not exists group_key text not null default 'default';
+alter table public.support_role_config add column if not exists permissions jsonb not null default '{}'::jsonb;
+alter table public.support_role_config add column if not exists compensation_days int;
+alter table public.support_role_config add column if not exists plate_color text not null default '#64748b';
+alter table public.support_tickets add column if not exists locked_by uuid references public.support_agents(id);
+alter table public.support_tickets add column if not exists locked_at timestamptz;
+create table if not exists public.support_audit_logs (
+  id bigint generated always as identity primary key,
+  actor_agent_id uuid references public.support_agents(id) on delete set null,
+  actor_agent_no text, actor_role text, action text not null,
+  target_type text not null default '', target_id text not null default '',
+  detail jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+create index if not exists support_audit_created_idx on public.support_audit_logs(created_at desc);
+create table if not exists public.support_customer_notes (
+  session_id uuid primary key references public.support_sessions(id) on delete cascade,
+  tags text[] not null default '{}', remark text not null default '',
+  updated_by uuid references public.support_agents(id) on delete set null,
+  updated_at timestamptz not null default now()
+);
+create table if not exists public.support_channel_config (
+  key text primary key, value jsonb not null default '{}'::jsonb,
+  updated_by uuid references public.support_agents(id) on delete set null,
+  updated_at timestamptz not null default now()
+);
+alter table public.support_audit_logs enable row level security;
+alter table public.support_customer_notes enable row level security;
+alter table public.support_channel_config enable row level security;
+revoke all on public.support_audit_logs,public.support_customer_notes,public.support_channel_config from anon,authenticated;
+grant all on public.support_audit_logs,public.support_customer_notes,public.support_channel_config to service_role;
+-- 旧六级迁移: 高级客服 senior -> 高级专员 senior_specialist; 其余同名保留, 专员新增
+alter table public.support_agents drop constraint if exists support_agents_role_check;
+update public.support_agents set role='senior_specialist',updated_at=now() where role='senior';
+update public.support_agents set role='founder',display_name='Aimely创始人',accepting=false,updated_at=now() where agent_no='1314';
+update public.support_agents set role='agent',updated_at=now() where role='gm';
+update public.support_messages set agent_role='senior_specialist' where agent_role='senior';
+update public.support_messages set agent_role='founder' where agent_role='gm';
+alter table public.support_agents add constraint support_agents_role_check
+ check (role in ('agent','specialist','senior_specialist','supervisor','chief','director','founder'));
+insert into public.support_role_config(role_key,label,rank,avatar,plate,can_manage,is_founder,active,compensation_days,plate_color,permissions) values
+('agent','普通客服',1,'cs-avatars/cs_avatar_agent.png','普通客服',false,false,true,0,'#f472b6','{"serve_own":true,"customer_view":true,"ticket_scope":"own","data_scope":"own"}'),
+('specialist','客服专员',2,'cs-avatars/cs_avatar_specialist.png','客服专员',false,false,true,0,'#34d399','{"serve_own":true,"customer_view":true,"ticket_scope":"related","tags":true,"data_scope":"own"}'),
+('senior_specialist','高级专员',3,'cs-avatars/cs_avatar_senior_specialist.png','高级专员',false,false,true,7,'#38bdf8','{"serve_own":true,"customer_view":true,"ticket_scope":"group","tags":true,"compensate":true,"quality":"mentor","data_scope":"group"}'),
+('supervisor','主管',4,'cs-avatars/cs_avatar_supervisor.png','主管',true,false,true,30,'#a78bfa','{"serve_own":true,"customer_view":true,"ticket_scope":"all","tags":true,"compensate":true,"quality":true,"takeover":true,"data_scope":"all"}'),
+('chief','首席客服',5,'cs-avatars/cs_avatar_chief.png','首席客服',true,false,true,90,'#fb7185','{"serve_own":true,"customer_view":true,"ticket_scope":"all","tags":true,"compensate":true,"quality":true,"takeover":true,"data_scope":"all","ban":true,"grant":true}'),
+('director','总监',6,'cs-avatars/cs_avatar_director.png','总监',true,false,true,365,'#1e3a5f','{"serve_own":true,"customer_view":true,"ticket_scope":"all","tags":true,"compensate":true,"quality":true,"takeover":true,"data_scope":"all","ban":true,"grant":true,"manage_agents":"supervisor_below","export":true,"channel":true,"locked":true}'),
+('founder','创始人',7,'cs-avatars/cs_avatar_founder.png','创始人',true,true,true,null,'#d97706','{"serve_own":false,"customer_view":true,"ticket_scope":"all","tags":true,"compensate":true,"quality":true,"takeover":true,"data_scope":"all","ban":true,"grant":true,"manage_agents":"all","export":true,"channel":true,"system":true,"locked":true}')
+on conflict(role_key) do update set label=excluded.label,rank=excluded.rank,avatar=excluded.avatar,plate=excluded.plate,
+ can_manage=excluded.can_manage,is_founder=excluded.is_founder,active=true,
+ compensation_days=coalesce(public.support_role_config.compensation_days,excluded.compensation_days),
+ plate_color=excluded.plate_color,permissions=excluded.permissions,updated_at=now();
+update public.support_role_config set active=false where role_key in ('senior','gm');
+-- admin_save_agent 七级版: 总监/创始人锁定停用与改号, 创始人不可升降
+create or replace function public.admin_save_agent(
+ p_id uuid,p_agent_no text,p_display_name text,p_feishu_open_id text,p_status text,
+ p_accepting boolean,p_max_concurrent int,p_note text,p_gen_bind_code boolean default false,
+ p_role text default 'agent')
+returns jsonb language plpgsql security definer set search_path=public as $$
+declare r public.support_agents; code text; old public.support_agents;
+begin
+ if not public._is_admin() then raise exception 'NOT_ADMIN'; end if;
+ if coalesce(p_status,'active') not in ('active','disabled') then raise exception 'BAD_STATUS'; end if;
+ if coalesce(p_role,'agent') not in ('agent','specialist','senior_specialist','supervisor','chief','director','founder')
+  then raise exception 'BAD_ROLE'; end if;
+ if p_id is not null then
+  select * into old from public.support_agents where id=p_id;
+  if old.id is null then raise exception 'AGENT_NOT_FOUND'; end if;
+  if old.role='founder' and (coalesce(p_role,'founder')<>'founder' or coalesce(p_status,'active')<>'active')
+   then raise exception 'FOUNDER_IMMUTABLE'; end if;
+  if old.role='director' and coalesce(p_status,'active')<>'active'
+   then raise exception 'DIRECTOR_LOCKED'; end if;
+ elsif coalesce(p_role,'agent')='founder' then raise exception 'FOUNDER_EXISTS_1314'; end if;
+ if p_id is null then
+  if coalesce(p_role,'agent') in ('agent','specialist') and coalesce(trim(p_agent_no),'')='' then
+   perform pg_advisory_xact_lock(1314001);
+   select (coalesce(max(agent_no::int),1000)+1)::text into p_agent_no from public.support_agents
+    where agent_no ~ '^[0-9]{4}$' and agent_no::int between 1001 and 9998;
+   while exists(select 1 from public.support_agents where agent_no=p_agent_no) loop p_agent_no:=(p_agent_no::int+1)::text; end loop;
+  end if;
+  if coalesce(trim(p_agent_no),'') !~ '^[0-9]{4,6}$' then raise exception 'BAD_AGENT_NO_MANUAL_REQUIRED'; end if;
+  insert into public.support_agents(agent_no,display_name,role,feishu_open_id,status,accepting,max_concurrent,note,bound_at)
+  values(trim(p_agent_no),coalesce(nullif(trim(p_display_name),''),'Aimely官方客服'),coalesce(p_role,'agent'),
+   nullif(trim(coalesce(p_feishu_open_id,'')),''),coalesce(p_status,'active'),coalesce(p_accepting,true),
+   least(greatest(coalesce(p_max_concurrent,5),1),50),coalesce(p_note,''),
+   case when nullif(trim(coalesce(p_feishu_open_id,'')),'') is not null then now() end) returning * into r;
+ else
+  update public.support_agents set
+   display_name=coalesce(nullif(trim(p_display_name),''),display_name),
+   role=case when old.role='founder' then 'founder' else coalesce(p_role,role) end,
+   last_role_change_at=case when coalesce(p_role,role) is distinct from role then now() else last_role_change_at end,
+   feishu_open_id=nullif(trim(coalesce(p_feishu_open_id,'')),''),
+   bound_at=case when nullif(trim(coalesce(p_feishu_open_id,'')),'') is null then null
+    when feishu_open_id is distinct from nullif(trim(coalesce(p_feishu_open_id,'')),'') then now() else bound_at end,
+   status=coalesce(p_status,status),accepting=coalesce(p_accepting,accepting),
+   max_concurrent=least(greatest(coalesce(p_max_concurrent,max_concurrent),1),50),
+   note=coalesce(p_note,note),updated_at=now() where id=p_id returning * into r;
+ end if;
+ if coalesce(p_gen_bind_code,false) then
+  code:=upper(substr(md5(random()::text||clock_timestamp()::text),1,8));
+  update public.support_agents set bind_code_hash=encode(sha256(code::bytea),'hex'),updated_at=now() where id=r.id;
+ end if;
+ return jsonb_build_object('ok',true,'id',r.id,'agent_no',r.agent_no,'role',r.role,'bind_code',code);
+exception when unique_violation then raise exception 'AGENT_NO_OR_FEISHU_TAKEN_OR_FOUNDER_EXISTS'; end $$;
+grant execute on function public.admin_save_agent(uuid,text,text,text,text,boolean,int,text,boolean,text) to authenticated;
+-- 客服后台专用(service_role): 封禁/解封/直送/补天数/退款回收, 权限与额度由 Edge Function 先校验并留痕
+create or replace function public.cs_ban_user(p_email text,p_reason text,p_actor text)
+returns jsonb language plpgsql security definer set search_path=public as $$
+declare u auth.users; begin
+ select * into u from auth.users where lower(email)=lower(trim(p_email)) limit 1;
+ if u.id is null then raise exception 'USER_NOT_FOUND'; end if;
+ if exists(select 1 from public.admins where lower(email)=lower(u.email)) then raise exception 'CANNOT_BAN_ADMIN'; end if;
+ insert into public.account_bans(user_id,email,reason,banned_by,banned_at,unbanned_at,unbanned_by)
+ values(u.id,u.email,left(trim(coalesce(p_reason,'')),200),p_actor,now(),null,null)
+ on conflict(user_id) do update set email=excluded.email,reason=excluded.reason,banned_by=excluded.banned_by,
+  banned_at=now(),unbanned_at=null,unbanned_by=null;
+ return jsonb_build_object('ok',true,'email',u.email,'banned',true); end $$;
+create or replace function public.cs_unban_user(p_email text,p_actor text)
+returns jsonb language plpgsql security definer set search_path=public as $$
+declare u auth.users; begin
+ select * into u from auth.users where lower(email)=lower(trim(p_email)) limit 1;
+ if u.id is null then raise exception 'USER_NOT_FOUND'; end if;
+ update public.account_bans set unbanned_at=now(),unbanned_by=p_actor where user_id=u.id and unbanned_at is null;
+ update public.ban_appeals set status='approved',reviewed_at=now(),reviewed_by=p_actor where user_id=u.id and status='pending';
+ return jsonb_build_object('ok',true,'email',u.email,'banned',false); end $$;
+create or replace function public.cs_grant_member(p_email text,p_plan text,p_days int,p_note text,p_actor text,p_action text default 'grant')
+returns jsonb language plpgsql security definer set search_path=public as $$
+declare u auth.users; code text; until timestamptz; before_until timestamptz; begin
+ if p_plan not in ('month','quarter','year') then raise exception 'PLAN_INVALID'; end if;
+ if p_days is null or p_days<1 or p_days>99999 then raise exception 'DAYS_RANGE'; end if;
+ select * into u from auth.users where lower(email)=lower(trim(p_email)) limit 1;
+ if u.id is null then raise exception 'USER_NOT_FOUND'; end if;
+ code:=public._bound_couple_code(u.id);
+ if code is not null then select member_until into before_until from public.couple_members where couple_code=code; end if;
+ insert into public.direct_member_grants(user_id,email,plan,days,note,granted_by)
+ values(u.id,u.email,p_plan,p_days,left(trim(coalesce(p_note,'')),200),p_actor);
+ if code is not null then until:=public._apply_pending_grants(u.id,code); end if;
+ if p_action='compensate' then
+  insert into public.refund_records(email,couple_code,channel,order_no,amount_fen,days_revoked,days_added,action,member_until_before,member_until_after,reason,refunded_by)
+  values(u.email,code,'other','',0,0,p_days,'compensate',before_until,until,left(trim(coalesce(p_note,'')),200),p_actor);
+ end if;
+ return jsonb_build_object('ok',true,'email',u.email,'days',p_days,'applied',code is not null,'coupleCode',code,'memberUntil',until); end $$;
+create or replace function public.cs_refund_member(p_email text,p_days int,p_reason text,p_actor text)
+returns jsonb language plpgsql security definer set search_path=public as $$
+declare u auth.users; code text; before_until timestamptz; after_until timestamptz; begin
+ if p_days is null or p_days<0 or p_days>36500 then raise exception 'DAYS_RANGE'; end if;
+ select * into u from auth.users where lower(email)=lower(trim(p_email)) limit 1;
+ if u.id is null then raise exception 'USER_NOT_FOUND'; end if;
+ code:=public._bound_couple_code(u.id);
+ if code is not null then
+  select member_until into before_until from public.couple_members where couple_code=code for update;
+  if before_until is not null and p_days>0 then
+   update public.couple_members set member_until=greatest(now(),before_until-make_interval(days=>p_days)),updated_at=now()
+    where couple_code=code returning member_until into after_until;
+  else after_until:=before_until; end if;
+ end if;
+ insert into public.refund_records(email,couple_code,channel,order_no,amount_fen,days_revoked,action,member_until_before,member_until_after,reason,refunded_by)
+ values(u.email,code,'other','',0,p_days,'refund',before_until,after_until,left(trim(coalesce(p_reason,'')),200),p_actor);
+ return jsonb_build_object('ok',true,'email',u.email,'daysRevoked',p_days,'memberUntilBefore',before_until,'memberUntilAfter',after_until); end $$;
+revoke all on function public.cs_ban_user(text,text,text),public.cs_unban_user(text,text),
+ public.cs_grant_member(text,text,int,text,text,text),public.cs_refund_member(text,int,text,text) from public,anon,authenticated;
+grant execute on function public.cs_ban_user(text,text,text),public.cs_unban_user(text,text),
+ public.cs_grant_member(text,text,int,text,text,text),public.cs_refund_member(text,int,text,text) to service_role;

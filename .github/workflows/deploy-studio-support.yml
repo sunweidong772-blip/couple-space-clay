@@ -126,3 +126,63 @@ jobs:
               sql("""delete from public.support_sessions where code='S-E2E001';
               delete from public.support_agents where agent_no='999901';""")
           PYEOF
+      - name: E2E seven-level permissions
+        run: |
+          python3 - <<'PYEOF'
+          import hashlib, json, os, secrets, urllib.request, urllib.error
+          ref=os.environ['PROJECT_REF']; tok=os.environ['SUPABASE_ACCESS_TOKEN']
+          pw='E2e-'+secrets.token_hex(8); salt='e2esalt'
+          h=hashlib.sha256((salt+pw).encode()).hexdigest()
+          def sql(q):
+              req=urllib.request.Request(f"https://api.supabase.com/v1/projects/{ref}/database/query",
+                  data=json.dumps({'query':q}).encode(),
+                  headers={'Authorization':f'Bearer {tok}','Content-Type':'application/json'},method='POST')
+              with urllib.request.urlopen(req,timeout=60) as r: return r.read().decode()
+          roles=[('999911','agent'),('999912','specialist'),('999913','senior_specialist'),
+                 ('999914','supervisor'),('999915','chief'),('999916','director')]
+          vals=','.join(f"('{n}','E2E{role}','{role}','active',true,'online','{salt}','{h}','default')" for n,role in roles)
+          sql(f"""delete from public.support_sessions where code='S-E2E7LV';
+          delete from public.support_agents where agent_no like '99991%';
+          insert into public.support_agents(agent_no,display_name,role,status,accepting,presence,password_salt,password_hash,group_key) values {vals};
+          insert into public.support_sessions(code,visitor_secret_hash,nickname,human_status,assigned_agent_id,agent_no,assigned_at,last_visitor_at)
+          select 'S-E2E7LV','x','E2E七级用户','human',id,'999911',now(),now() from public.support_agents where agent_no='999911';""")
+          base=f"https://{ref}.supabase.co/functions/v1/studio-support"
+          def call(path,body=None,token=None):
+              req=urllib.request.Request(base+path,data=json.dumps(body).encode() if body is not None else None,
+                  headers={'Content-Type':'application/json',**( {'Authorization':'Bearer '+token} if token else {})},
+                  method='POST' if body is not None else 'GET')
+              try:
+                  with urllib.request.urlopen(req,timeout=30) as r: return r.status,json.loads(r.read())
+              except urllib.error.HTTPError as e: return e.code,json.loads(e.read() or b'{}')
+          def login(no):
+              st,d=call('/console/login',{'agentNo':no,'password':pw}); assert st==200,(no,d); return d['token']
+          try:
+              t={role:login(no) for no,role in roles}
+              # 普通: 不能标签/补天数/接入他人; 专员: 标签可,补天数不可
+              assert call('/console/customer-note',{'code':'S-E2E7LV','tags':['x'],'remark':''},t['agent'])[0]==403
+              assert call('/console/customer-note',{'code':'S-E2E7LV','tags':['E2E'],'remark':'备注'},t['specialist'])[0]==200
+              assert call('/console/compensate',{'email':'nobody-e2e@example.com','days':1},t['specialist'])[0]==403
+              # 高级专员额度7: 8天拦截, 7天过权限(用户不存在)
+              assert call('/console/compensate',{'email':'nobody-e2e@example.com','days':8},t['senior_specialist'])[0]==403
+              st,d=call('/console/compensate',{'email':'nobody-e2e@example.com','days':7},t['senior_specialist'])
+              assert st==400 and 'USER_NOT_FOUND' in str(d),(st,d)
+              # 高级专员质检旁听本组会话可看不可回; 主管接入可
+              assert call('/console/session?code=S-E2E7LV',None,t['senior_specialist'])[0]==200
+              assert call('/console/reply',{'code':'S-E2E7LV','content':'越权回复'},t['senior_specialist'])[0]==403
+              assert call('/console/takeover',{'code':'S-E2E7LV'},t['senior_specialist'])[0]==403
+              assert call('/console/takeover',{'code':'S-E2E7LV'},t['supervisor'])[0]==200
+              # 首席起直送/封禁: 主管拦截, 首席过权限
+              assert call('/console/grant',{'email':'nobody-e2e@example.com','days':1},t['supervisor'])[0]==403
+              assert call('/console/grant',{'email':'nobody-e2e@example.com','days':1},t['chief'])[0]==400
+              assert call('/console/ban',{'email':'nobody-e2e@example.com'},t['supervisor'])[0]==403
+              # 总监导出可, 首席不可; 审计仅创始人, 总监拦截; 账号管理总监可首席不可
+              assert call('/console/export',None,t['chief'])[0]==403
+              assert call('/console/export',None,t['director'])[0]==200
+              assert call('/console/audit',None,t['director'])[0]==403
+              assert call('/console/agents/save',{'role':'chief','agentNo':'999917'},t['director'])[0]==403
+              assert call('/console/agents/save',{'role':'agent'},t['chief'])[0]==403
+              print('E2E_SEVEN_LEVEL_OK')
+          finally:
+              sql("""delete from public.support_sessions where code='S-E2E7LV';
+              delete from public.support_agents where agent_no like '99991%';""")
+          PYEOF

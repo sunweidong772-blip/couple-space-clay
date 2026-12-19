@@ -637,25 +637,27 @@ class _State extends State<CustomerServicePage> {
     super.dispose();
   }
 
-  // 各等级专属头像: 普通粉/高级蓝星/主管紫盾/总监绿月桂/首席金小冠/创始人金冠爱心(专属)
-  String _roleKeyOf(String? role) => role == 'gm' ? 'founder' : (role ?? 'agent');
+  // 七级专属头像: 普通粉/专员薄荷/高级专员蓝星/主管紫/首席玫瑰翅膀/总监藏蓝金/创始人金耳机奶油西装
+  String _roleKeyOf(String? role) => role == 'gm' ? 'founder' : role == 'senior' ? 'senior_specialist' : (role ?? 'agent');
   String get _roleKey => _roleKeyOf(_agentRole);
   String _roleLabelOf(String? role) => const {
         'founder': '创始人',
-        'chief': '首席客服',
         'director': '总监',
+        'chief': '首席客服',
         'supervisor': '主管',
-        'senior': '高级客服',
+        'senior_specialist': '高级专员',
+        'specialist': '客服专员',
         'agent': '普通客服',
       }[_roleKeyOf(role)] ??
       '普通客服';
   String get _roleLabel => _roleLabelOf(_agentRole);
   String _humanAvatarOf(String? role) => const {
         'founder': 'assets/cs_avatar_founder.png',
-        'chief': 'assets/cs_avatar_chief.png',
         'director': 'assets/cs_avatar_director.png',
+        'chief': 'assets/cs_avatar_chief.png',
         'supervisor': 'assets/cs_avatar_supervisor.png',
-        'senior': 'assets/cs_avatar_senior.png',
+        'senior_specialist': 'assets/cs_avatar_senior_specialist.png',
+        'specialist': 'assets/cs_avatar_specialist.png',
         'agent': 'assets/cs_avatar_agent.png',
       }[_roleKeyOf(role)] ??
       'assets/cs_avatar_agent.png';
@@ -682,18 +684,20 @@ class _State extends State<CustomerServicePage> {
     );
   }
 
-  // 等级名牌: 普通客服没有, 高级及以上头像下方显示等级字样
+  // 等级名牌: 七级均显示, 颜色按等级递进
   Color _plateColorOf(String? role) => const {
-        'founder': Color(0xFFE8A812),
-        'chief': Color(0xFFF0A04B),
-        'director': Color(0xFF2FBF9B),
-        'supervisor': Color(0xFF9B6DD6),
-        'senior': Color(0xFF4A90D9),
+        'founder': Color(0xFFD97706),
+        'director': Color(0xFF1E3A5F),
+        'chief': Color(0xFFFB7185),
+        'supervisor': Color(0xFFA78BFA),
+        'senior_specialist': Color(0xFF38BDF8),
+        'specialist': Color(0xFF34D399),
+        'agent': Color(0xFFF472B6),
       }[_roleKeyOf(role)] ??
       cutePink;
 
   Widget _avatarWithPlate(_Kind kind, double size, {String? role}) {
-    final showPlate = kind == _Kind.human && _roleKeyOf(role) != 'agent';
+    final showPlate = kind == _Kind.human; // 七级均有名牌(普通简名牌)
     if (!showPlate) return _avatar(kind, size, role: role);
     return Column(mainAxisSize: MainAxisSize.min, children: [
       _avatar(kind, size, role: role),

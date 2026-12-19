@@ -66,12 +66,12 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px;borde
 <button onclick="voidCode()" style="background:#b08d9c">作废兑换码</button> <span id="voidMsg"></span></p>
 <div style="overflow:auto"><table id="refunds"></table></div></div>
 <div class="card"><h3>人工客服（工号绑定飞书）</h3>
-<p class="dim" style="margin:4px 0">每个客服一个唯一工号，永不复用。新增客服：选账号等级（普通客服工号留空按 1001 顺延自动生成；高级及以上专属工号手动填，创始人 1314）+姓名保存并生成绑定码 → 让客服本人进飞书 Aimely客服群发「绑定客服 绑定码」即自动绑定。客服体系：普通→高级→主管→总监→首席→创始人，各等级头像不同（普通粉/高级蓝星/主管紫盾/总监绿月桂/首席金小冠/创始人金冠爱心专属），用户端按接待客服等级自动显示。现在只有创始人东东一人，其余等级头像已预置，新增客服绑定后自动生效。创始人东东工号 1314 最高不可升降，全权强行接入任意会话（原客服收到强行接入提醒并被禁回）；主管及以上可接入/转接任意会话与全部工单；普通/高级只能处理自己会话与工单，解决不了引用回复「转接 1314」转创始人。好评自动升降：累计10评均分≥4.8升一级（首席封顶），5评均分≤3.2降一级，7天冷却，创始人除外。高级及以上欢迎词按等级显示。转人工按在接量最少自动分配并在飞书 @ 本人；停用/关接单后不再分配。未绑定成员在群里发过消息会出现在下方候选里，可一键填入。</p>
+<p class="dim" style="margin:4px 0">每个客服一个唯一工号，永不复用。新增客服：选账号等级（普通/专员工号留空按 1001 顺延自动生成；高级专员起专属工号手动填，创始人 1314）+姓名保存并生成绑定码 → 让客服本人进飞书 Aimely客服群发「绑定客服 绑定码」即自动绑定。客服七级体系：普通客服→客服专员→高级专员→主管→首席客服→总监→创始人1314，各等级头像名牌不同，用户端按接待客服等级自动显示。创始人不参与自动分配，可手动接入任意会话；主管起可接入/转接/结束任意会话与全部工单；高级专员可质检带教本组、补天数单次≤7天（主管30/首席90/总监365/创始人不限）；首席起封禁直送；总监起账号管理与导出；总监/创始人锁定停用改号。好评自动升降：累计10评均分≥4.8升一级（首席封顶，总监手动任命），5评均分≤3.2降一级，7天冷却，总监创始人除外。转人工按在接量最少自动分配并在飞书 @ 本人；停用/关接单后不再分配。未绑定成员在群里发过消息会出现在下方候选里，可一键填入。</p>
 <input id="agentId" type="hidden">
 <label>工号 <input id="agentNo" style="width:170px;display:inline-block" placeholder="普通客服留空自动生成"></label>
 <label>姓名 <input id="agentName" style="width:160px;display:inline-block" placeholder="Aimely官方客服"></label>
 <label>飞书 open_id(可空,绑定码自动填) <input id="agentOpenId" style="width:260px;display:inline-block"></label><br>
-<label>权限 <select id="agentRole" style="width:auto;display:inline-block"><option value="agent">普通客服</option><option value="senior">高级客服</option><option value="supervisor">主管</option><option value="director">总监</option><option value="chief">首席客服</option><option value="founder">创始人(1314)</option></select></label>
+<label>权限 <select id="agentRole" style="width:auto;display:inline-block"><option value="agent">普通客服</option><option value="specialist">客服专员</option><option value="senior_specialist">高级专员</option><option value="supervisor">主管</option><option value="chief">首席客服</option><option value="director">总监</option><option value="founder">创始人(1314)</option></select></label>
 <label>状态 <select id="agentStatus" style="width:auto;display:inline-block"><option value="active">启用</option><option value="disabled">停用</option></select></label>
 <label><input type="checkbox" id="agentAccepting" checked style="width:auto"> 接单中</label>
 <label>同时最多接 <input id="agentMax" type="number" value="5" min="1" max="50" style="width:70px;display:inline-block"> 个</label>
@@ -224,7 +224,7 @@ async function unbanUser(i){const x=window._users[i];
 async function loadAgents(){try{
  const r=await rpc('admin_list_agents');window._agents=r.agents;
  $('agents').innerHTML='<tr><th>工号</th><th>姓名</th><th>权限</th><th>飞书绑定</th><th>后台密码</th><th>状态</th><th>在接/上限</th><th>累计会话</th><th>评分</th><th>最近活跃</th><th>操作</th></tr>'+
-  r.agents.map((a,i)=>`<tr><td><img src="cs-avatars/cs_avatar_${({founder:'founder',chief:'chief',director:'director',supervisor:'supervisor',senior:'senior',agent:'agent',gm:'founder'})[a.role]||'agent'}.png" style="width:34px;height:34px;border-radius:50%;vertical-align:middle;margin-right:6px" alt=""> <b>${esc(a.agent_no)}</b></td><td>${esc(a.display_name)}</td><td>${({founder:'创始人',chief:'首席客服',director:'总监',supervisor:'主管',senior:'高级客服',agent:'普通客服'})[a.role]||a.role}</td>
+  r.agents.map((a,i)=>`<tr><td><img src="cs-avatars/cs_avatar_${({founder:'founder',director:'director',chief:'chief',supervisor:'supervisor',senior_specialist:'senior_specialist',specialist:'specialist',agent:'agent',senior:'senior_specialist',gm:'founder'})[a.role]||'agent'}.png" style="width:34px;height:34px;border-radius:50%;vertical-align:middle;margin-right:6px" alt=""> <b>${esc(a.agent_no)}</b></td><td>${esc(a.display_name)}</td><td>${({founder:'创始人',director:'总监',chief:'首席客服',supervisor:'主管',senior_specialist:'高级专员',specialist:'客服专员',agent:'普通客服',senior:'高级专员'})[a.role]||a.role}</td>
    <td>${a.feishu_open_id?'已绑定':'未绑定'+(a.has_bind_code?'（绑定码已生成）':'')}</td>
    <td>${a.has_password?'已设置':'未设置'}</td>
    <td>${a.status==='active'?({online:'在线接单',busy:'忙碌',offline:'下线'})[a.presence||'online']+(a.accepting?'':'·暂停接单'):'已停用'}</td>
@@ -248,8 +248,8 @@ function editAgent(i){const a=window._agents[i];$('agentId').value=a.id;$('agent
 function fillCandidate(i){$('agentOpenId').value=window._candidates[i].feishu_open_id;
  $('agentMsg').textContent='已填入候选 open_id，保存即绑定';}
 async function saveAgent(genCode){
- if($('agentRole').value!=='agent'&&!$('agentId').value&&!$('agentNo').value.trim()){
-  $('agentMsg').textContent='高级及以上专属工号必须手动填写（普通客服留空自动生成）';return;}
+ if(!['agent','specialist'].includes($('agentRole').value)&&!$('agentId').value&&!$('agentNo').value.trim()){
+  $('agentMsg').textContent='高级专员起专属工号必须手动填写（普通/专员留空自动生成）';return;}
  try{
  const r=await rpc('admin_save_agent',{p_id:$('agentId').value||null,p_agent_no:$('agentNo').value.trim(),
   p_display_name:$('agentName').value.trim(),p_feishu_open_id:$('agentOpenId').value.trim(),
@@ -261,12 +261,12 @@ async function saveAgent(genCode){
 }catch(e){$('agentMsg').textContent='保存失败：'+e.message;}}
 async function genBindCode(i){editAgent(i);
  const cur=$('agentRole').value;
- const pick=prompt('生成绑定码前选择账号等级：\n1 = 普通客服\n2 = 高级客服\n3 = 主管\n4 = 总监\n5 = 首席客服\n（创始人1314最高不可升降，不在此选）\n输入 1-5',({agent:'1',senior:'2',supervisor:'3',director:'4',chief:'5',founder:'5'})[cur]||'1');
+ const pick=prompt('生成绑定码前选择账号等级：\n1 = 普通客服\n2 = 客服专员\n3 = 高级专员\n4 = 主管\n5 = 首席客服\n6 = 总监\n（创始人1314最高不可升降，不在此选）\n输入 1-6',({agent:'1',specialist:'2',senior_specialist:'3',supervisor:'4',chief:'5',director:'6',founder:'6'})[cur]||'1');
  if(pick===null)return;
- const role=cur==='founder'?'founder':({'1':'agent','2':'senior','3':'supervisor','4':'director','5':'chief'})[pick.trim()];
- if(!role){alert('请输入 1-5');return;}
+ const role=cur==='founder'?'founder':({'1':'agent','2':'specialist','3':'senior_specialist','4':'supervisor','5':'chief','6':'director'})[pick.trim()];
+ if(!role){alert('请输入 1-6');return;}
  $('agentRole').value=role;
- if(role!=='agent'&&!$('agentNo').value.trim()){alert('高级及以上是专属工号，请先在上方工号框手动填写再生成绑定码');return;}
+ if(!['agent','specialist'].includes(role)&&!$('agentNo').value.trim()){alert('高级专员起是专属工号，请先在上方工号框手动填写再生成绑定码');return;}
  await saveAgent(true);}
 
 const ticketTypeName={complaint:'投诉',refund:'退款',bug:'故障',account:'账号',payment:'支付',other:'其他'};
