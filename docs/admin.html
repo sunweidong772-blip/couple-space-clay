@@ -189,6 +189,21 @@ async function deleteTask(i){const t=window._tasks[i];
   $('taskMsg').textContent='已删除任务：'+t.title;}
  catch(e){alert('删除失败：'+e.message+'（确认已执行 admin_tasks.sql）');}}
 
+
+async function sendMemberEmailMsg(elId,body){
+ const el=$(elId);
+ try{const fr=await sb.functions.invoke('member-email',{body});
+  const d=fr.data||{};
+  if(!fr.error&&d.ok&&d.sent>0){el.textContent+='，到账邮件已发送（'+d.sent+' 封）';return;}
+  const why=(d.errors&&d.errors[0])||d.error||(fr.error&&fr.error.message)||'没有待发送的到账邮件';
+  el.textContent+='，到账邮件发送失败：'+why+' ';
+  const b=document.createElement('button');b.textContent='重试发送邮件';
+  b.onclick=async()=>{b.disabled=true;await sendMemberEmailMsg(elId,body);};
+  el.appendChild(b);
+ }catch(e){el.textContent+='，到账邮件发送失败：'+e.message+' ';
+  const b=document.createElement('button');b.textContent='重试发送邮件';
+  b.onclick=async()=>{b.disabled=true;await sendMemberEmailMsg(elId,body);};
+  el.appendChild(b);}}
 const planName={month:'初心月',quarter:'心动季',year:'四季'};
 function grantPlanDays(){const v=$('grantPlan').value;
  $('grantDays').value={month:30,quarter:90,year:365}[v]||$('grantDays').value;}
@@ -206,9 +221,7 @@ async function grantMember(){const email=$('grantEmail').value.trim();
    ?'已开通：'+r.email+' Aimely '+planName[r.plan]+' 至 '+(r.memberUntil||'').slice(0,10)+'（双人生效）'
    :'已存待生效：'+r.email+' 还没绑定，绑定后自动开通 '+r.pendingDays+' 天';
   if(r.banned)$('grantMsg').textContent+='（注意：该账号当前被封禁）';
-  try{const fr=await sb.functions.invoke('member-email');
-   $('grantMsg').textContent+=(!fr.error&&fr.data&&fr.data.ok)?'，到账邮件已发送':'，到账邮件待发送（函数未就绪时会排队重试）';
-  }catch(e){$('grantMsg').textContent+='，到账邮件待发送（排队重试）';}
+  await sendMemberEmailMsg('grantMsg',{coupleCode:r.coupleCode||'',email:r.email});
   loadAll();
  }catch(e){alert('送会员失败：'+(String(e.message).includes('DAYS_RANGE')?'天数超出范围，请填 1-99999 天':e.message)+'（确认邮箱是已注册账号）');}}
 async function banUser(i){const x=window._users[i];
@@ -453,9 +466,7 @@ async function compensateMember(){const email=$('refundEmail').value.trim();
   $('refundMsg').textContent=r.applied
    ?'已补 '+r.daysAdded+' 天，到期 '+(r.memberUntilBefore||'无').slice(0,10)+' → '+(r.memberUntilAfter||'').slice(0,10)
    :'已存待生效 '+r.daysAdded+' 天，绑定后自动开通';
-  try{const fr=await sb.functions.invoke('member-email');
-   $('refundMsg').textContent+=(!fr.error&&fr.data&&fr.data.ok)?'，到账邮件已发送':'，到账邮件排队发送';
-  }catch(e){$('refundMsg').textContent+='，到账邮件排队发送';}
+  await sendMemberEmailMsg('refundMsg',{coupleCode:r.coupleCode||'',email});
   loadAll();
  }catch(e){alert('补天数失败：'+e.message);}}
 async function calcRefund(){const st=await checkMemberStatus();if(!st)return;

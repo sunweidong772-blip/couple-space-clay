@@ -58,3 +58,15 @@ revoke all on function public.member_recipients(text) from public, anon, authent
 grant execute on function public.member_recipients(text) to service_role;
 notify pgrst, 'reload schema';
 update public.member_email_outbox set attempts = 0 where sent_at is null;
+
+-- service_role 直读管理员/绑定/直送表需表级授权 (RLS 绕过不等于有表权限);
+-- 缺授权时邮件函数认不出管理员, 只按普通用户范围发, 后台却假报已发送。
+grant select on public.admins to service_role;
+grant select on public.pair_codes to service_role;
+grant select, insert, update on public.member_email_outbox to service_role;
+do $$ begin
+  if exists (select 1 from information_schema.tables
+             where table_schema='public' and table_name='direct_member_grants') then
+    execute 'grant select, update on public.direct_member_grants to service_role';
+  end if;
+end $$;

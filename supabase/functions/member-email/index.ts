@@ -217,6 +217,14 @@ Deno.serve(async (req: Request) => {
   };
 
   const admin = createClient(supabaseUrl, serviceRoleKey);
+  // 后台直送/补天数传目标, 只发这一封并把真实结果返回后台, 不再 ok=true 假报
+  let targetCode = "";
+  let targetEmail = "";
+  try {
+    const body = await req.json().catch(() => ({}));
+    targetCode = String(body?.coupleCode ?? "").trim();
+    targetEmail = String(body?.email ?? "").trim().toLowerCase();
+  } catch (_) {}
   const authHeader = req.headers.get("Authorization") ?? "";
   const token = authHeader.replace(/^Bearer\s+/i, "");
 
@@ -237,23 +245,28 @@ Deno.serve(async (req: Request) => {
       .getUser();
     const user = userData?.user;
     if (userError || !user?.email) return json({ error: "invalid session" }, 401);
-    const { data: adm } = await admin
+    const { data: adm, error: admErr } = await admin
       .from("admins")
       .select("email")
       .ilike("email", user.email)
       .maybeSingle();
+    if (admErr) {
+      console.error("admin check failed", admErr);
+      return json({ ok: false, sent: 0, failed: 1, error: "管理员校验失败：" + admErr.message }, 500);
+    }
     if (!adm) {
       const { data: pairs } = await admin
         .from("pair_codes")
         .select("code")
         .or(`user_id.eq.${user.id},bound_user_id.eq.${user.id}`);
       scopeCodes = (pairs ?? []).map((p) => p.code as string);
-      if (!scopeCodes.length) return json({ ok: true, sent: 0 });
+      if (!scopeCodes.length) return json({ ok: false, sent: 0, failed: 0, error: "当前账号没有可发送的到账邮件" });
     }
   }
 
   let sent = 0;
   let failed = 0;
+  const errors: string[] = [];
 
   // 1) 已生效开通的到账通知 (双方邮箱)
   let q = admin
@@ -264,6 +277,7 @@ Deno.serve(async (req: Request) => {
     .order("created_at", { ascending: true })
     .limit(20);
   if (scopeCodes) q = q.in("couple_code", scopeCodes);
+  if (targetCode && scopeCodes === null) q = q.eq("couple_code", targetCode);
   const { data: rows, error: rowsError } = await q;
   if (rowsError) {
     console.error("outbox query failed", rowsError);
@@ -301,6 +315,7 @@ Deno.serve(async (req: Request) => {
       }
     } catch (e) {
       failed++;
+      errors.push(String(e).slice(0, 200));
       console.error("member email failed", row.id, e);
       await admin
         .from("member_email_outbox")
@@ -311,12 +326,15 @@ Deno.serve(async (req: Request) => {
 
   // 2) 后台直送未绑定: 送达通知 (绑定生效后还会有一封到账通知)
   if (scopeCodes === null) {
-    const { data: grants } = await admin
+    let gq = admin
       .from("direct_member_grants")
       .select("id, email, plan, days")
       .is("applied_at", null)
       .is("notified_at", null)
       .limit(20);
+    if (targetEmail) gq = gq.ilike("email", targetEmail);
+    const { data: grants, error: grantsErr } = await gq;
+    if (grantsErr) { failed++; errors.push(grantsErr.message); }
     for (const g of grants ?? []) {
       const { data: claimed } = await admin
         .from("direct_member_grants")
@@ -332,6 +350,7 @@ Deno.serve(async (req: Request) => {
         sent++;
       } catch (e) {
         failed++;
+        errors.push(String(e).slice(0, 200));
         console.error("grant email failed", g.id, e);
         await admin
           .from("direct_member_grants")
@@ -341,5 +360,6 @@ Deno.serve(async (req: Request) => {
     }
   }
 
-  return json({ ok: true, sent, failed });
+  // ok 只代表真发成功: 一封没发或有失败都不许后台显示"已发送"
+  return json({ ok: sent > 0 && failed === 0, sent, failed, errors });
 });
