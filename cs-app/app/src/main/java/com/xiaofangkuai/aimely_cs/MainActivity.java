@@ -30,7 +30,7 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new WebViewClient());
         web.addJavascriptInterface(new Bridge(), "AimelyCS");
         setContentView(web);
-        web.loadUrl("https://sunweidong772-blip.github.io/couple-space-clay/cs-console.html?v=120");
+        web.loadUrl("https://sunweidong772-blip.github.io/couple-space-clay/cs-console.html?v=130");
         String token = getSharedPreferences("cs", MODE_PRIVATE).getString("token", "");
         if (token != null && !token.isEmpty()) startPoll();
     }

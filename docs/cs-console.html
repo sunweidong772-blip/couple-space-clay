@@ -192,7 +192,7 @@ function enter(){$('login').style.display='none';$('app').style.display='block';
  $('meNo').textContent='工号 '+me.agentNo;$('presence').value=me.presence||'online';
  $('permHint').textContent=me.roleLabel+' · '+(me.compensationDays==null?'补天数不限额':me.compensationDays?'补天数单次≤'+me.compensationDays+'天':'无补天数权限');
  $('quick').innerHTML=Object.entries(quick).map(([k,v])=>`<button title="${esc(v)}" onclick="useQuick('${k}')">快捷${k}</button>`).join('');
- renderManage();refreshAll();setInterval(()=>{loadSessions();if(cur)openSession(cur,true);},5000);
+ renderManage();refreshAll();setInterval(()=>{loadSessions();if(cur)openSession(cur,true);},3000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadSessions();});if(window.Notification&&Notification.permission==='default')Notification.requestPermission();
  setInterval(loadStats,30000);post('/console/heartbeat').catch(()=>{});setInterval(()=>post('/console/heartbeat').catch(()=>{}),30000);
  setInterval(()=>$('clock').textContent=new Date().toLocaleString('zh-CN',{hour12:false}),1000);}
 function useQuick(k){$('reply').value=quick[k]||'';$('reply').focus();}
@@ -203,7 +203,15 @@ function showView(v){for(const x of Object.keys(titles)){$('view-'+x).classList.
  $('viewTitle').textContent=titles[v];if(v==='tickets')loadTickets();if(v==='stats')loadStats();if(v==='manage')renderManage();}
 async function refreshAll(){await loadSessions();loadAgents();loadTickets();loadStats();}
 function setFilter(f){filter=f;for(const x of['queue','human','closed'])$('f-'+x).classList.toggle('on',x===f);renderSessions();}
-async function loadSessions(){try{const d=await api('/console/sessions');sessions=d.sessions;
+let _seenQueue=null;
+function alertNewQueue(list){const q=list.filter(x=>x.queue).map(x=>x.code);
+ if(_seenQueue){const fresh=q.filter(c=>!_seenQueue.includes(c));
+  if(fresh.length){try{navigator.vibrate&&navigator.vibrate([300,150,300]);}catch(e){}
+   try{const ctx=new (window.AudioContext||window.webkitAudioContext)();const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=880;g.gain.value=.15;o.connect(g);g.connect(ctx.destination);o.start();o.stop(ctx.currentTime+.35);}catch(e){}
+   if(window.Notification&&Notification.permission==='granted')new Notification('Aimely客服：有新排队会话',{body:fresh.join('、')+' 等待接入'});
+   document.title='【新会话】Aimely客服工作台';setTimeout(()=>document.title='Aimely客服工作台',8000);}}
+ _seenQueue=q;}
+async function loadSessions(){try{const d=await api('/console/sessions');sessions=d.sessions;alertNewQueue(sessions);
  $('nQueue').textContent=sessions.filter(s=>s.queue).length;
  $('nHuman').textContent=sessions.filter(s=>s.humanStatus==='human'&&!s.queue).length;
  $('nClosed').textContent=sessions.filter(s=>s.humanStatus==='closed').length;renderSessions();}

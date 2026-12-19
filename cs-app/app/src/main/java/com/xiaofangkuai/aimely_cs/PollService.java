@@ -37,8 +37,8 @@ public class PollService extends Service {
     }
     private void loop() {
         while (run) {
-            try { poll(); Thread.sleep(20000); } catch (Exception e) {
-                try { Thread.sleep(20000); } catch (Exception ignored) {}
+            try { poll(); Thread.sleep(4000); } catch (Exception e) {
+                try { Thread.sleep(4000); } catch (Exception ignored) {}
             }
         }
     }
@@ -73,7 +73,7 @@ public class PollService extends Service {
             .setSmallIcon(android.R.drawable.ic_dialog_email)
             .setContentTitle("Aimely客服：有新会话")
             .setContentText("会话 " + code + " 等待接待，点开处理")
-            .setContentIntent(pi).setAutoCancel(true).build();
+            .setContentIntent(pi).setAutoCancel(true).setDefaults(Notification.DEFAULT_ALL).setVibrate(new long[]{0,300,150,300}).build();
         ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify(code.hashCode(), n);
     }
     @Override public void onDestroy() { run = false; super.onDestroy(); }
