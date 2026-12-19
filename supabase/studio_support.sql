@@ -403,7 +403,7 @@ update public.support_agents
  where agent_no='1314';
 update public.support_agents set role='agent', updated_at=now() where role='gm';
 alter table public.support_agents add constraint support_agents_role_check
-  check (role in ('founder','chief','director','supervisor','senior','agent'));
+  check (role in ('founder','chief','director','supervisor','senior','agent','specialist','senior_specialist'));
 create unique index if not exists support_agents_one_founder
   on public.support_agents(role) where role='founder';
 
