@@ -18,7 +18,7 @@ input:focus,textarea:focus,select:focus{border-color:var(--blue);box-shadow:0 0 
 aside{background:var(--side);color:#cbd5e1;display:flex;flex-direction:column;padding:18px 14px}
 .brand{color:#fff;font-size:19px;font-weight:800;letter-spacing:.5px}.brand small{display:block;color:#8fa6bf;font-size:12px;font-weight:500;margin-top:3px}
 .me{margin:20px 0;padding:12px;background:var(--side2);border-radius:12px;display:flex;gap:10px;align-items:center}
-.me img{width:42px;height:42px;border-radius:50%;object-fit:contain;background:#fff;padding:2px;box-sizing:border-box;border:2px solid #3b5878}
+.me img{width:42px;height:42px;border-radius:50%;object-fit:cover;background:#fff;box-sizing:border-box;border:2.5px solid #fff;box-shadow:0 0 0 2px #3b5878}
 .me b{color:#fff;display:block}.plate{display:inline-block;padding:1px 8px;border-radius:999px;color:#fff;font-size:11px;font-weight:700;margin-top:3px}
 nav{display:grid;gap:6px}nav button{background:transparent;border:0;color:#cbd5e1;text-align:left;padding:11px 12px;border-radius:9px}
 nav button:hover{background:var(--side2);color:#fff}nav button.on{background:var(--blue);color:#fff}
@@ -123,7 +123,7 @@ button{white-space:nowrap}
 button:active{transform:scale(.97)} .sess:hover{transform:translateX(2px)}
 .msg{animation:slideIn .28s ease both}@keyframes slideIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 .badge.q{animation:pulse 1.6s infinite}@keyframes pulse{0%,100%{opacity:1}50%{opacity:.55}}
-.plate{background:linear-gradient(135deg,var(--pc,#64748b),color-mix(in srgb,var(--pc,#64748b) 55%,#fff));border:1.5px solid #e5e7eb;box-shadow:inset 0 1px 0 rgba(255,255,255,.65),0 2px 6px rgba(15,28,46,.18);padding:2px 10px;letter-spacing:.04em}
+.plate{background:var(--pc,#64748b);border:2px solid #fff;box-shadow:0 1px 4px rgba(15,28,46,.18);padding:2px 10px;letter-spacing:.02em;font-weight:700}
 .stat{box-shadow:0 4px 16px rgba(15,28,46,.05)}
 </style></head><body>
 <div id="login"><div class="login-card"><h1>Aimely 客服工作台</h1><p>专业接待 · 工单 · 数据 · 权限留痕</p>
@@ -134,7 +134,7 @@ button:active{transform:scale(.97)} .sess:hover{transform:translateX(2px)}
 
 <div id="app"><div class="layout">
 <aside><div class="brand">Aimely<small>客服工作台</small></div>
-<div class="me"><img id="avatar" alt=""><div><b id="meName"></b><span class="plate" id="mePlate"></span><div class="mut" id="meNo" style="color:#8fa6bf"></div></div></div>
+<div class="me"><img id="avatar" alt="" title="点击更换头像" style="cursor:pointer" onclick="document.getElementById('avatarFile').click()"><input type="file" id="avatarFile" accept="image/*" style="display:none" onchange="pickAvatar(this)"><div><b id="meName"></b><span class="plate" id="mePlate"></span><div class="mut" id="meNo" style="color:#8fa6bf"></div><button id="avatarBtn" style="margin-top:6px;font-size:12px;padding:3px 10px" onclick="document.getElementById('avatarFile').click()">更换头像</button> <button id="avatarReset" style="margin-top:6px;font-size:12px;padding:3px 10px" onclick="resetAvatar()">恢复默认</button><div id="avatarMsg" style="font-size:12px;color:#8fa6bf;margin-top:4px"></div></div></div>
 <nav>
 <button id="nav-desk" class="on" onclick="showView('desk')">◉ <span>接待台</span></button>
 <button id="nav-tickets" onclick="showView('tickets')">▤ <span>工单中心</span></button>
@@ -189,14 +189,36 @@ let token=localStorage.getItem('aimely_cs_token')||'',me=null,sessions=[],cur=nu
 async function api(path,opt={}){const r=await fetch(API+path,{...opt,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})}});
  const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||('请求失败 '+r.status));return d;}
 const post=(path,body)=>api(path,{method:'POST',body:JSON.stringify(body||{})});
+let _pendingAvatar='';
+function pickAvatar(input){const f=input.files&&input.files[0];input.value='';if(!f)return;
+ const img=new Image();img.onload=()=>{const c=document.createElement('canvas');c.width=c.height=256;
+  const x=c.getContext('2d'),side=Math.min(img.width,img.height);
+  x.drawImage(img,(img.width-side)/2,(img.height-side)/2,side,side,0,0,256,256);
+  _pendingAvatar=c.toDataURL('image/jpeg',.85);
+  $('avatar').src=_pendingAvatar;
+  $('avatarMsg').innerHTML='预览中，<button style="font-size:12px;padding:2px 10px" onclick="saveAvatar()">保存头像</button> <button style="font-size:12px;padding:2px 10px" onclick="cancelAvatar()">取消</button>';
+  URL.revokeObjectURL(img.src);};
+ img.onerror=()=>{$('avatarMsg').textContent='图片读不了，换一张试试';};
+ img.src=URL.createObjectURL(f);}
+function cancelAvatar(){_pendingAvatar='';$('avatar').src=avatarSrc(me.avatar);$('avatarMsg').textContent='';}
+async function saveAvatar(){if(!_pendingAvatar)return;$('avatarMsg').textContent='保存中…';
+ try{const d=await post('/console/avatar',{avatar:_pendingAvatar});me=d.agent;_pendingAvatar='';
+  $('avatar').src=avatarSrc(me.avatar);$('avatarMsg').textContent='头像已更新，用户端和各后台已同步';
+  loadAgents();loadStats();if(cur)openSession(cur,true);}
+ catch(e){$('avatarMsg').textContent=e.message;}}
+async function resetAvatar(){if(!confirm('恢复等级默认头像？'))return;
+ try{const d=await post('/console/avatar',{avatar:''});me=d.agent;
+  $('avatar').src=avatarSrc(me.avatar);$('avatarMsg').textContent='已恢复默认头像';loadAgents();loadStats();}
+ catch(e){$('avatarMsg').textContent=e.message;}}
 async function login(){try{const d=await post('/console/login',{agentNo:$('agentNo').value.trim(),password:$('password').value});
  token=d.token;localStorage.setItem('aimely_cs_token',token);me=d.agent;quick=d.quickReplies||{};setRoles(d.roles);enter();}
  catch(e){$('loginMsg').textContent=e.message;}}
 async function boot(){if(!token)return;try{const d=await api('/console/me');me=d.agent;quick=d.quickReplies||{};setRoles(d.roles);enter();}
  catch(e){token='';localStorage.removeItem('aimely_cs_token');}}
 function setRoles(r){roles=r||[];roleName={};for(const x of roles)roleName[x.key]=x.label;}
+const avatarSrc=a=>!a?'':a.startsWith('data:')?a:a+(a.includes('?')?'&':'?')+'v='+(me?.avatarVersion||4);
 function enter(){$('login').style.display='none';$('app').style.display='block';
- $('avatar').src=(me.avatar||('cs-avatars/cs_avatar_'+me.role+'_v3.png'))+'?v=3';
+ $('avatar').src=avatarSrc(me.avatar||('cs-avatars/cs_avatar_'+me.role+'_v4.png'));
  $('meName').textContent=me.displayName;const hb=$('hoursBar');if(hb){const h=new Date(new Date().toLocaleString('en-US',{timeZone:'Asia/Shanghai'})).getHours();hb.textContent=(h>=9&&h<18)?'人工客服服务时间 9:00-18:00 · 当前在服务时段':'人工客服服务时间 9:00-18:00 · 当前非时段，小me接待，客服不能上线，18:00自动下线';}$('mePlate').textContent=me.roleLabel;$('mePlate').style.setProperty('--pc',me.plateColor||'#64748b');
  $('meNo').textContent='工号 '+me.agentNo;$('presence').value=me.presence||'online';
  $('permHint').textContent=me.roleLabel+' · '+(me.compensationDays==null?'补天数不限额':me.compensationDays?'补天数单次≤'+me.compensationDays+'天':'无补天数权限');
@@ -238,7 +260,7 @@ async function openSession(code,quiet){cur=code;if(!quiet)document.body.classLis
  const s=d.session;$('chatTitle').textContent=s.nickname+'（'+s.code+'）';
  $('chatMeta').textContent=(s.humanStatus==='closed'?'已结束'+(s.rating?' · ★'+s.rating:''):s.agentNo?'接待工号 '+s.agentNo:'排队待接入')
   +(s.humanStatus==='closed'?' · 已结束'+(s.closedBy==='timeout'?'（超过3分钟未回复自动结束）':'')+'，不能接入，用户需重新转人工':s.qualityView?' · 质检旁听':'')+(s.contact?' · '+s.contact:'');
- $('msgs').innerHTML=d.messages.map(m=>`<div class="msg ${esc(m.sender)}">${m.sender==='agent'?`<div class="who">${esc(roleName[m.agentRole]||'客服')} · 工号 ${esc(m.agentNo||'')}</div>`:''}${esc(m.content)}<div class="mut">${esc((m.created_at||'').slice(5,16).replace('T',' '))}</div></div>`).join('');
+ $('msgs').innerHTML=d.messages.map(m=>`<div class="msg ${esc(m.sender)}">${m.sender==='agent'?`<div class="who" style="display:flex;align-items:center;gap:6px">${m.agentAvatar?`<img src="${esc(m.agentAvatar.startsWith('data:')?m.agentAvatar:m.agentAvatar+'?v='+(m.agentAvatarVersion||0))}" style="width:26px;height:26px;border-radius:50%;object-fit:cover">`:''}<span>${esc(roleName[m.agentRole]||'客服')} · 工号 ${esc(m.agentNo||'')}</span></div>`:''}${esc(m.content)}<div class="mut">${esc((m.created_at||'').slice(5,16).replace('T',' '))}</div></div>`).join('');
  $('msgs').scrollTop=$('msgs').scrollHeight;
  $('sendBtn').disabled=!s.canReply;$('reply').disabled=!s.canReply;
  $('reply').placeholder=s.humanStatus==='closed'?'会话已结束，不能回复或接入，用户重新转人工后会生成新接待':s.canReply?'回复用户，同步到 App 原生客服页':'当前会话由其他客服接待，你不能回复（已被强行接入/转接后输入锁定）';
@@ -321,7 +343,7 @@ async function loadStats(){try{const d=await api('/console/stats');renderPromo(d
  ['今日均分',(d.avgRating??'—')+'（'+d.ratingCount+'评）'],['我的累计均分',(d.myAvgRating??'—')+'（'+d.myRatingCount+'评）']]
  .map(x=>`<div class="stat"><b>${x[1]}</b><span>${x[0]}</span></div>`).join('');
  $('agentTable').innerHTML=d.agents.length?'<tr><th>工号</th><th>等级</th><th>状态</th><th>今日</th><th>累计</th><th>均分</th></tr>'+
-  d.agents.map(a=>`<tr><td data-label="工号">${esc(a.agentNo)}</td><td data-label="等级"><span class="plate" style="--pc:${esc(a.plateColor||'#64748b')}">${esc(a.roleLabel)}</span></td><td data-label="状态">${esc(a.presence)}</td><td data-label="今日接待">${a.todaySessions}</td><td data-label="累计接待">${a.totalSessions}</td><td data-label="均分">${a.avgRating??'—'}（${a.ratingCount}评）</td></tr>`).join('')
+  d.agents.map(a=>`<tr><td data-label="工号"><img src="${esc(a.avatar&&a.avatar.startsWith('data:')?a.avatar:(a.avatar||'')+'?v='+(a.avatarVersion||0))}" style="width:30px;height:30px;border-radius:50%;object-fit:cover;border:2px solid #fff;box-shadow:0 0 0 2px var(--pc,#cbd5e1);box-sizing:border-box;vertical-align:middle;margin-right:6px">${esc(a.agentNo)}</td><td data-label="等级"><span class="plate" style="--pc:${esc(a.plateColor||'#64748b')}">${esc(a.roleLabel)}</span></td><td data-label="状态">${esc(a.presence)}</td><td data-label="今日接待">${a.todaySessions}</td><td data-label="累计接待">${a.totalSessions}</td><td data-label="均分">${a.avgRating??'—'}（${a.ratingCount}评）</td></tr>`).join('')
   :'<tr><td class="mut">你的等级只看自己的数据（高级专员看本组，主管起看全部）</td></tr>';
  $('roleLogs').innerHTML=d.roleChanges.map(l=>`<p>${esc((l.createdAt||'').slice(0,16).replace('T',' '))} 工号 ${esc(l.agentNo)}：${esc(l.fromLabel)} → ${esc(l.toLabel)}</p>`).join('')||'<p class="mut">暂无等级变更</p>';}
  catch(e){$('statBox').textContent=e.message;}}

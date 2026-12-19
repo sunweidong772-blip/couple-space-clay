@@ -813,3 +813,54 @@ declare uid uuid; uemail text; begin
  return jsonb_build_object('id',uid,'email',uemail); end $$;
 revoke all on function public._cs_user_by_email(text) from public,anon,authenticated;
 grant execute on function public._cs_user_by_email(text) to service_role;
+
+-- ===== 客服个人头像: 自己上传/管理后台更换, 全线路同步(版本号失效缓存) =====
+alter table public.support_agents add column if not exists avatar_url text;
+alter table public.support_agents add column if not exists avatar_version int not null default 0;
+alter table public.support_agents add column if not exists avatar_updated_at timestamptz;
+-- 默认头像切干净版 v4
+update public.support_role_config set avatar='cs-avatars/cs_avatar_'||role_key||'_v4.png',updated_at=now()
+ where role_key in ('agent','specialist','senior_specialist','supervisor','chief','director','founder');
+create or replace function public.admin_list_agents()
+returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  if not public._is_admin() then raise exception 'NOT_ADMIN'; end if;
+  return jsonb_build_object(
+    'agents', coalesce((select jsonb_agg(row_to_json(t) order by t.agent_no) from (
+      select a.id, a.agent_no, a.display_name, a.role, a.presence, a.feishu_open_id, a.status,
+             a.accepting, a.max_concurrent, a.note, a.bound_at, a.last_seen_at,
+             a.avatar_url, a.avatar_version, a.avatar_updated_at,
+             (a.bind_code_hash is not null) as has_bind_code, (a.password_hash is not null) as has_password,
+             (select count(*) from public.support_sessions s
+               where s.assigned_agent_id=a.id and s.human_status='human') as active_sessions,
+             (select count(*) from public.support_sessions s
+               where s.assigned_agent_id=a.id) as total_sessions,
+             (select round(avg(s.rating)::numeric,2) from public.support_sessions s
+               where s.assigned_agent_id=a.id and s.rating is not null) as avg_rating,
+             (select count(*) from public.support_sessions s
+               where s.assigned_agent_id=a.id and s.rating is not null) as rating_count
+      from public.support_agents a) t), '[]'::jsonb),
+    'candidates', coalesce((select jsonb_agg(row_to_json(c) order by c.last_seen_at desc) from (
+      select feishu_open_id, last_seen_at, left(last_text,40) as last_text
+      from public.support_agent_candidates
+      where feishu_open_id not in (select feishu_open_id from public.support_agents where feishu_open_id is not null)
+      order by last_seen_at desc limit 20) c), '[]'::jsonb));
+end $$;
+grant execute on function public.admin_list_agents() to authenticated;
+-- 管理后台更改某一个客服头像: p_avatar 为空=恢复等级默认头像
+create or replace function public.admin_set_agent_avatar(p_id uuid, p_avatar text)
+returns jsonb language plpgsql security definer set search_path=public as $$
+declare r public.support_agents;
+begin
+  if not public._is_admin() then raise exception 'NOT_ADMIN'; end if;
+  if coalesce(p_avatar,'')<>'' and (p_avatar !~ '^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$' or length(p_avatar)>400000)
+    then raise exception '头像格式不对或太大了，请换一张图片再试'; end if;
+  update public.support_agents set
+    avatar_url=nullif(p_avatar,''), avatar_version=avatar_version+1,
+    avatar_updated_at=now(), updated_at=now()
+   where id=p_id returning * into r;
+  if r.id is null then raise exception 'AGENT_NOT_FOUND'; end if;
+  return jsonb_build_object('ok',true,'id',r.id,'agent_no',r.agent_no,
+    'avatar_url',r.avatar_url,'avatar_version',r.avatar_version);
+end $$;
+grant execute on function public.admin_set_agent_avatar(uuid,text) to authenticated;

@@ -5,6 +5,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -38,13 +39,14 @@ Future<String> _visitorId() async {
 enum _Kind { bot, human, system, mine }
 
 class _Msg {
-  _Msg(this.text, this.kind, {this.id = 0, this.agentNo, this.agentRole});
+  _Msg(this.text, this.kind, {this.id = 0, this.agentNo, this.agentRole, this.agentAvatar});
   final String text;
   final _Kind kind;
   final int id;
   // 发送时客服身份快照: 会话结束交回小me后历史消息头像名牌不变
   final String? agentNo;
   final String? agentRole;
+  final String? agentAvatar; // 个人头像(data URL), 轮询到新版由 _avatarByNo 覆盖历史
   bool get mine => kind == _Kind.mine;
 }
 
@@ -71,6 +73,11 @@ class _State extends State<CustomerServicePage> {
   String? _agentNo;
   String? _agentName;
   String? _agentRole;
+  String? _agentAvatar;
+  int _agentAvatarVersion = 0;
+  // 工号->当前头像: 客服换头像后历史消息一起更新, 不看旧的
+  final _avatarByNo = <String, String>{};
+  final _avatarBytesCache = <String, Uint8List>{};
   int _stars = 5;
   String? _sessionCode;
   String? _sessionSecret;
@@ -186,6 +193,19 @@ class _State extends State<CustomerServicePage> {
       if (newNo != _agentNo) { _agentNo = newNo; changed = true; }
       if (newName != _agentName) { _agentName = newName; changed = true; }
       if (newRole != _agentRole) { _agentRole = newRole; changed = true; }
+      final newAvatar = (d['agentAvatar'] == null || '${d['agentAvatar']}' == 'null') ? null : '${d['agentAvatar']}';
+      final newAvatarVer = (d['agentAvatarVersion'] as num?)?.toInt() ?? 0;
+      if (newAvatar != _agentAvatar || newAvatarVer != _agentAvatarVersion) {
+        _agentAvatar = newAvatar; _agentAvatarVersion = newAvatarVer; changed = true;
+      }
+      final avatars = d['agentAvatars'];
+      if (avatars is Map) {
+        avatars.forEach((no, v) {
+          if (v is Map && v['avatar'] != null && _avatarByNo['$no'] != '${v['avatar']}') {
+            _avatarByNo['$no'] = '${v['avatar']}'; changed = true;
+          }
+        });
+      }
       for (final m in (d['messages'] as List?) ?? []) {
         final id = (m['id'] as num?)?.toInt() ?? 0;
         if (id > _lastMsgId) _lastMsgId = id;
@@ -252,6 +272,9 @@ class _State extends State<CustomerServicePage> {
         _agentNo = (d['agentNo'] == null || '${d['agentNo']}' == 'null') ? null : '${d['agentNo']}';
         _agentName = (d['agentName'] == null || '${d['agentName']}' == 'null') ? null : '${d['agentName']}';
         _agentRole = (d['agentRole'] == null || '${d['agentRole']}' == 'null') ? null : '${d['agentRole']}';
+        _agentAvatar = (d['agentAvatar'] == null || '${d['agentAvatar']}' == 'null') ? null : '${d['agentAvatar']}';
+        _agentAvatarVersion = (d['agentAvatarVersion'] as num?)?.toInt() ?? 0;
+        if (_agentNo != null && _agentAvatar != null) _avatarByNo[_agentNo!] = _agentAvatar!;
         _feishuReady = d['feishuConfigured'] == true;
         if (!_feishuReady) {
           _msgs.add(_Msg('真人通道开通中，你的留言会保存下来，看到后就在这里回复你哦', _Kind.system));
@@ -652,44 +675,68 @@ class _State extends State<CustomerServicePage> {
       '见习客服';
   String get _roleLabel => _roleLabelOf(_agentRole);
   String _humanAvatarOf(String? role) => const {
-        'founder': 'assets/cs_avatar_founder_v3.png',
-        'director': 'assets/cs_avatar_director_v3.png',
-        'chief': 'assets/cs_avatar_chief_v3.png',
-        'supervisor': 'assets/cs_avatar_supervisor_v3.png',
-        'senior_specialist': 'assets/cs_avatar_senior_specialist_v3.png',
-        'specialist': 'assets/cs_avatar_specialist_v3.png',
-        'agent': 'assets/cs_avatar_agent_v3.png',
+        'founder': 'assets/cs_avatar_founder_v4.png',
+        'director': 'assets/cs_avatar_director_v4.png',
+        'chief': 'assets/cs_avatar_chief_v4.png',
+        'supervisor': 'assets/cs_avatar_supervisor_v4.png',
+        'senior_specialist': 'assets/cs_avatar_senior_specialist_v4.png',
+        'specialist': 'assets/cs_avatar_specialist_v4.png',
+        'agent': 'assets/cs_avatar_agent_v4.png',
       }[_roleKeyOf(role)] ??
-      'assets/cs_avatar_agent_v3.png';
+      'assets/cs_avatar_agent_v4.png';
   String get _humanAvatar => _humanAvatarOf(_agentRole);
 
-  Widget _avatar(_Kind kind, double size, {String? role}) {
-    // 真人客服按等级换专属头像(转接/接入后轮询到新等级自动刷新); 小me原头像
+  Uint8List? _avatarBytes(String? dataUrl) {
+    if (dataUrl == null || !dataUrl.startsWith('data:')) return null;
+    final cached = _avatarBytesCache[dataUrl];
+    if (cached != null) return cached;
+    try {
+      final bytes = base64Decode(dataUrl.substring(dataUrl.indexOf(',') + 1));
+      if (_avatarBytesCache.length > 20) _avatarBytesCache.clear();
+      _avatarBytesCache[dataUrl] = bytes;
+      return bytes;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Widget _avatar(_Kind kind, double size, {String? role, String? avatar, String? agentNo}) {
+    // 个人头像优先(客服自己上传/管理后台更换), 没有才等级默认图; 历史消息按工号取当前头像
+    final custom = kind == _Kind.human
+        ? (agentNo != null ? _avatarByNo[agentNo] : null) ?? avatar
+        : null;
+    final bytes = _avatarBytes(custom);
+    // 最外圈白色描边 + 等级色内圈(照东东截图)
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
           shape: BoxShape.circle,
-          border: Border.all(
-              color: kind == _Kind.human && _roleKeyOf(role) == 'founder'
-                  ? const Color(0xFFE8A812)
-                  : cuteInk,
-              width: kind == _Kind.human && _roleKeyOf(role) == 'founder' ? 2.6 : 2)),
-      padding: const EdgeInsets.all(2),
-      child: ClipOval(
+          color: Colors.white,
+          border: Border.all(color: Colors.white, width: size * 0.07),
+          boxShadow: const [BoxShadow(color: Color(0x22000000), blurRadius: 4, offset: Offset(0, 1))]),
+      child: Container(
+        decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(
+                color: kind == _Kind.human ? _plateColorOf(role) : cuteInk,
+                width: kind == _Kind.human ? size * 0.07 : 2)),
+        child: ClipOval(
           child: Container(
               color: Colors.white,
-              child: Image.asset(
-                  kind == _Kind.human
-                      ? _humanAvatarOf(role)
-                      : 'assets/cs_xiaome_avatar.png',
-                  fit: BoxFit.contain))),
+              child: bytes != null
+                  ? Image.memory(bytes, fit: BoxFit.cover, gaplessPlayback: true)
+                  : Image.asset(
+                      kind == _Kind.human
+                          ? _humanAvatarOf(role)
+                          : 'assets/cs_xiaome_avatar.png',
+                      fit: BoxFit.cover)))),
     );
   }
 
-  // 等级名牌: 七级均显示, 颜色按等级递进
+  // 等级名牌: 头像下方等级色纯色胶囊白字(照东东截图一对一)
   Color _plateColorOf(String? role) => const {
-        'founder': Color(0xFFD97706),
+        'founder': Color(0xFFE8A812),
         'director': Color(0xFF1E3A5F),
         'chief': Color(0xFFFB7185),
         'supervisor': Color(0xFFA78BFA),
@@ -699,35 +746,26 @@ class _State extends State<CustomerServicePage> {
       }[_roleKeyOf(role)] ??
       cutePink;
 
-  Widget _avatarWithPlate(_Kind kind, double size, {String? role}) {
-    final showPlate = kind == _Kind.human; // 七级均有名牌(见习简名牌)
+  Widget _avatarWithPlate(_Kind kind, double size,
+      {String? role, String? avatar, String? agentNo}) {
+    final showPlate = kind == _Kind.human;
     if (!showPlate) return _avatar(kind, size, role: role);
     return Column(mainAxisSize: MainAxisSize.min, children: [
-      _avatar(kind, size, role: role),
-      const SizedBox(height: 3),
+      _avatar(kind, size, role: role, avatar: avatar, agentNo: agentNo),
+      const SizedBox(height: 4),
       Container(
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
+        padding: EdgeInsets.symmetric(
+            horizontal: size >= 50 ? 12 : 9, vertical: size >= 50 ? 3 : 2),
         decoration: BoxDecoration(
-            gradient: LinearGradient(colors: [
-              _plateColorOf(role),
-              Color.lerp(_plateColorOf(role), Colors.white, .38)!,
-              _plateColorOf(role),
-            ]),
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(
-                color: _roleKeyOf(role) == 'founder'
-                    ? const Color(0xFFFFD700)
-                    : _roleKeyOf(role) == 'director' || _roleKeyOf(role) == 'chief'
-                        ? const Color(0xFFE5C07B)
-                        : Colors.white,
-                width: _roleKeyOf(role) == 'founder' ? 2.2 : 1.6),
-            boxShadow: const [
-              BoxShadow(color: Color(0x33000000), blurRadius: 4, offset: Offset(0, 2))
-            ]),
+            color: _plateColorOf(role),
+            border: Border.all(color: Colors.white, width: 3),
+            boxShadow: const [BoxShadow(color: Color(0x22000000), blurRadius: 4, offset: Offset(0, 1))],
+            borderRadius: BorderRadius.circular(999)),
         child: Text(_roleLabelOf(role),
             style: TextStyle(
                 fontFamily: 'ZCOOLKuaiLe',
-                fontSize: size >= 50 ? 12 : 10,
+                fontSize: size >= 50 ? 12.5 : 10.5,
+                height: 1.15,
                 color: Colors.white)),
       ),
     ]);
@@ -805,7 +843,7 @@ class _State extends State<CustomerServicePage> {
                   borderRadius: BorderRadius.circular(24),
                   border: Border.all(color: cuteInk, width: 2.2)),
               child: Row(children: [
-                _avatarWithPlate(human && _agentNo != null ? _Kind.human : _Kind.bot, 54, role: _agentRole),
+                _avatarWithPlate(human && _agentNo != null ? _Kind.human : _Kind.bot, 54, role: _agentRole, avatar: _agentAvatar, agentNo: _agentNo),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -899,7 +937,7 @@ class _State extends State<CustomerServicePage> {
                         if (!m.mine) ...[
                           Padding(
                             padding: const EdgeInsets.only(right: 8, top: 2),
-                            child: _avatarWithPlate(m.kind, 38, role: m.agentRole),
+                            child: _avatarWithPlate(m.kind, 38, role: m.agentRole, avatar: m.agentAvatar, agentNo: m.agentNo),
                           ),
                         ],
                         Flexible(

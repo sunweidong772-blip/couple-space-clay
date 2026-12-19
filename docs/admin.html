@@ -237,7 +237,7 @@ async function unbanUser(i){const x=window._users[i];
 async function loadAgents(){try{
  const r=await rpc('admin_list_agents');window._agents=r.agents;
  $('agents').innerHTML='<tr><th>工号</th><th>姓名</th><th>权限</th><th>飞书绑定</th><th>后台密码</th><th>状态</th><th>在接/上限</th><th>累计会话</th><th>评分</th><th>最近活跃</th><th>操作</th></tr>'+
-  r.agents.map((a,i)=>`<tr><td><img src="cs-avatars/cs_avatar_${({founder:'founder',director:'director',chief:'chief',supervisor:'supervisor',senior_specialist:'senior_specialist',specialist:'specialist',agent:'agent',senior:'senior_specialist',gm:'founder'})[a.role]||'agent'}_v3.png" style="width:34px;height:34px;border-radius:50%;object-fit:contain;background:#fff;padding:2px;box-sizing:border-box;vertical-align:middle;margin-right:6px" alt=""> <b>${esc(a.agent_no)}</b></td><td>${esc(a.display_name)}</td><td>${({founder:'创始人',director:'总监',chief:'首席客服',supervisor:'主管',senior_specialist:'高级专员',specialist:'客服专员',agent:'见习客服',senior:'高级专员'})[a.role]||a.role}</td>
+  r.agents.map((a,i)=>`<tr><td><img src="${a.avatar_url?esc(a.avatar_url):'cs-avatars/cs_avatar_'+(({founder:'founder',director:'director',chief:'chief',supervisor:'supervisor',senior_specialist:'senior_specialist',specialist:'specialist',agent:'agent',senior:'senior_specialist',gm:'founder'})[a.role]||'agent')+'_v4.png?v='+(a.avatar_version||0)}" style="width:34px;height:34px;border-radius:50%;object-fit:cover;border:2px solid #fff;box-shadow:0 0 0 2px #cbd5e1;box-sizing:border-box;vertical-align:middle;margin-right:6px" alt=""> <b>${esc(a.agent_no)}</b></td><td>${esc(a.display_name)}</td><td>${({founder:'创始人',director:'总监',chief:'首席客服',supervisor:'主管',senior_specialist:'高级专员',specialist:'客服专员',agent:'见习客服',senior:'高级专员'})[a.role]||a.role}</td>
    <td>${a.feishu_open_id?'已绑定':'未绑定'+(a.has_bind_code?'（绑定码已生成）':'')}</td>
    <td>${a.has_password?'已设置':'未设置'}</td>
    <td>${a.status==='active'?({online:'在线接单',busy:'忙碌',offline:'下线'})[a.presence||'online']+(a.accepting?'':'·暂停接单'):'已停用'}</td>
@@ -245,12 +245,31 @@ async function loadAgents(){try{
    <td>${a.rating_count?('★'+a.avg_rating+'（'+a.rating_count+'评）'):'—'}</td>
    <td>${(a.last_seen_at||'').slice(0,16).replace('T',' ')||'—'}</td>
    <td style="white-space:nowrap"><button onclick="editAgent(${i})">编辑</button>
-   <button onclick="genBindCode(${i})" style="background:#3fa97c">生成绑定码</button></td></tr>`).join('');
+   <button onclick="genBindCode(${i})" style="background:#3fa97c">生成绑定码</button>
+   <button onclick="changeAgentAvatar(${i})" style="background:#7c5cd6">换头像</button>${a.avatar_url?`<button onclick="resetAgentAvatar(${i})" style="background:#94a3b8">恢复默认头像</button>`:''}</td></tr>`).join('');
  $('agentCandidates').innerHTML=r.candidates.length?'<p class="dim">未绑定候选（群里发过消息）：</p>'+r.candidates.map((c,i)=>
   `<p>${esc(c.feishu_open_id)} <span class="dim">${(c.last_seen_at||'').slice(0,16).replace('T',' ')} ${esc(c.last_text)}</span>
    <button onclick="fillCandidate(${i})">填入上方表单</button></p>`).join(''):'';
  window._candidates=r.candidates;
 }catch(e){$('agents').innerHTML='<tr><td>客服列表加载失败：'+esc(e.message)+'</td></tr>';}}
+function changeAgentAvatar(i){const a=window._agents[i];
+ const input=document.createElement('input');input.type='file';input.accept='image/*';
+ input.onchange=()=>{const f=input.files&&input.files[0];if(!f)return;
+  const img=new Image();img.onload=async()=>{const c=document.createElement('canvas');c.width=c.height=256;
+   const x=c.getContext('2d'),side=Math.min(img.width,img.height);
+   x.drawImage(img,(img.width-side)/2,(img.height-side)/2,side,side,0,0,256,256);
+   try{await rpc('admin_set_agent_avatar',{p_id:a.id,p_avatar:c.toDataURL('image/jpeg',.85)});
+    $('agentMsg').textContent='工号 '+a.agent_no+' 头像已更新，用户端、客服后台、客服 App 已同步';loadAgents();}
+   catch(e){$('agentMsg').textContent='换头像失败：'+e.message;}
+   URL.revokeObjectURL(img.src);};
+  img.onerror=()=>{$('agentMsg').textContent='图片读不了，换一张试试';};
+  img.src=URL.createObjectURL(f);};
+ input.click();}
+async function resetAgentAvatar(i){const a=window._agents[i];
+ if(!confirm('恢复工号 '+a.agent_no+' 的等级默认头像？'))return;
+ try{await rpc('admin_set_agent_avatar',{p_id:a.id,p_avatar:''});
+  $('agentMsg').textContent='工号 '+a.agent_no+' 已恢复默认头像';loadAgents();}
+ catch(e){$('agentMsg').textContent='恢复失败：'+e.message;}}
 function resetAgentForm(){$('agentId').value='';$('agentNo').value='';$('agentNo').disabled=false;
  $('agentName').value='';$('agentOpenId').value='';$('agentRole').value='agent';$('agentStatus').value='active';
  $('agentAccepting').checked=true;$('agentMax').value=5;$('agentNote').value='';$('agentPassword').value='';}

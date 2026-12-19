@@ -132,6 +132,13 @@ async function ensureRoles(){
 const roleOf = (a: any) => a?.role === "gm" ? "founder" : a?.role === "senior" ? "senior_specialist" : (a?.role || "agent");
 const snapOf = (a: any) => a ? { agent_id: a.id, agent_no: a.agent_no, agent_role: roleOf(a) } : { agent_id: null, agent_no: null, agent_role: null };
 const rankOf = (a:any) => ROLE_RANK[roleOf(a)] || 1;
+// 个人头像优先(自己上传/管理后台更换), 没有才用等级默认 v4; 版本号失效缓存
+const avatarOf = (a:any) => {
+  if(a?.avatar_url) return a.avatar_url.startsWith("data:") ? a.avatar_url
+    : a.avatar_url + (a.avatar_url.includes("?")?"&":"?") + "v=" + (a.avatar_version||0);
+  const d = ROLE_AVATAR[roleOf(a)] || ('cs-avatars/cs_avatar_'+roleOf(a)+'_v4.png');
+  return d.replace(/_v[23]\.png$/, '_v4.png');
+};
 const isManager = (a: any) => rankOf(a) >= 4; // 主管起
 const sameGroup = (a:any, otherId:string|null) => !!otherId && (AGENT_GROUP[otherId]||"default") === (a?.group_key||"default");
 // 七级权限(东东权限表): 查看含质检旁听(高级专员带教本组, 主管起全部)
@@ -881,8 +888,8 @@ return adm ? data.user : null;
 } catch (_) { return null; }
 }
 // ---------- 独立客服后台(网页/App共用): 工号+密码登录, 服务端权限校验 ----------
-const agentPublic = (a:any)=>a?{id:a.id,agentNo:a.agent_no,displayName:a.display_name,role:roleOf(a),roleLabel:ROLE_LABEL[roleOf(a)]||roleOf(a),avatar:ROLE_AVATAR[roleOf(a)]||('cs-avatars/cs_avatar_'+roleOf(a)+'_v3.png'),plate:ROLE_PLATE[roleOf(a)]||'',canManage:isManager(a),rank:rankOf(a),permissions:ROLE_PERMS[roleOf(a)]||{},compensationDays:ROLE_QUOTA[roleOf(a)]??null,plateColor:ROLE_COLOR[roleOf(a)]||'#64748b',groupKey:a.group_key||'default',presence:a.presence||"online",accepting:a.accepting,status:a.status,maxConcurrent:a.max_concurrent}:null;
-const rolesPublic=()=>ROLE_CONFIG.map((r:any)=>({key:r.role_key,label:r.label,rank:r.rank,avatar:r.avatar,plate:r.plate,plateColor:r.plate_color,canManage:!!r.can_manage,isFounder:!!r.is_founder,permissions:r.permissions||{},compensationDays:r.compensation_days}));
+const agentPublic = (a:any)=>a?{id:a.id,agentNo:a.agent_no,displayName:a.display_name,role:roleOf(a),roleLabel:ROLE_LABEL[roleOf(a)]||roleOf(a),avatar:avatarOf(a),avatarVersion:a.avatar_version||0,customAvatar:!!a.avatar_url,plate:ROLE_PLATE[roleOf(a)]||'',canManage:isManager(a),rank:rankOf(a),permissions:ROLE_PERMS[roleOf(a)]||{},compensationDays:ROLE_QUOTA[roleOf(a)]??null,plateColor:ROLE_COLOR[roleOf(a)]||'#64748b',groupKey:a.group_key||'default',presence:a.presence||"online",accepting:a.accepting,status:a.status,maxConcurrent:a.max_concurrent}:null;
+const rolesPublic=()=>ROLE_CONFIG.map((r:any)=>({key:r.role_key,label:r.label,rank:r.rank,avatar:String(r.avatar||'').replace(/_v[23]\.png$/,'_v4.png'),plate:r.plate,plateColor:r.plate_color,canManage:!!r.can_manage,isFounder:!!r.is_founder,permissions:r.permissions||{},compensationDays:r.compensation_days}));
 async function consoleAgent(req:Request){
  const token=(req.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"").trim();
  if(!token) return null;
@@ -929,6 +936,18 @@ async function handleConsole(req:Request,path:string):Promise<Response>{
   await db.from("support_agents").update({last_seen_at:new Date().toISOString()}).eq("id",me.id);
   return json({ok:true,presence:me.presence||"online",serviceHours:true});
  }
+ if(path==="/console/avatar"&&req.method==="POST"){
+  const avatar=String(b.avatar||"");
+  if(avatar && (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(avatar)||avatar.length>400000))
+    return json({error:"头像格式不对或太大了，请换一张图片再试"},400);
+  const {data:upd,error}=await db.from("support_agents").update({
+    avatar_url:avatar||null,avatar_version:(me.avatar_version||0)+1,
+    avatar_updated_at:new Date().toISOString(),updated_at:new Date().toISOString()})
+    .eq("id",me.id).select("*").single();
+  if(error) return json({error:"头像保存失败，请重试"},500);
+  await auditLog(me,"agent_avatar_change","agent",me.agent_no,{custom:!!avatar,version:upd.avatar_version});
+  return json({ok:true,agent:agentPublic(upd)});
+ }
  if(path==="/console/agents"){
   const all=await listAgents();
   const visible=all.filter((a:any)=>a.id===me.id||rankOf(a)>rankOf(me)||
@@ -959,7 +978,7 @@ async function handleConsole(req:Request,path:string):Promise<Response>{
   const {data:msgs}=await db.from("support_messages").select("id,sender,content,created_at,agent_id,agent_no,agent_role").eq("session_id",s.id).order("id").limit(500);
   const {data:note}=await db.from("support_customer_notes").select("*").eq("session_id",s.id).maybeSingle();
   const amap=new Map((await listAgents()).map((a:any)=>[a.id,a]));
-  return json({ok:true,session:{code:s.code,nickname:s.nickname,contact:s.contact,humanStatus:s.human_status,agentNo:s.agent_no,mine:s.assigned_agent_id===me.id,assignedAgentId:s.assigned_agent_id,canReply:canReplySession(me,s),canTakeover:canTakeoverSession(me,s),canTransfer:canTransferSession(me,s),canClose:canCloseSession(me,s),qualityView:s.human_status!=="closed"&&!!s.assigned_agent_id&&s.assigned_agent_id!==me.id,closedBy:s.closed_by,closedAt:s.closed_at,customerNote:{tags:note?.tags||[],remark:note?.remark||''},rating:s.rating,closedBy:s.closed_by,duration:durationText(s)},messages:(msgs??[]).map((m:any)=>({...m,agentNo:m.agent_no||amap.get(m.agent_id)?.agent_no||null,agentRole:m.agent_role||(amap.get(m.agent_id)?roleOf(amap.get(m.agent_id)):null)}))});
+  return json({ok:true,session:{code:s.code,nickname:s.nickname,contact:s.contact,humanStatus:s.human_status,agentNo:s.agent_no,mine:s.assigned_agent_id===me.id,assignedAgentId:s.assigned_agent_id,canReply:canReplySession(me,s),canTakeover:canTakeoverSession(me,s),canTransfer:canTransferSession(me,s),canClose:canCloseSession(me,s),qualityView:s.human_status!=="closed"&&!!s.assigned_agent_id&&s.assigned_agent_id!==me.id,closedBy:s.closed_by,closedAt:s.closed_at,customerNote:{tags:note?.tags||[],remark:note?.remark||''},rating:s.rating,closedBy:s.closed_by,duration:durationText(s)},messages:(msgs??[]).map((m:any)=>{const ma=amap.get(m.agent_id);return {...m,agentNo:m.agent_no||ma?.agent_no||null,agentRole:m.agent_role||(ma?roleOf(ma):null),agentAvatar:ma?avatarOf(ma):null,agentAvatarVersion:ma?.avatar_version||0};})});
  }
  if(path==="/console/reply"&&req.method==="POST"){
   const s=await sessByCode(b.code||""); if(!s) return json({error:"没找到会话"},404);
@@ -1290,11 +1309,21 @@ const agentMap = new Map((await listAgents()).map((a: any) => [a.id, a]));
 const msgs = (data ?? []).map((m: any) => {
   const a = m.agent_id ? agentMap.get(m.agent_id) : null;
   return { ...m, agentNo: m.agent_no || a?.agent_no || null,
-    agentRole: m.agent_role || (a ? roleOf(a) : null) };
+    agentRole: m.agent_role || (a ? roleOf(a) : null),
+    agentAvatar: a ? avatarOf(a) : null, agentAvatarVersion: a?.avatar_version || 0 };
 });
+// 历史消息头像同步: 本会话出现过的客服当前头像, 换头像后旧消息一起更新
+const agentAvatars: Record<string,any> = {};
+const { data: histAgents } = await (await getDb()).from("support_messages")
+  .select("agent_id").eq("session_id", sess.id).not("agent_id", "is", null).limit(500);
+const histIds = new Set((histAgents ?? []).map((x: any) => x.agent_id));
+if (sess.assigned_agent_id) histIds.add(sess.assigned_agent_id);
+for (const a of agentMap.values()) if (histIds.has(a.id)) agentAvatars[a.agent_no] =
+  { avatar: avatarOf(a), version: a.avatar_version || 0, role: roleOf(a) };
 return json({ ok: true, messages: msgs, feishuConfigured,
 humanStatus: sess.human_status || "bot", agentNo: sess.agent_no || null,
 agentName: curAgent?.display_name || null, agentRole: curAgent ? roleOf(curAgent) : null,
+agentAvatar: curAgent ? avatarOf(curAgent) : null, agentAvatarVersion: curAgent?.avatar_version || 0, agentAvatars,
 rating: sess.rating ?? null, queuePosition: await queueInfo(sess), duration: sess.human_status === "human" ? durationText(sess) : null});
 }
 
@@ -1304,7 +1333,7 @@ const sess = await getSession(clean(b.sessionCode, 20), clean(b.visitorSecret, 1
 if (!sess) return json({ error: "会话无效，请刷新重试"}, 401);
 if (sess.human_status === "human" && sess.agent_no) {
 const cur = await sessionAgent(sess);
-return json({ ok: true, agentNo: sess.agent_no, agentName: cur?.display_name || null, agentRole: cur ? roleOf(cur) : null, humanStatus: "human", feishuConfigured});
+return json({ ok: true, agentNo: sess.agent_no, agentName: cur?.display_name || null, agentRole: cur ? roleOf(cur) : null, agentAvatar: cur ? avatarOf(cur) : null, agentAvatarVersion: cur?.avatar_version || 0, humanStatus: "human", feishuConfigured});
 }
 const agent = await pickAgent();
 const db = await getDb();
@@ -1336,7 +1365,7 @@ content: online
 if (feishuConfigured) {
 await feishuNotify(`${atAgent(agent)} 【Aimely客服】有用户转人工啦（会话 ${sess.code}${agent ? "，已分配工号 "+agent.agent_no : "，待认领"}），请引用回复这条消息接待，结束时引用回复「结束对话」。`, sess.id);
 }
-return json({ ok: true, agentNo: agent?.agent_no || null, agentName: agent?.display_name || null, agentRole: agent ? roleOf(agent) : null, humanStatus: "human", feishuConfigured, queuePosition: agent ? null : await queueInfo({ ...sess, human_status: "human", assigned_agent_id: null }), offline: !agent && !(await anyOnlineAgent()), serviceHours: inServiceHours()});
+return json({ ok: true, agentNo: agent?.agent_no || null, agentName: agent?.display_name || null, agentRole: agent ? roleOf(agent) : null, agentAvatar: agent ? avatarOf(agent) : null, agentAvatarVersion: agent?.avatar_version || 0, humanStatus: "human", feishuConfigured, queuePosition: agent ? null : await queueInfo({ ...sess, human_status: "human", assigned_agent_id: null }), offline: !agent && !(await anyOnlineAgent()), serviceHours: inServiceHours()});
 }
 
 if (path === "/human/end" && req.method === "POST") {
