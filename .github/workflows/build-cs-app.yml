@@ -30,7 +30,7 @@ jobs:
           storePassword=$KEYSTORE_PASSWORD
           keyPassword=$KEY_PASSWORD
           keyAlias=$KEY_ALIAS
-          storeFile=app/release.jks
+          storeFile=release.jks
           EOF
       - name: build release apk
         working-directory: cs-app
