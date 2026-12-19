@@ -33,10 +33,11 @@ class AimelyPalette {
       return;
     }
     AimelyPalette.accent = accent;
-    accentLight = Color.lerp(accent, Colors.white, 0.28)!;
-    accentSoft = Color.lerp(accent, Colors.white, 0.84)!;
-    ink = Color.lerp(const Color(0xFF3E2A33), accent, 0.28)!;
-    sub = Color.lerp(const Color(0xFF8A6B78), accent, 0.38)!;
+    // 奶油风: 主色只做点缀, 柔色往奶油白靠, 文字描边统一柔和可可棕
+    accentLight = Color.lerp(accent, const Color(0xFFFFF3E2), 0.34)!;
+    accentSoft = Color.lerp(accent, const Color(0xFFFFF9F0), 0.86)!;
+    ink = Color.lerp(const Color(0xFF6B4A3A), accent, 0.16)!;
+    sub = Color.lerp(const Color(0xFFB08A72), accent, 0.24)!;
     _hueDelta = HSLColor.fromColor(accent).hue - 343;
   }
   /// 把默认配色里的一个颜色旋转到当前主题色系(官方主题原样返回)
@@ -47,6 +48,9 @@ class AimelyPalette {
   }
   static Color get deep => Color.lerp(accent, const Color(0xFF2A1A22), 0.38)!;
 }
+const cuteCream = Color(0xFFFFF9F0); // 奶油白
+const cuteCreamDeep = Color(0xFFF7E8D3); // 淡奶黄
+const cuteCocoa = Color(0xFF8A6A56); // 柔和可可棕描边
 Color get cuteInk => AimelyPalette.ink;
 Color get cuteSub => AimelyPalette.sub;
 Color get cutePink => AimelyPalette.accent;
@@ -64,6 +68,38 @@ Color get cuteGreenDeep => AimelyPalette.rotate(const Color(0xFF3FA97C));
 Color get cuteBlue => AimelyPalette.rotate(const Color(0xFF7CC7FF));
 Color get cuteBlueSoft => AimelyPalette.rotate(const Color(0xFFE1EFFF));
 Color get cuteBlueDeep => AimelyPalette.rotate(const Color(0xFF4A90D9));
+
+/// 奶油裱花波浪边: 一排圆润奶油滴落的波浪带(卡片顶边/背景上下沿/主题卡共用)
+class CreamWavePainter extends CustomPainter {
+  const CreamWavePainter({this.color = Colors.white, this.flip = false});
+  final Color color;
+  final bool flip;
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (flip) {
+      canvas.translate(0, size.height);
+      canvas.scale(1, -1);
+    }
+    const depths = [0.55, 0.95, 0.5, 0.8, 0.62, 1.0, 0.52, 0.85];
+    final path = Path()
+      ..moveTo(0, 0)
+      ..lineTo(size.width, 0)
+      ..lineTo(size.width, size.height * 0.32);
+    const seg = 30.0;
+    var i = 0;
+    for (var x = size.width; x > 0; x -= seg, i++) {
+      final nx = (x - seg).clamp(0.0, size.width);
+      path.quadraticBezierTo((x + nx) / 2,
+          size.height * depths[i % depths.length], nx, size.height * 0.32);
+    }
+    path.close();
+    canvas.drawPath(path, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(covariant CreamWavePainter old) =>
+      old.color != color || old.flip != flip;
+}
 
 /// 全局背景: 奶油粉渐变 + 柔光色块 + 云朵 + 小爱心
 class CuteBackground extends StatelessWidget {
@@ -83,8 +119,8 @@ class CuteBackground extends StatelessWidget {
                   ]
                 : [
                     AimelyPalette.bg,
-                    Color.lerp(AimelyPalette.bg, Colors.white, 0.45)!,
-                    Color.lerp(AimelyPalette.accentSoft, Colors.white, 0.35)!,
+                    cuteCream,
+                    Color.lerp(AimelyPalette.accentSoft, cuteCreamDeep, 0.45)!,
                   ],
             stops: const [0, 0.55, 1],
           ),
@@ -92,6 +128,22 @@ class CuteBackground extends StatelessWidget {
         child: Stack(
           children: [
             const Positioned.fill(child: CustomPaint(painter: _DecoPainter())),
+            if (!AimelyPalette.official) ...[
+              // 奶油裱花: 屏幕上沿滴落波浪 + 下沿奶盖波浪
+              Positioned(
+                top: 0, left: 0, right: 0, height: 26,
+                child: CustomPaint(
+                    painter: CreamWavePainter(
+                        color: Colors.white.withValues(alpha: 0.8))),
+              ),
+              Positioned(
+                bottom: 0, left: 0, right: 0, height: 24,
+                child: CustomPaint(
+                    painter: CreamWavePainter(
+                        color: Colors.white.withValues(alpha: 0.7),
+                        flip: true)),
+              ),
+            ],
             child,
           ],
         ),
@@ -120,6 +172,21 @@ class _DecoPainter extends CustomPainter {
 
     cloud(Offset(size.width - 70, 74), 1, 0.85);
     cloud(Offset(48, size.height * 0.52), 0.75, 0.5);
+    if (!AimelyPalette.official) {
+      // 云朵奶盖: 给云朵加一圈可可棕奶油旋纹
+      final swirl = Paint()
+        ..color = cuteCocoa.withValues(alpha: 0.20)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.4
+        ..strokeCap = StrokeCap.round;
+      canvas.drawArc(
+          Rect.fromCircle(
+              center: Offset(size.width - 82, 66), radius: 13),
+          0.4, 4.2, false, swirl);
+      canvas.drawArc(
+          Rect.fromCircle(center: Offset(40, size.height * 0.52 - 5), radius: 9),
+          0.4, 4.2, false, swirl);
+    }
     // 小爱心点缀
     void heart(Offset c, double s, Color col) {
       final path = Path()
@@ -149,29 +216,72 @@ class CuteCard extends StatelessWidget {
   final EdgeInsetsGeometry? padding;
   @override
   Widget build(BuildContext context) {
-    // 官方主题: 白卡就是白卡、彩卡原色(原始定版); 其他主题只轻染一层
-    final base = AimelyPalette.official
-        ? (color ?? Colors.white)
-        : Color.lerp(color ?? Colors.white, AimelyPalette.accentSoft,
-            color == null ? 0.18 : 0.16)!;
+    // 官方主题: 白卡就是白卡、彩卡原色(原始定版), 保持原样不动
+    if (AimelyPalette.official) {
+      final base = color ?? Colors.white;
+      final w = Container(
+        padding: padding ?? const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [base.withValues(alpha: 0.96), Color.lerp(base, Colors.white, 0.45)!],
+          ),
+          borderRadius: BorderRadius.circular(32),
+          border: Border.all(color: Colors.white, width: 2),
+          boxShadow: [
+            BoxShadow(
+                color: cutePink.withValues(alpha: 0.20),
+                blurRadius: 30,
+                offset: const Offset(0, 13)),
+          ],
+        ),
+        child: child,
+      );
+      if (onTap == null) return w;
+      return Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(32),
+          child: w,
+        ),
+      );
+    }
+    // 吉祥物主题奶油风: 卡片像奶油蛋糕层——奶油白打底轻染主色,
+    // 顶边一层奶油裱花波浪, 描边奶油白, 阴影带一点淡奶黄
+    final base = Color.lerp(
+        Color.lerp(color ?? Colors.white, cuteCream, 0.38)!,
+        AimelyPalette.accentSoft, 0.14)!;
     final w = Container(
-      padding: padding ?? const EdgeInsets.all(18),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [base.withValues(alpha: 0.96), Color.lerp(base, Colors.white, 0.45)!],
+          colors: [base.withValues(alpha: 0.97), Color.lerp(base, cuteCream, 0.55)!],
         ),
         borderRadius: BorderRadius.circular(32),
-        border: Border.all(color: Colors.white, width: 2),
+        border: Border.all(color: Colors.white, width: 2.5),
         boxShadow: [
           BoxShadow(
-              color: cutePink.withValues(alpha: 0.20),
+              color: Color.lerp(cutePink, cuteCreamDeep, 0.35)!
+                  .withValues(alpha: 0.30),
               blurRadius: 30,
               offset: const Offset(0, 13)),
         ],
       ),
-      child: child,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(30),
+        child: Stack(children: [
+          Positioned(
+            top: 0, left: 0, right: 0, height: 15,
+            child: CustomPaint(
+                painter: CreamWavePainter(
+                    color: Colors.white.withValues(alpha: 0.75))),
+          ),
+          Padding(padding: padding ?? const EdgeInsets.all(18), child: child),
+        ]),
+      ),
     );
     if (onTap == null) return w;
     return Material(
@@ -231,9 +341,22 @@ class CuteButton extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           decoration: BoxDecoration(
-            gradient: secondary
-                ? LinearGradient(colors: [Colors.white, cutePinkSoft])
-                : LinearGradient(colors: [cutePink2, cutePink]),
+            gradient: AimelyPalette.official
+                ? (secondary
+                    ? LinearGradient(colors: [Colors.white, cutePinkSoft])
+                    : LinearGradient(colors: [cutePink2, cutePink]))
+                // 奶油光泽: 顶部一层奶油白高光过渡到主色, 低饱和不腻
+                : (secondary
+                    ? LinearGradient(colors: [
+                        Colors.white,
+                        cuteCream,
+                        cutePinkSoft,
+                      ], stops: const [0, 0.45, 1])
+                    : LinearGradient(colors: [
+                        Color.lerp(cutePink2, Colors.white, 0.38)!,
+                        cutePink2,
+                        cutePink,
+                      ], stops: const [0, 0.42, 1])),
             borderRadius: BorderRadius.circular(999),
             border: Border.all(color: Colors.white, width: 2),
             boxShadow: [
