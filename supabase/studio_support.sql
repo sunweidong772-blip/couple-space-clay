@@ -490,3 +490,12 @@ revoke all on public.support_feishu_refs from anon, authenticated;
 grant all on public.support_feishu_refs to service_role;
 -- 创始人兜底接待: 只有他一个客服时必须能接单
 update public.support_agents set accepting = true where role in ('founder','gm');
+
+-- 历史消息身份快照: 每条真人消息保存发送时工号/等级, 会话结束交回小me后头像名牌不变
+alter table public.support_messages add column if not exists agent_no text;
+alter table public.support_messages add column if not exists agent_role text;
+update public.support_messages m
+set agent_no = a.agent_no,
+    agent_role = case when a.role = 'gm' then 'founder' else coalesce(a.role, 'agent') end
+from public.support_agents a
+where m.agent_id = a.id and (m.agent_no is null or m.agent_role is null);

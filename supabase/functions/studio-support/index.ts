@@ -105,6 +105,7 @@ return data;
 const ROLE_LABEL: Record<string,string> = { founder: "创始人", chief: "首席客服", director: "总监", supervisor: "主管", senior: "高级客服", agent: "客服" };
 const ROLE_RANK: Record<string,number> = { agent: 1, senior: 2, supervisor: 3, director: 4, chief: 5, founder: 6 };
 const roleOf = (a: any) => a?.role === "gm" ? "founder" : (a?.role || "agent");
+const snapOf = (a: any) => a ? { agent_id: a.id, agent_no: a.agent_no, agent_role: roleOf(a) } : { agent_id: null, agent_no: null, agent_role: null };
 const isManager = (a: any) => ROLE_RANK[roleOf(a)] >= 3; // 主管及以上可接入任意会话/工单
 const canAccessSession = (a: any, sess: any) =>
   !!a && (isManager(a) || !sess.assigned_agent_id || sess.assigned_agent_id === a.id);
@@ -202,7 +203,7 @@ await db.from("support_sessions").update({ assigned_agent_id: agent.id,
 agent_no: agent.agent_no, assigned_at: new Date().toISOString() }).eq("id", next.id);
 await db.from("support_messages").insert([
 { session_id: next.id, sender: "system", content: transferCopy(agent) },
-{ session_id: next.id, sender: "agent", agent_id: agent.id, content: welcomeOf(agent) },
+{ session_id: next.id, sender: "agent", ...snapOf(agent), content: welcomeOf(agent) },
 ]);
 if (feishuConfigured) await feishuNotify(`${atAgent(agent)} 排队会话 ${next.code} 已自动分配给你（${ROLE_LABEL[roleOf(agent)]}工号${agent.agent_no}），请引用回复用户消息接待。`, next.id);
 }
@@ -296,8 +297,9 @@ const db = await getDb();
 await db.from("support_sessions").update({
 human_status: "closed", closed_by: by, closed_at: new Date().toISOString(),
 }).eq("id", sess.id);
+const closingAgent = await sessionAgent(sess).catch(() => null);
 const inviteMsgs: any[] = [
-{ session_id: sess.id, sender: "agent", agent_id: sess.assigned_agent_id || null,
+{ session_id: sess.id, sender: "agent", ...snapOf(closingAgent),
   content: REVIEW_INVITE },
 ];
 if (durationText(sess)) inviteMsgs.push({ session_id: sess.id, sender: "system",
@@ -552,7 +554,7 @@ closed_by: null, closed_at: null,
 await db2.from("support_messages").insert([
 { session_id: sess.id, sender: "system",
   content: transferCopy(senderAgent) },
-{ session_id: sess.id, sender: "agent", agent_id: senderAgent.id,
+{ session_id: sess.id, sender: "agent", ...snapOf(senderAgent),
   content: prevAgent ? TAKEOVER_APOLOGY : welcomeOf(senderAgent) },
 ]);
 if (feishuConfigured) await feishuSend(`${atAgent(senderAgent)} 会话 ${sess.code} 已由${ROLE_LABEL[roleOf(senderAgent)]}工号 ${senderAgent.agent_no} 接入${prevNo && prevNo !== senderAgent.agent_no ? "（原工号 "+prevNo+"）" : ""}，引用回复用户消息即可接待。`).catch(() => {});
@@ -584,7 +586,7 @@ assigned_at: new Date().toISOString(), closed_by: null, closed_at: null,
 await db3.from("support_messages").insert([
 { session_id: sess.id, sender: "system",
   content: transferCopy(target) },
-{ session_id: sess.id, sender: "agent", agent_id: target.id, content: TAKEOVER_APOLOGY },
+{ session_id: sess.id, sender: "agent", ...snapOf(target), content: TAKEOVER_APOLOGY },
 ]);
 if (feishuConfigured) await feishuSend(`${atAgent(target)} 会话 ${sess.code} 已转接给你（${ROLE_LABEL[roleOf(target)]}工号 ${target.agent_no}），请引用回复用户消息接待。`).catch(() => {});
 return json({ ok: true, matched: true, transferred: true, agentNo: target.agent_no});
@@ -634,7 +636,7 @@ reply = maskSensitive(reply).text;
 const { error: insErr } = await (await getDb()).from("support_messages").insert({
 session_id: sess.id, sender: "agent", content: reply.slice(0, 1000),
 feishu_message_id: ev.message.message_id || null,
-agent_id: senderAgent?.id || sess.assigned_agent_id || null,
+...(senderAgent ? snapOf(senderAgent) : { agent_id: sess.assigned_agent_id || null, agent_no: sess.agent_no || null, agent_role: null }),
 });
 if (insErr) return json({ ok: true, matched: true, deduped: true}); // 唯一索引拦并发重试
 await (await getDb()).from("support_sessions").update({ last_agent_at: new Date().toISOString()}).eq("id", sess.id);
@@ -851,10 +853,16 @@ if (!sess) return json({ error: "会话无效"}, 401);
 sess = await checkHumanTimeout(sess);
 const after = Math.max(0, parseInt(u.searchParams.get("after") || "0") || 0);
 const { data} = await (await getDb()).from("support_messages")
-.select("id,sender,content,created_at")
+.select("id,sender,content,created_at,agent_id,agent_no,agent_role")
 .eq("session_id", sess.id).gt("id", after).order("id").limit(100);
 const curAgent = await sessionAgent(sess);
-return json({ ok: true, messages: data?? [], feishuConfigured,
+const agentMap = new Map((await listAgents()).map((a: any) => [a.id, a]));
+const msgs = (data ?? []).map((m: any) => {
+  const a = m.agent_id ? agentMap.get(m.agent_id) : null;
+  return { ...m, agentNo: m.agent_no || a?.agent_no || null,
+    agentRole: m.agent_role || (a ? roleOf(a) : null) };
+});
+return json({ ok: true, messages: msgs, feishuConfigured,
 humanStatus: sess.human_status || "bot", agentNo: sess.agent_no || null,
 agentName: curAgent?.display_name || null, agentRole: curAgent ? roleOf(curAgent) : null,
 rating: sess.rating ?? null, queuePosition: await queueInfo(sess), duration: sess.human_status === "human" ? durationText(sess) : null});
@@ -882,7 +890,7 @@ await db.from("support_agents").update({ last_assigned_at: new Date().toISOStrin
 await db.from("support_messages").insert([
 { session_id: sess.id, sender: "system",
   content: transferCopy(agent) },
-{ session_id: sess.id, sender: "agent", agent_id: agent.id,
+{ session_id: sess.id, sender: "agent", ...snapOf(agent),
   content: welcomeOf(agent) },
 ]);
 } else {
