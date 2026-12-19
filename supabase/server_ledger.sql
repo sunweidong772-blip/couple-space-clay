@@ -190,8 +190,8 @@ returns jsonb language plpgsql security definer set search_path = public as $$
 declare uid uuid := auth.uid(); a public.user_assets; price int; bal int;
 begin
   if uid is null then raise exception 'NOT_LOGGED_IN'; end if;
-  price := case p_kind when 'makeup' then 50 when 'lottery' then 200
-                       when 'month' then 520 else null end;
+  price := case p_kind when 'makeup' then 50
+                       when 'month' then 520 else null end; -- lottery 已下线: 抽奖直接50积分, 不再兑换次数
   if price is null then raise exception 'KIND_INVALID'; end if;
   if exists (select 1 from public.points_ledger
              where user_id = uid and idem_key = p_idem) then
@@ -202,8 +202,6 @@ begin
   bal := public._ledger(uid, -price, 'exchange-' || p_kind, p_idem);
   if p_kind = 'makeup' then
     update public.user_assets set makeup_cards = makeup_cards + 1 where user_id = uid;
-  elsif p_kind = 'lottery' then
-    update public.user_assets set lottery_tickets = lottery_tickets + 1 where user_id = uid;
   elsif p_kind = 'month' then
     insert into public.couple_members(couple_code, plan, member_until)
       values (p_couple_code, 'month', now() + interval '30 days')

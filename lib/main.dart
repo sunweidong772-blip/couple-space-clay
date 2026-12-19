@@ -688,7 +688,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   // ---- Aimely Plus / 365双人打卡 / 积分 ----
   int points = 0;
   int makeupCards = 0;
-  int lotteryTickets = 0; // 积分兑换的抽奖次数
+  int lotteryTickets = 0; // 已有抽奖次数(任务/活动发放, 抽奖时优先使用)
   int monthCardQuals = 0; // 历史字段, 保留兼容旧数据
   String memberPlan = ''; // ''=普通用户; month/quarter/year
   DateTime? memberUntil;
@@ -832,7 +832,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners(); save();
     return '补签成功';
   }
-  /// 积分兑换: 50分=补签卡 / 200分=抽奖次数 / 520分=Aimely Plus 30天。
+  /// 积分兑换: 50分=补签卡 / 520分=Aimely Plus 30天。抽奖直接50积分一次, 不再兑换抽奖次数。
   String exchangePoints(String kind) {
     switch (kind) {
       case 'makeup':
@@ -841,12 +841,6 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         makeupCards++;
         notifyListeners(); save();
         return '兑换成功, 补签卡 +1 (现有 $makeupCards 张)';
-      case 'lottery':
-        if (points < 200) return '积分不够200';
-        points -= 200;
-        lotteryTickets++;
-        notifyListeners(); save();
-        return '兑换成功，抽奖次数 +1（现有 $lotteryTickets 次）';
       case 'month':
         if (points < 520) return '积分不够520';
         points -= 520;
@@ -1974,9 +1968,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       }
       return kind == 'makeup'
           ? '兑换成功，补签卡 +1'
-          : kind == 'lottery'
-              ? '兑换成功，抽奖次数 +1'
-              : '兑换成功，Aimely Plus 已开通 30 天';
+          : '兑换成功，Aimely Plus 已开通 30 天';
     } catch (e) {
       return _serverErr(e);
     }
@@ -5289,8 +5281,6 @@ class DiscoverPage extends StatelessWidget {
                     const SizedBox(height: 12),
                     _exchange(context, '补签卡 ×1', '50 积分 · 立即到账',
                         () => s.exchangeServer('makeup').then((m) { if (context.mounted) toast(context, m); })),
-                    _exchange(context, '抽奖次数 ×1', '200 积分 · 在积分抽奖中使用',
-                        () => s.exchangeServer('lottery').then((m) { if (context.mounted) toast(context, m); })),
                     _exchange(context, 'Aimely Plus 30天', '520 积分 · 兑换后立即开通，两个人一起生效',
                         () => s.exchangeServer('month').then((m) { if (context.mounted) toast(context, m); })),
                     Text('积分仅限 Aimely 内使用。',
@@ -8915,7 +8905,7 @@ class _LotteryPageState extends State<LotteryPage> {
               const SizedBox(height: 16),
               Text(
                 '规则：奖品为Aimely Plus 天数、补签卡或积分，抽中立即到账；Aimely Plus 天数两个人一起生效并同步给对方。'
-                '积分可通过每日双人打卡获得，抽奖次数可用200积分在打卡页兑换。'
+                '积分可通过每日双人打卡获得，每次抽奖直接消耗50积分；已有抽奖次数时优先使用。'
                 '积分仅限 Aimely 内使用。',
                 style: TextStyle(color: subInk, fontSize: 12, height: 1.6),
               ),
@@ -9314,8 +9304,6 @@ class CheckinPage extends StatelessWidget {
               const SizedBox(height: 12),
               _exchangeRow(context, '补签卡 ×1', '50 积分 · 立即到账，断签时补昨天',
                   () => s.exchangeServer('makeup').then((m) { if (context.mounted) toast(context, m); })),
-              _exchangeRow(context, '抽奖次数 ×1', '200 积分 · 在积分抽奖中使用',
-                  () => s.exchangeServer('lottery').then((m) { if (context.mounted) toast(context, m); })),
               _exchangeRow(context, 'Aimely Plus 30天', '520 积分 · 兑换后立即开通，两个人一起生效',
                   () => s.exchangeServer('month').then((m) { if (context.mounted) toast(context, m); })),
               const SizedBox(height: 4),
@@ -9331,7 +9319,7 @@ class CheckinPage extends StatelessWidget {
             const SizedBox(height: 14),
             Text(
               '双方每天都签到才计连续天数；断签可用补签卡、50积分或 Aimely Plus 免费补昨天。'
-              '积分可兑换补签卡、抽奖次数和 Aimely Plus。积分仅限 Aimely 内使用。',
+              '积分可兑换补签卡和 Aimely Plus，抽奖50积分一次。积分仅限 Aimely 内使用。',
               style: TextStyle(color: subInk, fontSize: 12, height: 1.6),
             ),
           ]);
@@ -9809,7 +9797,7 @@ clayCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   children: [
                     Text('积分兑换 · 当前 ${s.points} 积分',
                         style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
-                    Text('50分换补签卡 · 200分换抽奖次数 · 520分换 Aimely Plus 30天',
+                    Text('50分换补签卡 · 50分抽奖一次 · 520分换 Aimely Plus 30天',
                         style: TextStyle(color: subInk, fontSize: 12)),
                   ],
                 )),
