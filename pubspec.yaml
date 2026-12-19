@@ -1,7 +1,7 @@
 name: couple_space
 description: "情侣空间 — 公开使用的双人空间：定位轨迹、自动报备、点菜、心动日常、纪念日、一起看片同步。全局手绘贴纸风 UI。"
 publish_to: "none"
-version: 1.5.47+57
+version: 1.5.48+58
 
 environment:
   sdk: ^3.13.0
@@ -35,8 +35,6 @@ flutter:
   uses-material-design: true
   assets:
     - assets/icon.png
-    - assets/themes/
-    - assets/icons/
     - assets/cs_xiaome_avatar.png
     - assets/cs_human_avatar.png
     - assets/cs_avatar_agent.png

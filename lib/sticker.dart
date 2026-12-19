@@ -13,7 +13,6 @@ class AimelyPalette {
   // 改造后 accentSoft 铺满背景底部、白卡向粉色 lerp 45%、辅助色 variant
   // 全压到主题色相附近, 官方主题整页变粉雾 —— 这里恢复原始值。
   static bool official = true;
-  static String decor = ''; // 当前主题题材装饰 kind(官方主题为空)
   static Color accent = const Color(0xFFFF7D9C);
   static Color accentLight = const Color(0xFFFF8FAB);
   static Color accentSoft = const Color(0xFFFFE3EC);
@@ -21,9 +20,8 @@ class AimelyPalette {
   static Color ink = const Color(0xFF5B4350);
   static Color sub = const Color(0xFFB08D9C);
   static double _hueDelta = 0; // 相对默认奶油粉(色相约343°)的旋转角
-  static void apply({required Color accent, required Color bg, bool official = false, String decor = ''}) {
+  static void apply({required Color accent, required Color bg, bool official = false}) {
     AimelyPalette.official = official;
-    AimelyPalette.decor = official ? '' : decor;
     AimelyPalette.bg = bg;
     if (official) {
       AimelyPalette.accent = const Color(0xFFFF7D9C);
@@ -35,22 +33,20 @@ class AimelyPalette {
       return;
     }
     AimelyPalette.accent = accent;
-    // 手绘贴纸风: 主色低饱和, 文字描边统一柔和可可棕
     accentLight = Color.lerp(accent, Colors.white, 0.28)!;
     accentSoft = Color.lerp(accent, Colors.white, 0.84)!;
-    // 文字颜色/大小/粗细与官方主题完全一致, 换主题不改文字
-    ink = const Color(0xFF5B4350);
-    sub = const Color(0xFFB08D9C);
+    ink = Color.lerp(const Color(0xFF3E2A33), accent, 0.28)!;
+    sub = Color.lerp(const Color(0xFF8A6B78), accent, 0.38)!;
     _hueDelta = HSLColor.fromColor(accent).hue - 343;
   }
-  /// 辅助色固定官方彩色粉彩, 换主题不改(东东定版: 图标跟官方主题一样)。
-  /// 主题只换背景/卡片底色/按钮/导航选中态/装饰/吉祥物。
-  static Color rotate(Color base) => base;
+  /// 把默认配色里的一个颜色旋转到当前主题色系(官方主题原样返回)
+  static Color rotate(Color base) {
+    if (_hueDelta == 0) return base;
+    final h = HSLColor.fromColor(base);
+    return h.withHue((h.hue + _hueDelta) % 360).toColor();
+  }
   static Color get deep => Color.lerp(accent, const Color(0xFF2A1A22), 0.38)!;
 }
-const cuteCream = Color(0xFFFFF9F0); // 奶油白
-const cuteCreamDeep = Color(0xFFF7E8D3); // 淡奶黄
-const cuteCocoa = Color(0xFF8A6A56); // 柔和可可棕描边
 Color get cuteInk => AimelyPalette.ink;
 Color get cuteSub => AimelyPalette.sub;
 Color get cutePink => AimelyPalette.accent;
@@ -69,423 +65,6 @@ Color get cuteBlue => AimelyPalette.rotate(const Color(0xFF7CC7FF));
 Color get cuteBlueSoft => AimelyPalette.rotate(const Color(0xFFE1EFFF));
 Color get cuteBlueDeep => AimelyPalette.rotate(const Color(0xFF4A90D9));
 
-/// 效果图裁切的彩铅插画图标(assets/icons/), 首页/导航/状态格共用
-class IllustIcon extends StatelessWidget {
-  const IllustIcon(this.name, {super.key, this.size = 48});
-  final String name;
-  final double size;
-  @override
-  Widget build(BuildContext context) => Image.asset('assets/icons/$name.png',
-      width: size, height: size, fit: BoxFit.contain,
-      filterQuality: FilterQuality.medium);
-}
-
-/// 纸纹质感: 确定性伪随机细点+短笔触, 铺满背景模拟彩铅纸面
-class PaperTexturePainter extends CustomPainter {
-  const PaperTexturePainter();
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rnd = Random(42);
-    final dot = Paint()..color = cuteCocoa.withValues(alpha: 0.05);
-    final light = Paint()..color = Colors.white.withValues(alpha: 0.35);
-    for (var i = 0; i < 900; i++) {
-      final o = Offset(rnd.nextDouble() * size.width, rnd.nextDouble() * size.height);
-      canvas.drawCircle(o, rnd.nextDouble() * 1.3 + 0.4, i.isEven ? dot : light);
-    }
-    final stroke = Paint()
-      ..color = cuteCocoa.withValues(alpha: 0.045)
-      ..strokeWidth = 1.1
-      ..strokeCap = StrokeCap.round;
-    for (var i = 0; i < 260; i++) {
-      final o = Offset(rnd.nextDouble() * size.width, rnd.nextDouble() * size.height);
-      final a = rnd.nextDouble() * 0.9 - 0.45;
-      canvas.drawLine(o, o + Offset(7 * cos(a), 7 * sin(a)), stroke);
-    }
-  }
-  @override
-  bool shouldRepaint(covariant CustomPainter old) => false;
-}
-
-/// 奶油裱花波浪边: 一排圆润奶油滴落的波浪带(卡片顶边/背景上下沿/主题卡共用)
-class CreamWavePainter extends CustomPainter {
-  const CreamWavePainter({this.color = Colors.white, this.flip = false});
-  final Color color;
-  final bool flip;
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (flip) {
-      canvas.translate(0, size.height);
-      canvas.scale(1, -1);
-    }
-    const depths = [0.55, 0.95, 0.5, 0.8, 0.62, 1.0, 0.52, 0.85];
-    final path = Path()
-      ..moveTo(0, 0)
-      ..lineTo(size.width, 0)
-      ..lineTo(size.width, size.height * 0.32);
-    const seg = 30.0;
-    var i = 0;
-    for (var x = size.width; x > 0; x -= seg, i++) {
-      final nx = (x - seg).clamp(0.0, size.width);
-      path.quadraticBezierTo((x + nx) / 2,
-          size.height * depths[i % depths.length], nx, size.height * 0.32);
-    }
-    path.close();
-    canvas.drawPath(path, Paint()..color = color);
-  }
-
-  @override
-  bool shouldRepaint(covariant CreamWavePainter old) =>
-      old.color != color || old.flip != flip;
-}
-
-/// 每套主题的题材装饰(手绘彩铅感: 半透明叠色 + 可可棕双线描边模拟铅笔复线)。
-/// kind 由 Store.themeDecors 给出; 云朵小狗 cream=轻奶油, 其余各按题材。
-class ThemeDecorPainter extends CustomPainter {
-  const ThemeDecorPainter(this.kind, {this.strip = false});
-  final String kind;
-  final bool strip; // true=卡片/主题卡顶部一排小点缀; false=背景稀疏纹样
-
-  Color get _a => AimelyPalette.accent;
-  Color get _al => AimelyPalette.accentLight;
-  Paint _fill(Color c, [double alpha = 0.62]) =>
-      Paint()..color = c.withValues(alpha: alpha * 0.52);
-  Paint get _pencil => Paint()
-    ..color = cuteCocoa.withValues(alpha: 0.16)
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = 1.4
-    ..strokeCap = StrokeCap.round
-    ..strokeJoin = StrokeJoin.round;
-
-  void _shape(Canvas c, Path p, Color col, [double alpha = 0.62]) {
-    c.drawPath(p, _fill(col, alpha));
-    c.drawPath(p, _pencil);
-    c.save();
-    c.translate(0.8, 0.6); // 彩铅复线: 描边错位再描一遍
-    c.drawPath(p, _pencil..color = cuteCocoa.withValues(alpha: 0.08));
-    c.restore();
-  }
-
-  void _circle(Canvas c, Offset o, double r, Color col, [double alpha = 0.62]) {
-    final p = Path()..addOval(Rect.fromCircle(center: o, radius: r));
-    _shape(c, p, col, alpha);
-  }
-
-  void _leaf(Canvas c, Offset o, double s, double angle, Color col) {
-    c.save();
-    c.translate(o.dx, o.dy);
-    c.rotate(angle);
-    final p = Path()
-      ..moveTo(-s, 0)
-      ..quadraticBezierTo(0, -s * 0.72, s, 0)
-      ..quadraticBezierTo(0, s * 0.72, -s, 0)
-      ..close();
-    _shape(c, p, col, 0.55);
-    c.drawLine(Offset(-s * 0.8, 0), Offset(s * 0.8, 0), _pencil);
-    c.restore();
-  }
-
-  void _drop(Canvas c, Offset o, double s, Color col) {
-    final p = Path()
-      ..moveTo(o.dx, o.dy - s)
-      ..cubicTo(o.dx + s * 0.85, o.dy - s * 0.1, o.dx + s * 0.7,
-          o.dy + s * 0.85, o.dx, o.dy + s * 0.85)
-      ..cubicTo(o.dx - s * 0.7, o.dy + s * 0.85, o.dx - s * 0.85,
-          o.dy - s * 0.1, o.dx, o.dy - s)
-      ..close();
-    _shape(c, p, col, 0.7);
-    c.drawCircle(o + Offset(-s * 0.28, s * 0.25), s * 0.16,
-        _fill(Colors.white, 0.75));
-  }
-
-  void _bubble(Canvas c, Offset o, double s, Color col) {
-    c.drawCircle(o, s, _fill(col, 0.20));
-    c.drawCircle(o, s, _pencil..color = col.withValues(alpha: 0.55));
-    c.drawArc(Rect.fromCircle(center: o, radius: s * 0.62), -2.4, 1.5, false,
-        Paint()
-          ..color = Colors.white.withValues(alpha: 0.85)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2
-          ..strokeCap = StrokeCap.round);
-  }
-
-  void _star(Canvas c, Offset o, double s, Color col) {
-    final p = Path();
-    for (var i = 0; i < 10; i++) {
-      final r = i.isEven ? s : s * 0.45;
-      final a = -pi / 2 + i * pi / 5;
-      final pt = o + Offset(r * cos(a), r * sin(a));
-      i == 0 ? p.moveTo(pt.dx, pt.dy) : p.lineTo(pt.dx, pt.dy);
-    }
-    p.close();
-    _shape(c, p, col, 0.72);
-  }
-
-  void _petal(Canvas c, Offset o, double s, double angle, Color col) {
-    c.save();
-    c.translate(o.dx, o.dy);
-    c.rotate(angle);
-    final p = Path()
-      ..moveTo(0, -s)
-      ..quadraticBezierTo(s * 0.8, -s * 0.2, 0, s)
-      ..quadraticBezierTo(-s * 0.8, -s * 0.2, 0, -s)
-      ..close();
-    _shape(c, p, col, 0.6);
-    c.restore();
-  }
-
-  void _cloudPuff(Canvas c, Offset o, double s, Color col) {
-    _circle(c, o + Offset(-s * 0.55, s * 0.18), s * 0.55, col, 0.5);
-    _circle(c, o + Offset(0, -s * 0.22), s * 0.72, col, 0.5);
-    _circle(c, o + Offset(s * 0.58, s * 0.18), s * 0.52, col, 0.5);
-  }
-
-  /// 在 o 处画一个本套题材小元素(variant 0/1 两种元素交替)
-  void _motif(Canvas c, Offset o, double s, int variant) {
-    switch (kind) {
-      case 'cream': // 云朵小狗: 轻奶油云朵奶盖
-        _cloudPuff(c, o, s, Colors.white);
-        break;
-      case 'honey': // 蜂蜜滴落琥珀
-        variant == 0
-            ? _drop(c, o, s, const Color(0xFFE8A83E))
-            : _circle(c, o, s * 0.62, const Color(0xFFF2C063), 0.7);
-        break;
-      case 'strawberry': // 草莓果酱
-        if (variant == 0) {
-          final p = Path()
-            ..moveTo(o.dx, o.dy + s)
-            ..cubicTo(o.dx - s * 1.05, o.dy + s * 0.1, o.dx - s * 0.55,
-                o.dy - s * 0.85, o.dx, o.dy - s * 0.55)
-            ..cubicTo(o.dx + s * 0.55, o.dy - s * 0.85, o.dx + s * 1.05,
-                o.dy + s * 0.1, o.dx, o.dy + s)
-            ..close();
-          _shape(c, p, const Color(0xFFE86A7E), 0.72);
-          _leaf(c, o + Offset(0, -s * 0.72), s * 0.55, 0.2,
-              const Color(0xFF7BAE6A));
-        } else {
-          _drop(c, o, s * 0.85, const Color(0xFFE86A7E));
-        }
-        break;
-      case 'lemon': // 柠檬汽水气泡
-        variant == 0
-            ? _bubble(c, o, s * 0.85, const Color(0xFFD9AC45))
-            : _circle(c, o, s * 0.7, const Color(0xFFF2D06B), 0.65);
-        break;
-      case 'peach': // 蜜桃果冻
-        if (variant == 0) {
-          _circle(c, o, s * 0.85, const Color(0xFFF5B8C4), 0.62);
-          c.drawArc(Rect.fromCircle(center: o, radius: s * 0.85), -1.2, 2.0,
-              false, _pencil);
-          _leaf(c, o + Offset(s * 0.3, -s * 0.9), s * 0.5, -0.5,
-              const Color(0xFF8AB87A));
-        } else {
-          _bubble(c, o, s * 0.7, const Color(0xFFF09CA9));
-        }
-        break;
-      case 'matcha': // 抹茶茶室荷叶
-        variant == 0
-            ? _leaf(c, o, s * 1.05, 0.35, const Color(0xFF7BAE6A))
-            : _circle(c, o, s * 0.55, const Color(0xFFF5B8C4), 0.7);
-        break;
-      case 'grape': // 葡萄藤果园
-        if (variant == 0) {
-          for (final d in const [Offset(-0.45, -0.35), Offset(0.45, -0.35),
-              Offset(0, 0.15), Offset(-0.4, 0.55), Offset(0.4, 0.55),
-              Offset(0, 0.95)]) {
-            _circle(c, o + d * s, s * 0.42, const Color(0xFF9B86C9), 0.66);
-          }
-          _leaf(c, o + Offset(s * 0.35, -s * 0.95), s * 0.6, -0.4,
-              const Color(0xFF7BAE6A));
-        } else {
-          _leaf(c, o, s * 0.95, 0.7, const Color(0xFF8AB87A));
-        }
-        break;
-      case 'snow': // 冰雪雪糕
-        if (variant == 0) {
-          for (var i = 0; i < 6; i++) {
-            final a = i * pi / 3;
-            c.drawLine(o, o + Offset(s * cos(a), s * sin(a)),
-                _pencil..color = const Color(0xFF74A9C9).withValues(alpha: 0.65)
-                  ..strokeWidth = 2);
-          }
-          _circle(c, o, s * 0.24, Colors.white, 0.85);
-        } else {
-          _circle(c, o, s * 0.62, Colors.white, 0.8);
-        }
-        break;
-      case 'orange': // 橘子果园阳光
-        if (variant == 0) {
-          _circle(c, o, s * 0.85, const Color(0xFFF09A55), 0.68);
-          _leaf(c, o + Offset(s * 0.3, -s * 0.9), s * 0.52, -0.5,
-              const Color(0xFF7BAE6A));
-        } else {
-          _circle(c, o, s * 0.55, const Color(0xFFF2C063), 0.75);
-          for (var i = 0; i < 8; i++) {
-            final a = i * pi / 4;
-            c.drawLine(o + Offset(s * 0.72 * cos(a), s * 0.72 * sin(a)),
-                o + Offset(s * 1.0 * cos(a), s * 1.0 * sin(a)),
-                _pencil..color = const Color(0xFFE59A55).withValues(alpha: 0.6)
-                  ..strokeWidth = 2.2);
-          }
-        }
-        break;
-      case 'bamboo': // 竹林竹叶
-        _leaf(c, o, s * 1.15, variant == 0 ? 0.65 : -0.45,
-            const Color(0xFF7D9B6A));
-        break;
-      case 'sakura': // 樱花飘落
-        _petal(c, o, s * 0.9, variant == 0 ? 0.6 : -0.8,
-            const Color(0xFFF5B8D0));
-        break;
-      case 'cheese': // 奶酪烘焙房
-        if (variant == 0) {
-          final p = Path()
-            ..moveTo(o.dx - s, o.dy + s * 0.65)
-            ..lineTo(o.dx + s, o.dy + s * 0.65)
-            ..lineTo(o.dx + s * 0.25, o.dy - s * 0.8)
-            ..close();
-          _shape(c, p, const Color(0xFFF2C063), 0.75);
-          _circle(c, o + Offset(-s * 0.25, s * 0.3), s * 0.2,
-              const Color(0xFFE0B363), 0.8);
-          _circle(c, o + Offset(s * 0.45, s * 0.35), s * 0.15,
-              const Color(0xFFE0B363), 0.8);
-        } else {
-          _star(c, o, s * 0.7, const Color(0xFFF2C063));
-        }
-        break;
-      case 'starwhale': // 浅色星空海洋
-        if (variant == 0) {
-          _star(c, o, s * 0.85, const Color(0xFFF2D06B));
-        } else {
-          c.drawArc(Rect.fromCircle(center: o, radius: s * 0.9), 0.15, 2.2,
-              false,
-              _pencil..color = const Color(0xFF819EC9).withValues(alpha: 0.6)
-                ..strokeWidth = 2.4);
-          c.drawArc(Rect.fromCircle(center: o + Offset(0, s * 0.55),
-              radius: s * 0.7), 0.15, 2.2, false,
-              _pencil..color = const Color(0xFFA9C4DE).withValues(alpha: 0.55)
-                ..strokeWidth = 2.2);
-        }
-        break;
-      case 'maple': // 秋日枫叶
-        if (variant == 0) {
-          final p = Path();
-          const pts = [Offset(0, -1), Offset(0.28, -0.45), Offset(0.85, -0.6),
-            Offset(0.5, -0.05), Offset(0.95, 0.25), Offset(0.38, 0.4),
-            Offset(0.45, 0.95), Offset(0.1, 0.62), Offset(-0.1, 0.62),
-            Offset(-0.45, 0.95), Offset(-0.38, 0.4), Offset(-0.95, 0.25),
-            Offset(-0.5, -0.05), Offset(-0.85, -0.6), Offset(-0.28, -0.45)];
-          for (var i = 0; i < pts.length; i++) {
-            final pt = o + pts[i] * s;
-            i == 0 ? p.moveTo(pt.dx, pt.dy) : p.lineTo(pt.dx, pt.dy);
-          }
-          p.close();
-          _shape(c, p, const Color(0xFFD98C5F), 0.68);
-        } else {
-          _leaf(c, o, s * 0.95, 0.9, const Color(0xFFE0B363));
-        }
-        break;
-      case 'milktea': // 奶茶店珍珠
-        if (variant == 0) {
-          _circle(c, o, s * 0.62, const Color(0xFF8A6A56), 0.78);
-          c.drawCircle(o + Offset(-s * 0.22, -s * 0.22), s * 0.16,
-              _fill(Colors.white, 0.8));
-        } else {
-          _bubble(c, o, s * 0.72, const Color(0xFFCBA887));
-        }
-        break;
-      case 'cotton': // 棉花糖云朵
-        _cloudPuff(c, o, s, variant == 0
-            ? const Color(0xFFF5C8DE) : const Color(0xFFD8C8F0));
-        break;
-      case 'blueberry': // 蓝莓果酱
-        if (variant == 0) {
-          _circle(c, o, s * 0.8, const Color(0xFF8E95C9), 0.7);
-          _star(c, o + Offset(0, -s * 0.35), s * 0.3,
-              const Color(0xFF6E76B8));
-        } else {
-          _drop(c, o, s * 0.85, const Color(0xFF8E95C9));
-        }
-        break;
-      case 'mango': // 芒果冰沙
-        variant == 0
-            ? _circle(c, o, s * 0.82, const Color(0xFFF2B84B), 0.68)
-            : _bubble(c, o, s * 0.72, const Color(0xFFECB356));
-        break;
-      case 'seal': // 冰淇淋气泡
-        if (variant == 0) {
-          _circle(c, o + Offset(0, -s * 0.3), s * 0.72,
-              const Color(0xFFF5C8DE), 0.72);
-          final cone = Path()
-            ..moveTo(o.dx - s * 0.55, o.dy + s * 0.15)
-            ..lineTo(o.dx + s * 0.55, o.dy + s * 0.15)
-            ..lineTo(o.dx, o.dy + s * 1.05)
-            ..close();
-          _shape(c, cone, const Color(0xFFE0B887), 0.72);
-        } else {
-          _bubble(c, o, s * 0.75, const Color(0xFF8FC2BA));
-        }
-        break;
-      case 'mint': // 薄荷云纹
-        if (variant == 0) {
-          c.drawArc(Rect.fromCircle(center: o, radius: s * 0.85), 0.3, 4.6,
-              false,
-              _pencil..color = const Color(0xFF72B9A2).withValues(alpha: 0.6)
-                ..strokeWidth = 2.4);
-          c.drawArc(Rect.fromCircle(center: o, radius: s * 0.45), 0.3, 4.6,
-              false,
-              _pencil..color = const Color(0xFF9AD0BE).withValues(alpha: 0.55)
-                ..strokeWidth = 2.2);
-        } else {
-          _leaf(c, o, s * 0.85, 0.5, const Color(0xFF72B9A2));
-        }
-        break;
-      default:
-        _star(c, o, s * 0.8, _al);
-    }
-  }
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (kind.isEmpty) return;
-    if (strip) {
-      // 卡片顶部一排稀疏小点缀, 不整圈围边
-      final n = (size.width / 120).floor().clamp(2, 5);
-      for (var i = 0; i < n; i++) {
-        final x = size.width * (i + 0.5) / n;
-        _motif(canvas, Offset(x, size.height * 0.55), 5.0, i % 2);
-      }
-      return;
-    }
-    // 背景稀疏纹样: 只在四周边缘, 不挡内容
-    final spots = <(double, double, double)>[
-      (0.07, 0.09, 8), (0.93, 0.14, 7), (0.05, 0.45, 6),
-      (0.95, 0.52, 8), (0.08, 0.78, 7), (0.92, 0.84, 7),
-    ];
-    for (var i = 0; i < spots.length; i++) {
-      final (fx, fy, s) = spots[i];
-      _motif(canvas, Offset(size.width * fx, size.height * fy), s, i % 2);
-    }
-    // 草莓小兔额外: 左下角一小块格纹野餐布
-    if (kind == 'strawberry') {
-      final cell = 13.0;
-      for (var r = 0; r < 3; r++) {
-        for (var col = 0; col < 4; col++) {
-          if ((r + col).isEven) continue;
-          canvas.drawRect(
-              Rect.fromLTWH(6 + col * cell, size.height - 52 + r * cell,
-                  cell, cell),
-              _fill(const Color(0xFFE86A7E), 0.20));
-        }
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant ThemeDecorPainter old) =>
-      old.kind != kind || old.strip != strip;
-}
-
 /// 全局背景: 奶油粉渐变 + 柔光色块 + 云朵 + 小爱心
 class CuteBackground extends StatelessWidget {
   const CuteBackground({super.key, required this.child});
@@ -502,23 +81,17 @@ class CuteBackground extends StatelessWidget {
                     Color(0xFFFFF9F1),
                     Color(0xFFFFF6FB),
                   ]
-                : AimelyPalette.decor == 'cream'
-                    ? [AimelyPalette.bg, cuteCream,
-                        Color.lerp(AimelyPalette.accentSoft, cuteCreamDeep, 0.45)!]
-                    : [AimelyPalette.bg,
-                        Color.lerp(AimelyPalette.bg, Colors.white, 0.45)!,
-                        Color.lerp(AimelyPalette.accentSoft, Colors.white, 0.35)!],
+                : [
+                    AimelyPalette.bg,
+                    Color.lerp(AimelyPalette.bg, Colors.white, 0.45)!,
+                    Color.lerp(AimelyPalette.accentSoft, Colors.white, 0.35)!,
+                  ],
             stops: const [0, 0.55, 1],
           ),
         ),
         child: Stack(
           children: [
-            const Positioned.fill(child: CustomPaint(painter: PaperTexturePainter())),
             const Positioned.fill(child: CustomPaint(painter: _DecoPainter())),
-            if (!AimelyPalette.official)
-              Positioned.fill(
-                  child: CustomPaint(
-                      painter: ThemeDecorPainter(AimelyPalette.decor))),
             child,
           ],
         ),
@@ -547,21 +120,6 @@ class _DecoPainter extends CustomPainter {
 
     cloud(Offset(size.width - 70, 74), 1, 0.85);
     cloud(Offset(48, size.height * 0.52), 0.75, 0.5);
-    if (AimelyPalette.decor == 'cream') {
-      // 只有云朵小狗: 云朵奶盖旋纹
-      final swirl = Paint()
-        ..color = cuteCocoa.withValues(alpha: 0.14)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.4
-        ..strokeCap = StrokeCap.round;
-      canvas.drawArc(
-          Rect.fromCircle(
-              center: Offset(size.width - 82, 66), radius: 13),
-          0.4, 4.2, false, swirl);
-      canvas.drawArc(
-          Rect.fromCircle(center: Offset(40, size.height * 0.52 - 5), radius: 9),
-          0.4, 4.2, false, swirl);
-    }
     // 小爱心点缀
     void heart(Offset c, double s, Color col) {
       final path = Path()
@@ -591,81 +149,29 @@ class CuteCard extends StatelessWidget {
   final EdgeInsetsGeometry? padding;
   @override
   Widget build(BuildContext context) {
-    // 官方主题: 白卡就是白卡、彩卡原色(原始定版), 保持原样不动
-    if (AimelyPalette.official) {
-      final base = color ?? Colors.white;
-      final w = Container(
-        padding: padding ?? const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [base.withValues(alpha: 0.96), Color.lerp(base, Colors.white, 0.45)!],
-          ),
-          borderRadius: BorderRadius.circular(32),
-          border: Border.all(color: cuteCocoa.withValues(alpha: 0.38), width: 1.6),
-          boxShadow: [
-            BoxShadow(
-                color: cutePink.withValues(alpha: 0.16),
-                blurRadius: 30,
-                offset: const Offset(0, 13)),
-          ],
-        ),
-        child: child,
-      );
-      if (onTap == null) return w;
-      return Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(32),
-          child: w,
-        ),
-      );
-    }
-    // 吉祥物主题手绘风: 卡片轻染主色, 顶部一排本套题材小点缀(云朵小狗为细奶盖),
-    // 柔和细描边; 不做整圈厚边框
-    final isCream = AimelyPalette.decor == 'cream';
-    final base = Color.lerp(
-        Color.lerp(color ?? Colors.white, cuteCream, isCream ? 0.38 : 0.12)!,
-        AimelyPalette.accentSoft, 0.14)!;
+    // 官方主题: 白卡就是白卡、彩卡原色(原始定版); 其他主题只轻染一层
+    final base = AimelyPalette.official
+        ? (color ?? Colors.white)
+        : Color.lerp(color ?? Colors.white, AimelyPalette.accentSoft,
+            color == null ? 0.18 : 0.16)!;
     final w = Container(
+      padding: padding ?? const EdgeInsets.all(18),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [base.withValues(alpha: 0.97),
-            Color.lerp(base, isCream ? cuteCream : Colors.white, 0.5)!],
+          colors: [base.withValues(alpha: 0.96), Color.lerp(base, Colors.white, 0.45)!],
         ),
         borderRadius: BorderRadius.circular(32),
-        border: Border.all(color: cuteCocoa.withValues(alpha: 0.38), width: 1.6),
+        border: Border.all(color: Colors.white, width: 2),
         boxShadow: [
           BoxShadow(
-              color: cutePink.withValues(alpha: 0.18),
+              color: cutePink.withValues(alpha: 0.20),
               blurRadius: 30,
               offset: const Offset(0, 13)),
         ],
       ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(30),
-        child: Stack(children: [
-          if (isCream)
-            Positioned(
-              top: 0, left: 0, right: 0, height: 9,
-              child: CustomPaint(
-                  painter: CreamWavePainter(
-                      color: Colors.white.withValues(alpha: 0.55))),
-            )
-          else
-            Positioned(
-              top: 1, left: 10, right: 10, height: 17,
-              child: CustomPaint(
-                  painter: ThemeDecorPainter(AimelyPalette.decor,
-                      strip: true)),
-            ),
-          Padding(padding: padding ?? const EdgeInsets.all(18), child: child),
-        ]),
-      ),
+      child: child,
     );
     if (onTap == null) return w;
     return Material(
@@ -725,24 +231,11 @@ class CuteButton extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           decoration: BoxDecoration(
-            gradient: AimelyPalette.decor == 'cream'
-                // 只有云朵小狗轻奶油: 按钮带奶油光泽, 低饱和不腻
-                ? (secondary
-                    ? LinearGradient(colors: [
-                        Colors.white,
-                        cuteCream,
-                        cutePinkSoft,
-                      ], stops: const [0, 0.45, 1])
-                    : LinearGradient(colors: [
-                        Color.lerp(cutePink2, Colors.white, 0.38)!,
-                        cutePink2,
-                        cutePink,
-                      ], stops: const [0, 0.42, 1]))
-                : (secondary
-                    ? LinearGradient(colors: [Colors.white, cutePinkSoft])
-                    : LinearGradient(colors: [cutePink2, cutePink])),
+            gradient: secondary
+                ? LinearGradient(colors: [Colors.white, cutePinkSoft])
+                : LinearGradient(colors: [cutePink2, cutePink]),
             borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: cuteCocoa.withValues(alpha: 0.35), width: 1.5),
+            border: Border.all(color: Colors.white, width: 2),
             boxShadow: [
               BoxShadow(
                   color: cutePink.withValues(alpha: secondary ? 0.18 : 0.42),
@@ -807,7 +300,7 @@ class CuteSwitch extends StatelessWidget {
                 ? LinearGradient(colors: [cutePink2, cutePink])
                 : LinearGradient(colors: [cutePinkSoft, Color.lerp(cutePinkSoft, Colors.white, 0.5)!]),
             borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: cuteCocoa.withValues(alpha: 0.35), width: 1.5),
+            border: Border.all(color: Colors.white, width: 2),
             boxShadow: [
               BoxShadow(
                   color: cutePink.withValues(alpha: 0.3),
@@ -1164,18 +657,6 @@ class _StickerPainter extends CustomPainter {
   _StickerPainter(this.kind);
   final String kind;
 
-  // 图标配色固定官方彩色版, 换主题不跟着变(遮蔽顶层主题 getter)
-  Color get cutePink => const Color(0xFFFF7D9C);
-  Color get cutePink2 => const Color(0xFFFF8FAB);
-  Color get cuteYellow => const Color(0xFFFFCF6B);
-  Color get cuteYellowDeep => const Color(0xFFF0A13C);
-  Color get cutePurple => const Color(0xFFB8A7F5);
-  Color get cutePurpleDeep => const Color(0xFF8B7BD8);
-  Color get cuteGreen => const Color(0xFF6FD68F);
-  Color get cuteGreenDeep => const Color(0xFF3FA97C);
-  Color get cuteBlue => const Color(0xFF7CC7FF);
-  Color get cuteBlueDeep => const Color(0xFF4A90D9);
-
   Paint fill(Color c) => Paint()..color = c;
   Paint get line => Paint()
     ..color = cuteInk
@@ -1271,11 +752,6 @@ class _StickerPainter extends CustomPainter {
       case 'sunrise': _sunrise(canvas); break;
       case 'ticket': _ticket(canvas); break;
       case 'rainbow': _rainbow(canvas); break;
-      case 'cloud': _cloud(canvas); break;
-      case 'bow': _bow(canvas); break;
-      case 'flower': _flower(canvas); break;
-      case 'candy': _candy(canvas); break;
-      case 'cherry': _cherry(canvas); break;
       default: _heartFace(canvas, 24, 24, 17, cutePink2);
     }
   }
@@ -2117,72 +1593,5 @@ class _StickerPainter extends CustomPainter {
     circle(c, const Offset(8, 35), 6, Colors.white);
     circle(c, const Offset(40, 35), 6, Colors.white);
     shape(c, heartPath(24, 36, 5), cutePink);
-  }
-  void _cloud(Canvas c) {
-    final p = Path()
-      ..moveTo(13, 36)
-      ..cubicTo(6, 36, 5, 28, 10, 25)
-      ..cubicTo(11, 17, 19, 13, 25, 16)
-      ..cubicTo(30, 12, 38, 16, 38, 23)
-      ..cubicTo(44, 26, 43, 36, 36, 36)
-      ..close();
-    shape(c, p, Colors.white);
-    face(c, 24, 27, 0.8);
-    shape(c, heartPath(38, 12, 4.5), cutePink2);
-  }
-  void _bow(Canvas c) {
-    final left = Path()
-      ..moveTo(23, 24)
-      ..cubicTo(14, 12, 5, 13, 6, 21)
-      ..cubicTo(7, 29, 15, 31, 23, 27)
-      ..close();
-    final right = Path()
-      ..moveTo(25, 24)
-      ..cubicTo(34, 12, 43, 13, 42, 21)
-      ..cubicTo(41, 29, 33, 31, 25, 27)
-      ..close();
-    shape(c, left, cutePink2);
-    shape(c, right, cutePink2);
-    final tailL = Path()
-      ..moveTo(21, 29)..lineTo(15, 41)..lineTo(21, 38)..lineTo(24, 42)..lineTo(24, 30)..close();
-    final tailR = Path()
-      ..moveTo(27, 29)..lineTo(33, 41)..lineTo(27, 38)..lineTo(24, 42)..lineTo(24, 30)..close();
-    shape(c, tailL, cutePink);
-    shape(c, tailR, cutePink);
-    circle(c, const Offset(24, 25), 5.5, cuteYellow);
-    face(c, 24, 24.4, 0.42);
-  }
-  void _flower(Canvas c) {
-    for (var i = 0; i < 5; i++) {
-      final a = -pi / 2 + i * 2 * pi / 5;
-      circle(c, Offset(24 + 11 * cos(a), 24 + 11 * sin(a)), 8.5, cutePink2);
-    }
-    circle(c, const Offset(24, 24), 9, cuteYellow);
-    face(c, 24, 23, 0.72);
-  }
-  void _candy(Canvas c) {
-    final wl = Path()
-      ..moveTo(15, 24)..lineTo(5, 15)..cubicTo(8, 21, 8, 27, 5, 33)..close();
-    final wr = Path()
-      ..moveTo(33, 24)..lineTo(43, 15)..cubicTo(40, 21, 40, 27, 43, 33)..close();
-    shape(c, wl, cuteYellow);
-    shape(c, wr, cutePurple);
-    circle(c, const Offset(24, 24), 12, cutePink2);
-    c.drawArc(Rect.fromCircle(center: const Offset(24, 24), radius: 7),
-        -0.6, 2.2, false, line..color = Colors.white..strokeWidth = 3.4);
-    face(c, 24, 24, 0.66);
-  }
-  void _cherry(Canvas c) {
-    final stem = Path()
-      ..moveTo(17, 30)..cubicTo(18, 18, 26, 11, 34, 9)
-      ..moveTo(33, 33)..cubicTo(33, 22, 34, 14, 34, 9);
-    c.drawPath(stem, line..color = cuteGreenDeep..strokeWidth = 3.2);
-    final leaf = Path()
-      ..moveTo(34, 9)..cubicTo(38, 3, 45, 4, 44, 10)..cubicTo(40, 14, 35, 13, 34, 9)..close();
-    shape(c, leaf, cuteGreen);
-    circle(c, const Offset(16, 34), 10, cutePink);
-    circle(c, const Offset(33, 36), 9, AimelyPalette.rotate(const Color(0xFFE5486C)));
-    face(c, 16, 33, 0.62);
-    c.drawCircle(const Offset(30, 32.5), 2, fill(Colors.white));
   }
 }
