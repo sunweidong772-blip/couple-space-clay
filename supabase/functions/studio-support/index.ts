@@ -102,11 +102,29 @@ return data;
 }
 // 权限分级: gm 总经理(1314, 全权, 可接入任意会话) > supervisor 主管(任意会话/工单)
 // > agent 普通客服(仅自己接待或未分配的会话/工单)
-const ROLE_LABEL: Record<string,string> = { founder: "创始人", chief: "首席客服", director: "总监", supervisor: "主管", senior: "高级客服", agent: "客服" };
-const ROLE_RANK: Record<string,number> = { agent: 1, senior: 2, supervisor: 3, director: 4, chief: 5, founder: 6 };
+// 等级可配置: 默认值仅作配置表未就绪时兜底, 生效名单以 support_role_config(active) 为准
+let ROLE_LABEL: Record<string,string> = { founder: "创始人", chief: "首席客服", director: "总监", supervisor: "主管", senior: "高级客服", agent: "客服" };
+let ROLE_RANK: Record<string,number> = { agent: 1, senior: 2, supervisor: 3, director: 4, chief: 5, founder: 6 };
+let ROLE_AVATAR: Record<string,string> = {};
+let ROLE_PLATE: Record<string,string> = {};
+let ROLE_MANAGE: Record<string,boolean> = {};
+let ROLE_CONFIG: any[] = [];
+let roleConfigAt = 0;
+async function ensureRoles(){
+ if(Date.now()-roleConfigAt < 60000 && ROLE_CONFIG.length) return;
+ try{
+  const {data} = await (await getDb()).from("support_role_config").select("*").eq("active",true).order("rank");
+  if(data?.length){
+   ROLE_CONFIG=data; ROLE_LABEL={}; ROLE_RANK={}; ROLE_AVATAR={}; ROLE_PLATE={}; ROLE_MANAGE={};
+   for(const r of data){ ROLE_LABEL[r.role_key]=r.label; ROLE_RANK[r.role_key]=r.rank;
+    ROLE_AVATAR[r.role_key]=r.avatar; ROLE_PLATE[r.role_key]=r.plate; ROLE_MANAGE[r.role_key]=!!r.can_manage; }
+  }
+  roleConfigAt=Date.now();
+ }catch(_){}
+}
 const roleOf = (a: any) => a?.role === "gm" ? "founder" : (a?.role || "agent");
 const snapOf = (a: any) => a ? { agent_id: a.id, agent_no: a.agent_no, agent_role: roleOf(a) } : { agent_id: null, agent_no: null, agent_role: null };
-const isManager = (a: any) => ROLE_RANK[roleOf(a)] >= 3; // 主管及以上可接入任意会话/工单
+const isManager = (a: any) => ROLE_MANAGE[roleOf(a)] ?? ((ROLE_RANK[roleOf(a)]||0) >= 3);
 const canAccessSession = (a: any, sess: any) =>
   !!a && (isManager(a) || !sess.assigned_agent_id || sess.assigned_agent_id === a.id);
 const canAccessTicket = (a: any, t: any) =>
@@ -799,7 +817,8 @@ return adm ? data.user : null;
 } catch (_) { return null; }
 }
 // ---------- 独立客服后台(网页/App共用): 工号+密码登录, 服务端权限校验 ----------
-const agentPublic = (a:any)=>a?{id:a.id,agentNo:a.agent_no,displayName:a.display_name,role:roleOf(a),roleLabel:ROLE_LABEL[roleOf(a)],presence:a.presence||"online",accepting:a.accepting,status:a.status,maxConcurrent:a.max_concurrent}:null;
+const agentPublic = (a:any)=>a?{id:a.id,agentNo:a.agent_no,displayName:a.display_name,role:roleOf(a),roleLabel:ROLE_LABEL[roleOf(a)]||roleOf(a),avatar:ROLE_AVATAR[roleOf(a)]||('cs-avatars/cs_avatar_'+roleOf(a)+'.png'),plate:ROLE_PLATE[roleOf(a)]||'',rank:ROLE_RANK[roleOf(a)]||0,canManage:isManager(a),presence:a.presence||"online",accepting:a.accepting,status:a.status,maxConcurrent:a.max_concurrent}:null;
+const rolesPublic=()=>ROLE_CONFIG.map((r:any)=>({key:r.role_key,label:r.label,rank:r.rank,avatar:r.avatar,plate:r.plate,canManage:!!r.can_manage,isFounder:!!r.is_founder}));
 async function consoleAgent(req:Request){
  const token=(req.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"").trim();
  if(!token) return null;
@@ -822,12 +841,12 @@ async function handleConsole(req:Request,path:string):Promise<Response>{
   const token=crypto.randomUUID()+crypto.randomUUID();
   await db.from("support_agent_sessions").insert({token_hash:await sha256(token),agent_id:a.id,expires_at:new Date(Date.now()+7*86400000).toISOString()});
   await db.from("support_agents").update({last_seen_at:new Date().toISOString()}).eq("id",a.id);
-  return json({ok:true,token,agent:agentPublic(a),quickReplies:QUICK_REPLIES});
+  return json({ok:true,token,agent:agentPublic(a),roles:rolesPublic(),quickReplies:QUICK_REPLIES});
  }
  const me=await consoleAgent(req);
  if(!me) return json({error:"登录已失效，请重新登录"},401);
  const b=req.method==="POST"?await req.json().catch(()=>({})):{};
- if(path==="/console/me") return json({ok:true,agent:agentPublic(me),quickReplies:QUICK_REPLIES});
+ if(path==="/console/me") return json({ok:true,agent:agentPublic(me),roles:rolesPublic(),quickReplies:QUICK_REPLIES});
  if(path==="/console/logout"&&req.method==="POST"){
   const token=(req.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"").trim();
   await db.from("support_agent_sessions").delete().eq("token_hash",await sha256(token));
@@ -958,6 +977,7 @@ Deno.serve(async (req) => {
 if (req.method === "OPTIONS") return new Response("ok", { headers: cors});
 const path = new URL(req.url).pathname.replace(/^.*studio-support/, "") || "/";
 
+await ensureRoles();
 if (path === "/health") return json({ ok: true, feishuConfigured, smtpConfigured: !!(Deno.env.get("SMTP_USER") && (Deno.env.get("SMTP_PASS") || Deno.env.get("SMTP_PASSWORD")))});
 if (path === "/feishu/event" && req.method === "POST") return handleFeishuEvent(req);
 if (path.startsWith("/console/")) return handleConsole(req, path);
@@ -1111,7 +1131,7 @@ const cnt = rs?.length ?? 0;
 const avg = cnt ? rs.reduce((a: number, x: any) => a + x.rating, 0) / cnt : 0;
 const cooled = !rated.last_role_change_at ||
 Date.now() - Date.parse(rated.last_role_change_at) > 7 * 86400000;
-const ladder = ["agent","senior","supervisor","director","chief"];
+const ladder = ROLE_CONFIG.filter((r:any)=>!r.is_founder).sort((x:any,y:any)=>x.rank-y.rank).map((r:any)=>r.role_key);
 const idx = ladder.indexOf(roleOf(rated));
 let next: string | null = null;
 if (cooled && cnt >= 10 && avg >= 4.8 && idx >= 0 && idx < ladder.length - 1) next = ladder[idx + 1];

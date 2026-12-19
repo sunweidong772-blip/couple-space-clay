@@ -592,3 +592,31 @@ begin
   return jsonb_build_object('ok',true,'agent_no',r.agent_no);
 end $$;
 grant execute on function public.admin_set_agent_password(uuid,text) to authenticated;
+
+-- 客服等级可配置结构: 等级名/排序/头像/名牌/管理权限由配置表下发,
+-- 网页/App/服务端不写死等级名单。当前生效旧六级; 七级(普通/专员/高级专员/
+-- 主管/首席/总监/创始人)待东东确认预览后把 active 切换定版, 不提前接入。
+create table if not exists public.support_role_config (
+  role_key text primary key,
+  label text not null,
+  rank int not null,
+  avatar text not null default 'cs-avatars/cs_avatar_agent.png',
+  plate text not null default '',
+  can_manage boolean not null default false,
+  is_founder boolean not null default false,
+  active boolean not null default true,
+  updated_at timestamptz not null default now()
+);
+alter table public.support_role_config enable row level security;
+revoke all on public.support_role_config from anon, authenticated;
+grant all on public.support_role_config to service_role;
+insert into public.support_role_config(role_key,label,rank,avatar,plate,can_manage,is_founder,active) values
+('agent','客服',1,'cs-avatars/cs_avatar_agent.png','',false,false,true),
+('senior','高级客服',2,'cs-avatars/cs_avatar_senior.png','高级客服',false,false,true),
+('supervisor','主管',3,'cs-avatars/cs_avatar_supervisor.png','主管',true,false,true),
+('director','总监',4,'cs-avatars/cs_avatar_director.png','总监',true,false,true),
+('chief','首席客服',5,'cs-avatars/cs_avatar_chief.png','首席客服',true,false,true),
+('founder','创始人',6,'cs-avatars/cs_avatar_founder.png','创始人',true,true,true),
+('specialist','专员',2,'cs-avatars/cs_avatar_agent.png','专员',false,false,false),
+('senior_specialist','高级专员',3,'cs-avatars/cs_avatar_senior.png','高级专员',false,false,false)
+on conflict (role_key) do nothing;

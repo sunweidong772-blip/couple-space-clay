@@ -75,11 +75,11 @@ async function api(path,opt={}){const r=await fetch(API+path,{...opt,headers:{'C
  const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||('请求失败 '+r.status));return d;}
 async function login(){try{const d=await api('/console/login',{method:'POST',body:JSON.stringify({agentNo:$('agentNo').value.trim(),password:$('password').value})});
  token=d.token;localStorage.setItem('aimely_cs_token',token);if(window.AimelyCS)window.AimelyCS.saveToken(token);
- me=d.agent;quick=d.quickReplies||{};enter();}catch(e){$('loginMsg').textContent=e.message;}}
-async function boot(){if(!token)return;try{const d=await api('/console/me');me=d.agent;quick=d.quickReplies||{};enter();}
+ me=d.agent;quick=d.quickReplies||{};setRoles(d.roles);enter();}catch(e){$('loginMsg').textContent=e.message;}}
+async function boot(){if(!token)return;try{const d=await api('/console/me');me=d.agent;quick=d.quickReplies||{};setRoles(d.roles);enter();}
  catch(e){token='';localStorage.removeItem('aimely_cs_token');}}
 function enter(){$('login').style.display='none';$('app').style.display='block';
- $('avatar').src='cs-avatars/cs_avatar_'+(me.role||'agent')+'.png';
+ $('avatar').src=me.avatar||('cs-avatars/cs_avatar_'+(me.role||'agent')+'.png');
  $('meName').textContent=me.displayName;$('meRole').textContent=me.roleLabel+' · 工号 '+me.agentNo;
  $('presence').value=me.presence||'online';
  $('quick').innerHTML=Object.entries(quick).map(([k,v])=>`<button class="alt" title="${esc(v)}" onclick="useQuick('${k}')">快捷${k}</button>`).join('');
@@ -104,7 +104,7 @@ function renderSessions(){const list=sessions.filter(s=>filter==='queue'?s.queue
  <b>${esc(s.nickname)}</b> <span class="dim">${esc(s.code)}${s.agentNo?' · 工号'+esc(s.agentNo):''}</span>
  <div class="dim">${esc((s.lastMessage||'').slice(0,60))}</div>
  <div class="dim">${s.duration?'接待 '+esc(s.duration)+' · ':''}${s.timeoutInSec!=null?'⚠ '+s.timeoutInSec+'秒后超时结束 · ':''}${esc((s.createdAt||'').slice(5,16).replace('T',' '))}</div></div>`).join('')||'<p class="dim">暂无会话</p>';}
-const roleName={founder:'创始人',chief:'首席客服',director:'总监',supervisor:'主管',senior:'高级客服',agent:'客服'};
+let roleName={};function setRoles(roles){roleName={};for(const r of roles||[])roleName[r.key]=r.label;}
 async function openSession(code,quiet){cur=code;try{const d=await api('/console/session?code='+encodeURIComponent(code));
  const s=d.session;$('chatTitle').textContent=s.nickname+'（'+s.code+'）';
  $('chatMeta').textContent=(s.humanStatus==='closed'?'已结束'+(s.rating?' · 评分 '+'★'.repeat(s.rating):''):s.agentNo?'接待工号 '+s.agentNo:'排队待接入')+(s.contact?' · 联系方式 '+s.contact:'');
