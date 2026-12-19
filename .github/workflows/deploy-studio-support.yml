@@ -37,8 +37,11 @@ jobs:
               headers={'Authorization': f"Bearer {os.environ['SUPABASE_ACCESS_TOKEN']}",
                        'Content-Type': 'application/json'},
               method='POST')
-          with urllib.request.urlopen(req, timeout=60) as r:
-              print(r.status, r.read()[:300])
+          try:
+              with urllib.request.urlopen(req, timeout=60) as r:
+                  print(r.status, r.read()[:300])
+          except urllib.error.HTTPError as e:
+              print('SQL_ERROR', e.code, e.read().decode()[:2000]); raise
           PYEOF
       - name: E2E admin ticket update without agent binding
         run: |
