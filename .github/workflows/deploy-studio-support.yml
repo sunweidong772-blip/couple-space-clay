@@ -145,7 +145,7 @@ jobs:
           delete from public.support_agents where agent_no like '99991%';
           insert into public.support_agents(agent_no,display_name,role,status,accepting,presence,password_salt,password_hash,group_key) values {vals};
           insert into public.support_sessions(code,visitor_secret_hash,nickname,human_status,assigned_agent_id,agent_no,assigned_at,last_visitor_at)
-          select 'S-E2E7LV','x','E2E七级用户','human',id,'999912',now(),now() from public.support_agents where agent_no='999912';""")
+          select 'S-E2E7LV','03e74d6c3461efde76c98cf76f3aa8e7a533e22be6c24bd7a1c4661ceaf233af','E2E七级用户','human',id,'999912',now(),now() from public.support_agents where agent_no='999912';""")
           base=f"https://{ref}.supabase.co/functions/v1/studio-support"
           def call(path,body=None,token=None):
               req=urllib.request.Request(base+path,data=json.dumps(body).encode() if body is not None else None,
@@ -165,12 +165,23 @@ jobs:
               # 高级专员额度7: 8天拦截, 7天过权限(用户不存在)
               assert call('/console/compensate',{'email':'nobody-e2e@example.com','days':8},t['senior_specialist'])[0]==403
               st,d=call('/console/compensate',{'email':'nobody-e2e@example.com','days':7},t['senior_specialist'])
-              assert st==400 and 'USER_NOT_FOUND' in str(d),(st,d)
+              assert st==400 and '没找到这个注册邮箱' in str(d),(st,d)
               # 高级专员质检旁听本组会话可看不可回; 主管接入可
               assert call('/console/session?code=S-E2E7LV',None,t['senior_specialist'])[0]==200
               assert call('/console/reply',{'code':'S-E2E7LV','content':'越权回复'},t['senior_specialist'])[0]==403
               assert call('/console/takeover',{'code':'S-E2E7LV'},t['senior_specialist'])[0]==403
-              assert call('/console/takeover',{'code':'S-E2E7LV'},t['supervisor'])[0]==200
+              # 同级转接拦截: 专员->普通/专员不可, 专员->主管可(先转回专员场景用新会话)
+              assert call('/console/transfer',{'code':'S-E2E7LV','agentNo':'999911'},t['specialist'])[0]==403
+              assert call('/console/transfer',{'code':'S-E2E7LV','agentNo':'999912'},t['specialist'])[0]==403
+              assert call('/console/transfer',{'code':'S-E2E7LV','agentNo':'999914'},t['specialist'])[0]==200
+              # 强行接入后原客服回复锁定; 同级主管不能再抢主管会话
+              assert call('/console/reply',{'code':'S-E2E7LV','content':'被接管后回复'},t['specialist'])[0]==403
+              assert call('/console/takeover',{'code':'S-E2E7LV'},t['chief'])[0]==200
+              assert call('/console/reply',{'code':'S-E2E7LV','content':'主管被首席接管后回复'},t['supervisor'])[0]==403
+              # 管理接口越权: 普通看公告/账号范围
+              assert call('/console/announcements',None,t['agent'])[0]==403
+              st,d=call('/console/agents',None,t['agent']); assert st==200 and all(a['rank']>=1 for a in d['agents'])
+              assert all(a['rank']>1 for a in d['transferTargets'])
               # 首席起直送/封禁: 主管拦截, 首席过权限
               assert call('/console/grant',{'email':'nobody-e2e@example.com','days':1},t['supervisor'])[0]==403
               assert call('/console/grant',{'email':'nobody-e2e@example.com','days':1},t['chief'])[0]==400
@@ -181,6 +192,11 @@ jobs:
               assert call('/console/audit',None,t['director'])[0]==403
               assert call('/console/agents/save',{'role':'chief','agentNo':'999917'},t['director'])[0]==403
               assert call('/console/agents/save',{'role':'agent'},t['chief'])[0]==403
+              # 评分记最后接待人(首席): 结束->用户评分->首席统计含该评
+              assert call('/console/close',{'code':'S-E2E7LV'},t['chief'])[0]==200
+              assert call('/rating',{'sessionCode':'S-E2E7LV','visitorSecret':'e2esecret','score':5})[0]==200
+              st,d=call('/console/stats',None,t['chief']); assert d['myRatingCount']>=1,(st,d)
+              st,d=call('/console/stats',None,t['specialist']); assert d['myRatingCount']==0,(st,d)
               print('E2E_SEVEN_LEVEL_OK')
           finally:
               sql("""delete from public.support_sessions where code='S-E2E7LV';

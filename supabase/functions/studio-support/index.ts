@@ -92,7 +92,7 @@ if (fid) await (await getDb()).from("support_messages").update({ feishu_message_
 async function listAgents() {
 const { data } = await (await getDb()).from("support_agents").select("*")
 .eq("status", "active").order("agent_no");
-for(const a of data??[]) AGENT_GROUP[a.id]=a.group_key||"default";
+for(const a of data??[]){AGENT_GROUP[a.id]=a.group_key||"default";AGENT_RANK[a.id]=ROLE_RANK[roleOf(a)]||1;}
 return data ?? [];
 }
 async function agentByOpenId(openId: string) {
@@ -110,6 +110,7 @@ let ROLE_PERMS: Record<string,any> = {};
 let ROLE_QUOTA: Record<string,number|null> = { agent:0, specialist:0, senior_specialist:7, supervisor:30, chief:90, director:365, founder:null };
 let ROLE_COLOR: Record<string,string> = { agent:"#f472b6", specialist:"#34d399", senior_specialist:"#38bdf8", supervisor:"#a78bfa", chief:"#fb7185", director:"#1e3a5f", founder:"#d97706" };
 let AGENT_GROUP: Record<string,string> = {};
+let AGENT_RANK: Record<string,number> = {};
 let ROLE_AVATAR: Record<string,string> = {};
 let ROLE_PLATE: Record<string,string> = {};
 let ROLE_MANAGE: Record<string,boolean> = {};
@@ -135,17 +136,19 @@ const isManager = (a: any) => rankOf(a) >= 4; // 主管起
 const sameGroup = (a:any, otherId:string|null) => !!otherId && (AGENT_GROUP[otherId]||"default") === (a?.group_key||"default");
 // 七级权限(东东权限表): 查看含质检旁听(高级专员带教本组, 主管起全部)
 const canAccessSession = (a: any, sess: any) => !!a && (
-  !sess.assigned_agent_id || sess.assigned_agent_id === a.id || rankOf(a) >= 4 ||
-  (rankOf(a) === 3 && sameGroup(a, sess.assigned_agent_id)));
+  !sess.assigned_agent_id || sess.assigned_agent_id === a.id || rankOf(a) >= 5 ||
+  ((rankOf(a) === 3 || rankOf(a) === 4) && sameGroup(a, sess.assigned_agent_id)));
 const canReplySession = (a:any,sess:any) => !!a && (sess.assigned_agent_id === a.id ||
   (!sess.assigned_agent_id && roleOf(a) !== "founder"));
+// 强行接入: 必须比当前接待客服等级高(主管起且高于对方), 同级/低级不能抢
 const canTakeoverSession = (a:any,sess:any) => !!a && sess.assigned_agent_id !== a.id &&
-  (!sess.assigned_agent_id ? roleOf(a) !== "founder" : rankOf(a) >= 4);
+  (!sess.assigned_agent_id ? roleOf(a) !== "founder"
+    : rankOf(a) >= 4 && rankOf(a) > (AGENT_RANK[sess.assigned_agent_id] || 1));
 const canTransferSession = (a:any,sess:any) => !!a && (sess.assigned_agent_id === a.id || rankOf(a) >= 4);
 const canCloseSession = canTransferSession;
 const canAccessTicket = (a: any, t: any) => !!a && (
-  !t.assigned_agent_id || t.assigned_agent_id === a.id || rankOf(a) >= 4 ||
-  (rankOf(a) === 3 && sameGroup(a, t.assigned_agent_id)));
+  !t.assigned_agent_id || t.assigned_agent_id === a.id || rankOf(a) >= 5 ||
+  ((rankOf(a) === 3 || rankOf(a) === 4) && sameGroup(a, t.assigned_agent_id)));
 async function auditLog(actor:any, action:string, targetType="", targetId="", detail:any={}) {
   try { await (await getDb()).from("support_audit_logs").insert({
     actor_agent_id: actor?.id||null, actor_agent_no: actor?.agent_no||null,
@@ -155,7 +158,17 @@ async function auditLog(actor:any, action:string, targetType="", targetId="", de
 const REVIEW_INVITE = "本次会话即将结束，能给您把问题解决好真的非常开心，方便的话麻烦给本次服务点亮五个小星星，您的鼓励就是我的最大动力。期待下次再见啦，拜拜～";
 const TAKEOVER_APOLOGY = "很抱歉我的同事未能解决您的问题，接下来由我继续为您服务，一定帮您处理好。请您稍等一分钟，我先看下您的问题；如方便，也请您再简单描述一下。";
 const transferCopy = (agent: any) =>
-`您的会话已由${ROLE_LABEL[roleOf(agent)]}[工号${agent.agent_no}]接起，接下来由 ta 继续为您服务，请您放心。`;
+`当前对话已由${ROLE_LABEL[roleOf(agent)]}·工号${agent.agent_no}接起，接下来由 ta 继续为您服务，请您放心。`;
+const transferringCopy = (agent: any) =>
+`正在为您转接${ROLE_LABEL[roleOf(agent)]}·工号${agent.agent_no}为您继续服务，请您稍等。`;
+// 报错人话化
+const friendlyErr = (m:string) => ({USER_NOT_FOUND:"没找到这个注册邮箱，请核对用户在 App 注册用的邮箱（管理员邮箱如果没注册 App 也查不到）",
+CANNOT_BAN_ADMIN:"管理员账号不能封禁",PLAN_INVALID:"套餐不对",DAYS_RANGE:"天数超出范围"} as any)[m] || m;
+async function triggerMemberEmail(){
+ try{ const r=await fetch(Deno.env.get("SUPABASE_URL")+"/functions/v1/member-email",
+  {method:"POST",headers:{Authorization:"Bearer "+Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"),"Content-Type":"application/json"},body:"{}"});
+  const d=await r.json().catch(()=>({})); return {sent:d.sent??0,failed:d.failed??0}; }catch(_){ return {sent:0,failed:1}; }
+}
 function welcomeOf(agent: any) {
 const r = roleOf(agent);
 if (r === "founder") return `您好，我是 Aimely 创始人，工号 ${agent.agent_no}。您的问题我来亲自处理，请把情况详细告诉我，一定给您一个满意的答复。`;
@@ -334,7 +347,7 @@ async function closeHuman(sess: any, by: string) {
 if (sess.human_status === "closed") return sess;
 const db = await getDb();
 await db.from("support_sessions").update({
-human_status: "closed", closed_by: by, closed_at: new Date().toISOString(),
+human_status: "closed", closed_by: by, closed_at: new Date().toISOString(), rated_agent_id: sess.assigned_agent_id || null, rated_agent_no: sess.agent_no || null,
 }).eq("id", sess.id);
 const closingAgent = await sessionAgent(sess).catch(() => null);
 const inviteMsgs: any[] = [
@@ -361,7 +374,7 @@ const base = Math.max(assignedAt, lastVisitor);
 if (!base || Date.now() - base < HUMAN_TIMEOUT_MS) return sess;
 const db = await getDb();
 await db.from("support_sessions").update({
-human_status: "closed", closed_by: "timeout", closed_at: new Date().toISOString(),
+human_status: "closed", closed_by: "timeout", closed_at: new Date().toISOString(), rated_agent_id: sess.assigned_agent_id || null, rated_agent_no: sess.agent_no || null,
 }).eq("id", sess.id).eq("human_status", "human");
 await db.from("support_messages").insert({ session_id: sess.id, sender: "system",
 content: `客服${sess.agent_no ? "（工号 "+sess.agent_no+"）" : ""}超过3分钟未回复，本次人工对话已自动结束。您可以重新转人工，或提交工单，客服看到会跟进处理。方便的话请为本次服务打个分哦。`});
@@ -579,8 +592,9 @@ if (sess.human_status === "human" && sess.assigned_agent_id === senderAgent.id) 
 if (feishuConfigured) await feishuSend(`会话 ${sess.code} 已由你（${ROLE_LABEL[roleOf(senderAgent)]}工号${senderAgent.agent_no}）接待，不能重复接起。直接引用回复用户消息即可。`).catch(() => {});
 return json({ ok: true, matched: false, alreadyAssigned: true});
 }
+await listAgents();
 if (!canTakeoverSession(senderAgent, sess)) {
-if (feishuConfigured) await feishuSend(`会话 ${sess.code} 已由工号 ${sess.agent_no || "-"} 接待，主管以下不能接入他人会话。解决不了请负责人引用回复「转接 1314」转创始人。`).catch(() => {});
+if (feishuConfigured) await feishuSend(`会话 ${sess.code} 已由工号 ${sess.agent_no || "-"} 接待，强行接入必须比当前客服等级高（主管起）。解决不了请负责人引用回复「转接 1314」转创始人。`).catch(() => {});
 return json({ ok: true, matched: false, forbidden: true});
 }
 const prevNo = sess.agent_no;
@@ -616,6 +630,10 @@ return json({ ok: true, matched: false, forbidden: true});
 }
 const agents2 = await listAgents();
 const target = agents2.find((a: any) => a.agent_no === transferM[1]);
+if (target && rankOf(target) <= rankOf(senderAgent)) {
+if (feishuConfigured) await feishuSend(`转接失败：不能同级或向下转接，只能转接比自己等级高的客服。`).catch(() => {});
+return json({ ok: true, matched: false, forbidden: true});
+}
 if (!target || !(target.feishu_open_id || target.password_hash)) {
 if (feishuConfigured) await feishuSend(`转接失败：工号 ${transferM[1]} 不存在、已停用或还没绑定飞书/设置后台密码。`).catch(() => {});
 return json({ ok: true, matched: false});
@@ -627,8 +645,8 @@ assigned_at: new Date().toISOString(), closed_by: null, closed_at: null,
 }).eq("id", sess.id);
 await db3.from("support_messages").insert([
 { session_id: sess.id, sender: "system",
-  content: transferCopy(target) },
-{ session_id: sess.id, sender: "agent", ...snapOf(target), content: TAKEOVER_APOLOGY },
+  content: transferringCopy(target) },
+{ session_id: sess.id, sender: "agent", ...snapOf(target), content: welcomeOf(target) },
 ]);
 if (feishuConfigured) await feishuSend(`${atAgent(target)} 会话 ${sess.code} 已转接给你（${ROLE_LABEL[roleOf(target)]}工号 ${target.agent_no}），请引用回复用户消息接待。`).catch(() => {});
 await auditLog(senderAgent,"session_transfer","session",sess.code,{toAgentNo:target.agent_no,via:"feishu"});
@@ -890,8 +908,11 @@ async function handleConsole(req:Request,path:string):Promise<Response>{
   return json({ok:true,presence:p});
  }
  if(path==="/console/agents"){
-  const agents=(await listAgents()).map(agentPublic);
-  return json({ok:true,agents});
+  const all=await listAgents();
+  const visible=all.filter((a:any)=>a.id===me.id||rankOf(a)>rankOf(me)||
+    (rankOf(me)===4&&sameGroup(me,a.id))||(rankOf(me)===6&&rankOf(a)<=4)||roleOf(me)==="founder");
+  return json({ok:true,agents:visible.map(agentPublic),
+    transferTargets:all.filter((a:any)=>rankOf(a)>rankOf(me)&&(a.presence||"online")==="online").map(agentPublic)});
  }
  if(path==="/console/sessions"){
   let {data}=await db.from("support_sessions").select("*").in("human_status",["human","closed"]).order("created_at",{ascending:false}).limit(200);
@@ -938,7 +959,7 @@ async function handleConsole(req:Request,path:string):Promise<Response>{
   const s=await sessByCode(b.code||""); if(!s) return json({error:"没找到会话"},404);
   if(s.human_status==="closed") return json({error:"会话已结束，不能接入"},409);
   if(s.assigned_agent_id===me.id) return json({error:"这个会话已经由你接待"},409);
-  if(!canTakeoverSession(me,s)) return json({error:"主管以下不能接入他人会话"},403);
+  await listAgents(); if(!canTakeoverSession(me,s)) return json({error:"强行接入必须比当前接待客服等级高（主管起），同级或低级不能接入"},403);
   const prev=s.assigned_agent_id?await sessionAgent(s):null;
   await db.from("support_sessions").update({human_status:"human",assigned_agent_id:me.id,agent_no:me.agent_no,assigned_at:new Date().toISOString(),closed_by:null,closed_at:null}).eq("id",s.id);
   await db.from("support_messages").insert([{session_id:s.id,sender:"system",content:transferCopy(me)},{session_id:s.id,sender:"agent",...snapOf(me),content:prev?TAKEOVER_APOLOGY:welcomeOf(me)}]);
@@ -952,8 +973,11 @@ async function handleConsole(req:Request,path:string):Promise<Response>{
   if(!canTransferSession(me,s)) return json({error:"你不能转接他人会话（主管起可转任意会话）"},403);
   const target=(await listAgents()).find((a:any)=>a.agent_no===clean(b.agentNo,10));
   if(!target) return json({error:"目标工号不存在或已停用"},400);
+  if(rankOf(target)<=rankOf(me)) return json({error:"不能同级或向下转接，只能转接比自己等级高的客服"},403);
+  if(s.assigned_agent_id&&s.assigned_agent_id!==me.id&&rankOf(target)<=(AGENT_RANK[s.assigned_agent_id]||1))
+   return json({error:"转接目标等级必须高于当前接待客服"},403);
   await db.from("support_sessions").update({human_status:"human",assigned_agent_id:target.id,agent_no:target.agent_no,assigned_at:new Date().toISOString(),closed_by:null,closed_at:null}).eq("id",s.id);
-  await db.from("support_messages").insert([{session_id:s.id,sender:"system",content:transferCopy(target)},{session_id:s.id,sender:"agent",...snapOf(target),content:TAKEOVER_APOLOGY}]);
+  await db.from("support_messages").insert([{session_id:s.id,sender:"system",content:transferringCopy(target)},{session_id:s.id,sender:"agent",...snapOf(target),content:welcomeOf(target)}]);
   if(feishuConfigured) await feishuSend(`${atAgent(target)} 会话 ${s.code} 已在客服后台转接给你（${ROLE_LABEL[roleOf(target)]}工号 ${target.agent_no}），请在客服后台或引用回复接待。`).catch(()=>{});
   await auditLog(me,"session_transfer","session",s.code,{toAgentNo:target.agent_no});
   return json({ok:true,agentNo:target.agent_no});
@@ -1020,18 +1044,21 @@ async function handleConsole(req:Request,path:string):Promise<Response>{
   const args:any=action==="refund"?{p_email:email,p_days:days,p_reason:reason,p_actor:`${ROLE_LABEL[roleOf(me)]}工号${me.agent_no}`}
     :{p_email:email,p_plan:["month","quarter","year"].includes(b.plan)?b.plan:"month",p_days:days,p_note:reason,p_actor:`${ROLE_LABEL[roleOf(me)]}工号${me.agent_no}`,p_action:"compensate"};
   const {data,error}=await db.rpc(rpc,args);
-  if(error) return json({error:error.message||"处理失败"},400);
+  if(error) return json({error:friendlyErr(error.message||"处理失败")},400);
   await auditLog(me,action,"user",email,{days,reason});
-  return json({ok:true,result:data});
+  const mail=action==="compensate"?await triggerMemberEmail():null;
+  return json({ok:true,result:data,email:mail,
+   message:action==="compensate"?"已自动补天数并写入台账，到账邮件已触发发送，用户 App 会员页实时更新":"已自动回收天数并写入退款台账，用户 App 会员页实时更新"});
  }
  if(path==="/console/grant"&&req.method==="POST"){
   if(rankOf(me)<5) return json({error:"直送会员首席起可用"},403);
   const days=Math.floor(Number(b.days)||0); if(days<1||days>99999) return json({error:"天数请填1-99999"},400);
   const email=clean(b.email,120);
   const {data,error}=await db.rpc("cs_grant_member",{p_email:email,p_plan:["month","quarter","year"].includes(b.plan)?b.plan:"month",p_days:days,p_note:clean(b.reason,200)||"客服直送会员",p_actor:`${ROLE_LABEL[roleOf(me)]}工号${me.agent_no}`,p_action:"grant"});
-  if(error) return json({error:error.message||"直送失败"},400);
+  if(error) return json({error:friendlyErr(error.message||"直送失败")},400);
   await auditLog(me,"grant_member","user",email,{days});
-  return json({ok:true,result:data});
+  const mail=await triggerMemberEmail();
+  return json({ok:true,result:data,email:mail,message:"已直送并触发到账邮件，用户 App 会员页实时更新"});
  }
  if((path==="/console/ban"||path==="/console/unban")&&req.method==="POST"){
   if(rankOf(me)<5) return json({error:"封禁/解封首席起可用"},403);
@@ -1039,7 +1066,7 @@ async function handleConsole(req:Request,path:string):Promise<Response>{
   const {data,error}=await db.rpc(path==="/console/ban"?"cs_ban_user":"cs_unban_user",
     path==="/console/ban"?{p_email:email,p_reason:clean(b.reason,200),p_actor:`${ROLE_LABEL[roleOf(me)]}工号${me.agent_no}`}
     :{p_email:email,p_actor:`${ROLE_LABEL[roleOf(me)]}工号${me.agent_no}`});
-  if(error) return json({error:error.message||"操作失败"},400);
+  if(error) return json({error:friendlyErr(error.message||"操作失败")},400);
   await auditLog(me,path==="/console/ban"?"ban_user":"unban_user","user",email,{reason:clean(b.reason,200)});
   return json({ok:true,result:data});
  }
@@ -1098,6 +1125,7 @@ async function handleConsole(req:Request,path:string):Promise<Response>{
   return json({ok:true,exportedAt:new Date().toISOString(),sessions:sess.data||[],tickets:tix.data||[],agents:ags.data||[],auditLogs:logs.data||[]});
  }
  if(path==="/console/announcements"){
+  if(rankOf(me)<6) return json({error:"渠道/公告配置总监起可用"},403);
   const {data}=await db.from("announcements").select("*").order("created_at",{ascending:false}).limit(50);
   const {data:ch}=await db.from("support_channel_config").select("*");
   return json({ok:true,announcements:data||[],channel:ch||[]});
@@ -1138,20 +1166,20 @@ async function handleConsole(req:Request,path:string):Promise<Response>{
  if(path==="/console/stats"){
   const now=new Date(); const cn=new Date(now.getTime()+8*3600000);
   const start=new Date(Date.UTC(cn.getUTCFullYear(),cn.getUTCMonth(),cn.getUTCDate())-8*3600000).toISOString();
-  let q=db.from("support_sessions").select("id,assigned_agent_id,rating,created_at,closed_at,human_status").gte("created_at",start);
+  let q=db.from("support_sessions").select("id,assigned_agent_id,rated_agent_id,rating,created_at,closed_at,human_status").gte("created_at",start);
   const {data}=await q;
   const mine=(data??[]).filter((s:any)=>s.assigned_agent_id===me.id);
-  await listAgents(); const scope=rankOf(me)>=4?(data??[]):rankOf(me)===3?(data??[]).filter((x:any)=>x.assigned_agent_id===me.id||sameGroup(me,x.assigned_agent_id)):mine;
+  await listAgents(); const scope=rankOf(me)>=5?(data??[]):(rankOf(me)===3||rankOf(me)===4)?(data??[]).filter((x:any)=>x.assigned_agent_id===me.id||sameGroup(me,x.assigned_agent_id)):mine;
   const rated=scope.filter((s:any)=>s.rating);
-  const {data:allRated}=await db.from("support_sessions").select("rating,assigned_agent_id").not("rating","is",null);
-  const myRated=(allRated??[]).filter((s:any)=>s.assigned_agent_id===me.id);
+  const {data:allRated}=await db.from("support_sessions").select("rating,assigned_agent_id,rated_agent_id").not("rating","is",null);
+  const myRated=(allRated??[]).filter((s:any)=>(s.rated_agent_id||s.assigned_agent_id)===me.id);
   let logsQ=db.from("support_role_changes").select("*").order("created_at",{ascending:false}).limit(50);
   if(rankOf(me)<4) logsQ=logsQ.eq("agent_id",me.id);
   const {data:logs}=await logsQ;
-  const agents=rankOf(me)>=3?await Promise.all((await listAgents()).filter((a:any)=>rankOf(me)>=4||a.id===me.id||sameGroup(me,a.id)).map(async(a:any)=>{
-   const {data:ss}=await db.from("support_sessions").select("rating,created_at").eq("assigned_agent_id",a.id);
+  const agents=rankOf(me)>=3?await Promise.all((await listAgents()).filter((a:any)=>rankOf(me)>=5||a.id===me.id||sameGroup(me,a.id)).map(async(a:any)=>{
+   const {data:ss}=await db.from("support_sessions").select("rating,created_at,assigned_agent_id,rated_agent_id").or(`assigned_agent_id.eq.${a.id},rated_agent_id.eq.${a.id}`);
    const today=(ss??[]).filter((s:any)=>s.created_at>=start).length;
-   const rr=(ss??[]).filter((s:any)=>s.rating);
+   const rr=(ss??[]).filter((s:any)=>s.rating&&(s.rated_agent_id||s.assigned_agent_id)===a.id);
    return {...agentPublic(a),todaySessions:today,totalSessions:ss?.length||0,avgRating:rr.length?+(rr.reduce((x:number,s:any)=>x+s.rating,0)/rr.length).toFixed(2):null,ratingCount:rr.length};
   })):[];
   const myTodayRated=mine.filter((s:any)=>s.rating);
@@ -1322,6 +1350,8 @@ if (score < 1 || score > 5) return json({ error: "评分需为 1-5 星"}, 400);
 const comment = clean(b.comment, 300);
 await (await getDb()).from("support_sessions").update({
 rating: score, rating_comment: comment, rated_at: new Date().toISOString(),
+rated_agent_id: sess.rated_agent_id || sess.assigned_agent_id || null,
+rated_agent_no: sess.rated_agent_no || sess.agent_no || null,
 }).eq("id", sess.id);
 // 好评自动升降: >=10评均分>=4.8升一级(首席封顶), >=5评均分<=3.2降一级(普通保底),
 // 7天冷却; 创始人1314最高不可升降
@@ -1329,8 +1359,9 @@ try {
 const rated = await sessionAgent(sess);
 if (rated && !["founder","director"].includes(roleOf(rated))) {
 const db4 = await getDb();
-const { data: rs } = await db4.from("support_sessions").select("rating")
-.eq("assigned_agent_id", rated.id).not("rating", "is", null);
+const { data: rs0 } = await db4.from("support_sessions").select("rating,assigned_agent_id,rated_agent_id")
+.not("rating", "is", null);
+const rs=(rs0??[]).filter((x:any)=>(x.rated_agent_id||x.assigned_agent_id)===rated.id);
 const cnt = rs?.length ?? 0;
 const avg = cnt ? rs.reduce((a: number, x: any) => a + x.rating, 0) / cnt : 0;
 const cooled = !rated.last_role_change_at ||

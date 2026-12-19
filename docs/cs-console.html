@@ -224,7 +224,7 @@ async function openSession(code,quiet){cur=code;if(!quiet)document.body.classLis
  $('msgs').innerHTML=d.messages.map(m=>`<div class="msg ${esc(m.sender)}">${m.sender==='agent'?`<div class="who">${esc(roleName[m.agentRole]||'客服')} · 工号 ${esc(m.agentNo||'')}</div>`:''}${esc(m.content)}<div class="mut">${esc((m.created_at||'').slice(5,16).replace('T',' '))}</div></div>`).join('');
  $('msgs').scrollTop=$('msgs').scrollHeight;
  $('sendBtn').disabled=!s.canReply;$('reply').disabled=!s.canReply;
- $('reply').placeholder=s.canReply?'回复用户，同步到 App 原生客服页':'质检旁听中，不能回复他人会话（主管起可接入）';
+ $('reply').placeholder=s.canReply?'回复用户，同步到 App 原生客服页':'当前会话由其他客服接待，你不能回复（已被强行接入/转接后输入锁定）';
  $('takeoverBtn').disabled=!s.canTakeover;$('transferBtn').disabled=!s.canTransfer;$('closeBtn').disabled=!s.canClose;
  renderCustomer(s);renderSessions();}
  catch(e){if(!quiet)$('chatMsg').textContent=e.message;}}
@@ -252,7 +252,7 @@ const transfer=()=>act('/console/transfer',{agentNo:$('transferNo').value},'已�
 const closeSession=()=>{if(confirm('结束本次会话？用户端会收到评分邀请。'))act('/console/close',{},'已结束');};
 document.addEventListener('keydown',e=>{if(e.target.id==='reply'&&e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendReply();}});
 async function loadAgents(){try{const d=await api('/console/agents');
- $('transferNo').innerHTML=d.agents.filter(a=>a.agentNo!==me.agentNo).map(a=>`<option value="${esc(a.agentNo)}">${esc(a.roleLabel)} ${esc(a.agentNo)}</option>`).join('');}catch(e){}}
+ const tg=d.transferTargets||d.agents.filter(a=>a.rank>me.rank);$('transferNo').innerHTML=tg.length?tg.map(a=>`<option value="${esc(a.agentNo)}">转接↑ ${esc(a.roleLabel)} ${esc(a.agentNo)}</option>`).join(''):'<option value="">无更高等级在线客服</option>';$('transferBtn').disabled=!tg.length;}catch(e){}}
 const tType={complaint:'投诉',refund:'退款',bug:'故障',account:'账号',payment:'支付',other:'其他'};
 const tStatus={open:'待处理',processing:'处理中',resolved:'已解决',closed:'已关闭'};
 async function loadTickets(){try{const d=await api('/console/tickets');window._tickets=d.tickets;
@@ -311,6 +311,7 @@ async function loadStats(){try{const d=await api('/console/stats');renderPromo(d
 function renderManage(){const r=me.rank;let h='';
  h+=`<div class="card"><h3>我的权限 · ${esc(me.roleLabel)}</h3><p class="mut">七级：普通客服 → 客服专员 → 高级专员 → 主管 → 首席客服 → 总监 → 创始人。所有敏感操作服务端校验并留痕。</p>
  <div>${roles.map(x=>`<span class="plate" style="background:${esc(x.plateColor||'#64748b')};margin-right:6px">${esc(x.label)}${x.compensationDays==null?' · 不限额':x.compensationDays?' · ≤'+x.compensationDays+'天':''}</span>`).join('')}</div></div>`;
+ if(r===4)h+=`<div class="card"><h3>本组客服（主管只读）</h3><p class="mut">你只能看本组客服与接待数据（数据统计页），账号创建/停用/改等级由总监起处理。</p><div id="groupAgents" class="mut">加载中…</div></div>`;
  if(r>=3)h+=`<div class="card"><h3>投诉受理 / 退款回收 / 补天数</h3>
  <p class="mut">你的单次额度：${me.compensationDays==null?'不限':me.compensationDays+' 天'}。超额请转主管以上。</p>
  <div class="form-grid"><label>用户邮箱<input id="cpEmail" placeholder="user@example.com"></label>
@@ -348,13 +349,14 @@ function renderManage(){const r=me.rank;let h='';
  <div class="actions"><button onclick="loadAudit()">查看审计日志</button>
  <button onclick="downloadJson('/console/backup','aimely-cs-backup.json')">系统备份导出</button></div>
  <div id="auditBox" style="margin-top:12px"></div></div>`;
- if(r<3)h+='<div class="card"><p class="mut">管理功能按等级开放：高级专员起处理投诉补天数，首席起直送封禁，总监起账号与导出，创始人系统审计。</p></div>';
- $('managePage').innerHTML=h;}
+ if(r<3)h+='<div class="card"><p class="mut">你的等级暂无管理操作权限，这里只显示权限说明：高级专员起处理投诉补天数，首席起直送封禁，总监起账号与导出，创始人系统审计。处理不了的会话可向上转接给更高等级客服。</p></div>';
+ $('managePage').innerHTML=h;if(r===4)loadGroupAgents();}
+async function loadGroupAgents(){try{const d=await api('/console/agents');const g=d.agents.filter(a=>a.groupKey===me.groupKey);$('groupAgents').innerHTML=g.map(a=>`<p>${esc(a.roleLabel)} · 工号 ${esc(a.agentNo)} · ${esc(a.presence)}</p>`).join('')||'本组暂无其他客服';}catch(e){$('groupAgents').textContent=e.message;}}
 async function doCompensate(){try{const d=await post('/console/compensate',{email:$('cpEmail').value.trim(),
  action:$('cpAction').value,days:+$('cpDays').value,reason:$('cpReason').value.trim()});
- $('cpMsg').textContent='处理成功：'+JSON.stringify(d.result);}catch(e){$('cpMsg').textContent=e.message;}}
+ $('cpMsg').textContent=d.message||'处理成功';}catch(e){$('cpMsg').textContent=e.message;}}
 async function doGrant(){try{const d=await post('/console/grant',{email:$('mgEmail').value.trim(),days:+$('mgDays').value,reason:$('mgReason').value.trim()});
- $('mgMsg').textContent='直送成功：'+JSON.stringify(d.result);}catch(e){$('mgMsg').textContent=e.message;}}
+ $('mgMsg').textContent=d.message||'直送成功';}catch(e){$('mgMsg').textContent=e.message;}}
 async function doBan(ban){if(!confirm((ban?'封禁':'解封')+'该用户？'))return;
  try{const d=await post(ban?'/console/ban':'/console/unban',{email:$('mgEmail').value.trim(),reason:$('mgReason').value.trim()});
  $('mgMsg').textContent='操作成功：'+JSON.stringify(d.result);}catch(e){$('mgMsg').textContent=e.message;}}

@@ -741,9 +741,9 @@ grant execute on function public.admin_save_agent(uuid,text,text,text,text,boole
 create or replace function public.cs_ban_user(p_email text,p_reason text,p_actor text)
 returns jsonb language plpgsql security definer set search_path=public as $$
 declare u auth.users; begin
- select * into u from auth.users where lower(email)=lower(trim(p_email)) limit 1;
- if u.id is null then raise exception 'USER_NOT_FOUND'; end if;
- if exists(select 1 from public.admins where lower(email)=lower(u.email)) then raise exception 'CANNOT_BAN_ADMIN'; end if;
+ u:=public._cs_user_by_email(p_email);
+ if u.id is null then raise exception '没找到这个注册邮箱，请核对用户在 App 注册用的邮箱（管理员邮箱如果没注册 App 也查不到）'; end if;
+ if exists(select 1 from public.admins where lower(email)=lower(u.email)) then raise exception '管理员账号不能封禁'; end if;
  insert into public.account_bans(user_id,email,reason,banned_by,banned_at,unbanned_at,unbanned_by)
  values(u.id,u.email,left(trim(coalesce(p_reason,'')),200),p_actor,now(),null,null)
  on conflict(user_id) do update set email=excluded.email,reason=excluded.reason,banned_by=excluded.banned_by,
@@ -752,18 +752,18 @@ declare u auth.users; begin
 create or replace function public.cs_unban_user(p_email text,p_actor text)
 returns jsonb language plpgsql security definer set search_path=public as $$
 declare u auth.users; begin
- select * into u from auth.users where lower(email)=lower(trim(p_email)) limit 1;
- if u.id is null then raise exception 'USER_NOT_FOUND'; end if;
+ u:=public._cs_user_by_email(p_email);
+ if u.id is null then raise exception '没找到这个注册邮箱，请核对用户在 App 注册用的邮箱（管理员邮箱如果没注册 App 也查不到）'; end if;
  update public.account_bans set unbanned_at=now(),unbanned_by=p_actor where user_id=u.id and unbanned_at is null;
  update public.ban_appeals set status='approved',reviewed_at=now(),reviewed_by=p_actor where user_id=u.id and status='pending';
  return jsonb_build_object('ok',true,'email',u.email,'banned',false); end $$;
 create or replace function public.cs_grant_member(p_email text,p_plan text,p_days int,p_note text,p_actor text,p_action text default 'grant')
 returns jsonb language plpgsql security definer set search_path=public as $$
 declare u auth.users; code text; until timestamptz; before_until timestamptz; begin
- if p_plan not in ('month','quarter','year') then raise exception 'PLAN_INVALID'; end if;
- if p_days is null or p_days<1 or p_days>99999 then raise exception 'DAYS_RANGE'; end if;
- select * into u from auth.users where lower(email)=lower(trim(p_email)) limit 1;
- if u.id is null then raise exception 'USER_NOT_FOUND'; end if;
+ if p_plan not in ('month','quarter','year') then raise exception '套餐不对'; end if;
+ if p_days is null or p_days<1 or p_days>99999 then raise exception '天数超出范围'; end if;
+ u:=public._cs_user_by_email(p_email);
+ if u.id is null then raise exception '没找到这个注册邮箱，请核对用户在 App 注册用的邮箱（管理员邮箱如果没注册 App 也查不到）'; end if;
  code:=public._bound_couple_code(u.id);
  if code is not null then select member_until into before_until from public.couple_members where couple_code=code; end if;
  insert into public.direct_member_grants(user_id,email,plan,days,note,granted_by)
@@ -777,9 +777,9 @@ declare u auth.users; code text; until timestamptz; before_until timestamptz; be
 create or replace function public.cs_refund_member(p_email text,p_days int,p_reason text,p_actor text)
 returns jsonb language plpgsql security definer set search_path=public as $$
 declare u auth.users; code text; before_until timestamptz; after_until timestamptz; begin
- if p_days is null or p_days<0 or p_days>36500 then raise exception 'DAYS_RANGE'; end if;
- select * into u from auth.users where lower(email)=lower(trim(p_email)) limit 1;
- if u.id is null then raise exception 'USER_NOT_FOUND'; end if;
+ if p_days is null or p_days<0 or p_days>36500 then raise exception '天数超出范围'; end if;
+ u:=public._cs_user_by_email(p_email);
+ if u.id is null then raise exception '没找到这个注册邮箱，请核对用户在 App 注册用的邮箱（管理员邮箱如果没注册 App 也查不到）'; end if;
  code:=public._bound_couple_code(u.id);
  if code is not null then
   select member_until into before_until from public.couple_members where couple_code=code for update;
@@ -795,3 +795,19 @@ revoke all on function public.cs_ban_user(text,text,text),public.cs_unban_user(t
  public.cs_grant_member(text,text,int,text,text,text),public.cs_refund_member(text,int,text,text) from public,anon,authenticated;
 grant execute on function public.cs_ban_user(text,text,text),public.cs_unban_user(text,text),
  public.cs_grant_member(text,text,int,text,text,text),public.cs_refund_member(text,int,text,text) to service_role;
+-- 评分记最后接待人 + 报错人话 + 邮箱双查(auth/profiles)
+alter table public.support_sessions add column if not exists rated_agent_id uuid;
+alter table public.support_sessions add column if not exists rated_agent_no text;
+update public.support_sessions set rated_agent_id=assigned_agent_id, rated_agent_no=agent_no
+ where rated_agent_id is null and assigned_agent_id is not null and human_status='closed';
+create or replace function public._cs_user_by_email(p_email text)
+returns auth.users language plpgsql security definer set search_path=public as $$
+declare u auth.users; begin
+ u:=public._cs_user_by_email(p_email);
+ if u.id is null then
+  select au.* into u from public.profiles pr join auth.users au on au.id=pr.user_id
+   where lower(pr.email)=lower(trim(p_email)) limit 1;
+ end if;
+ return u; end $$;
+revoke all on function public._cs_user_by_email(text) from public,anon,authenticated;
+grant execute on function public._cs_user_by_email(text) to service_role;
