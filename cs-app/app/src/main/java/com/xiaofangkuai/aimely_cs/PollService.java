@@ -34,7 +34,9 @@ public class PollService extends Service {
                 startForeground(1314, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
             else startForeground(1314, n);
         } catch (Exception ignored) {
-            try { startForeground(1314, n); } catch (Exception ignored2) {}
+            // 进不了前台立刻停自己, 否则系统延迟杀进程连客服 App 一起退
+            stopSelf();
+            return START_NOT_STICKY;
         }
         if (thread == null || !thread.isAlive()) {
             thread = new Thread(this::loop); thread.start();

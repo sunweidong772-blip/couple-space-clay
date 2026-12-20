@@ -69,6 +69,7 @@ class ScreenCaptureService : Service() {
             running = true
         } catch (_: Exception) {
             running = false
+            stopSelf() // 同 KeepAlive: 进不了前台立刻停, 防系统延迟杀进程
         } finally {
             readyLatch?.countDown()
         }

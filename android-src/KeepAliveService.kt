@@ -102,10 +102,17 @@ class KeepAliveService : Service() {
             .setContentIntent(launchIntent(this))
             .setOngoing(true)
             .build()
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(1001, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        } else {
-            startForeground(1001, n)
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(1001, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else {
+                startForeground(1001, n)
+            }
+        } catch (_: Exception) {
+            // 进不了前台就立刻停自己: 干等会被系统延迟杀进程连 App 一起退
+            running = false
+            stopSelf()
+            return START_NOT_STICKY
         }
         running = true
         return START_STICKY
