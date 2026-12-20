@@ -17,9 +17,14 @@ class MainActivity : FlutterActivity() {
             "com.xiaofangkuai.couple_space/keepalive").setMethodCallHandler { call, result ->
             when (call.method) {
                 "start" -> {
-                    val i = Intent(this, KeepAliveService::class.java)
-                    if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
-                    result.success(true)
+                    // 保活启动失败绝不能闪退 (v1.5.64 教训)
+                    try {
+                        val i = Intent(this, KeepAliveService::class.java)
+                        if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
+                        result.success(true)
+                    } catch (_: Exception) {
+                        result.success(false)
+                    }
                 }
                 "stop" -> {
                     stopService(Intent(this, KeepAliveService::class.java))

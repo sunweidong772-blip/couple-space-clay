@@ -102,21 +102,17 @@ class KeepAliveService : Service() {
             .setContentIntent(launchIntent(this))
             .setOngoing(true)
             .build()
-        if (Build.VERSION.SDK_INT >= 34) {
-            // 带 location 类型: 后台定位判定(定位提醒离开/到达)不被系统停掉;
-            // 没给定位权限时带 location 类型会抛异常, 回退 specialUse
-            val hasLoc = checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) ==
-                android.content.pm.PackageManager.PERMISSION_GRANTED
-            try {
-                startForeground(1001, n,
-                    if (hasLoc) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-                    else ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-            } catch (_: Exception) {
+        // v1.5.64 带 location 类型在部分机型打开即闪退, 回退只用 specialUse;
+        // 后台定位靠「始终允许」权限+位置流, 不靠 FGS location 类型。
+        // startForeground 任何异常都不能让进程崩, 兜底再试一次无类型版。
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
                 startForeground(1001, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else {
+                startForeground(1001, n)
             }
-        } else {
-            startForeground(1001, n)
+        } catch (_: Exception) {
+            try { startForeground(1001, n) } catch (_: Exception) {}
         }
         running = true
         return START_STICKY

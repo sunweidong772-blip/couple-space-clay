@@ -64,6 +64,9 @@ Color get blueSoft => cuteBlueSoft;
 Color get blue => cuteBlueDeep;
 
 Future<void> main() async {
+  // 启动兜底: 任何未捕获异步异常只记录不闪退 (v1.5.64 打开闪退教训)
+  FlutterError.onError = (d) => FlutterError.presentError(d);
+  ui.PlatformDispatcher.instance.onError = (e, s) => true;
   WidgetsFlutterBinding.ensureInitialized();
   try {
     await Supabase.initialize(
@@ -1296,9 +1299,13 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     _initAuth();
     fetchOfficial();
     _startSync();
-    _flushGeoPending(force: true); // 上次没送达的定位提醒开机补发
-    _startLocationStream();
-    refreshMyStatus(report: true);
+    // 启动链路逐个兜底: 任一环节异常不许拖垮打开 App
+    try { _flushGeoPending(force: true); } catch (_) {} // 上次没送达的定位提醒开机补发
+    // 位置流延迟启动, 先让首页稳稳打开 (v1.5.64 打开闪退教训)
+    Future.delayed(const Duration(seconds: 5), () {
+      try { _startLocationStream(); } catch (_) {}
+    });
+    try { refreshMyStatus(report: true); } catch (_) {}
   }
 
   Future<void> save() async {
@@ -3319,8 +3326,9 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     () async {
       try {
         final perm = await Geolocator.checkPermission();
-        if (perm != LocationPermission.always &&
-            perm != LocationPermission.whileInUse) return;
+        // 只在「始终允许」时开后台位置流: 仅使用期间权限在后台开流
+        // 部分机型原生层会抛 SecurityException 闪退; 前台位置靠定时刷新
+        if (perm != LocationPermission.always) return;
         if (!await Geolocator.isLocationServiceEnabled()) return;
         if (_posSub != null) return;
         _posSub = Geolocator.getPositionStream(
@@ -3330,6 +3338,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
             intervalDuration: const Duration(seconds: 20),
           ),
         ).listen((pos) {
+          try {
           myLat = pos.latitude;
           myLng = pos.longitude;
           _myPosAt = pos.timestamp.millisecondsSinceEpoch;
@@ -3344,6 +3353,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
             notifyListeners();
             save();
           }
+          } catch (_) {}
         }, onError: (_) {
           _posSub?.cancel();
           _posSub = null; // 下次刷新/回前台再重启位置流
