@@ -29,7 +29,13 @@ public class PollService extends Service {
             .setContentTitle("Aimely客服在线提醒中")
             .setContentText("有新会话会第一时间通知你")
             .setOngoing(true).build();
-        startForeground(1314, n);
+        try {
+            if (Build.VERSION.SDK_INT >= 34)
+                startForeground(1314, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            else startForeground(1314, n);
+        } catch (Exception ignored) {
+            try { startForeground(1314, n); } catch (Exception ignored2) {}
+        }
         if (thread == null || !thread.isAlive()) {
             thread = new Thread(this::loop); thread.start();
         }

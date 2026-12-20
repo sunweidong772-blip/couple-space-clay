@@ -48,6 +48,13 @@ jobs:
                        'Content-Type':'application/vnd.android.package-archive','x-upsert':'true'},
               method='POST')
           with urllib.request.urlopen(req, timeout=300) as r: print('upload', r.status)
+          # 工作台页面同步到 Supabase 线路 (客服 App 优先加载这条, 国内可达)
+          html = open('docs/cs-console.html','rb').read()
+          req = urllib.request.Request(base+'/storage/v1/object/downloads/cs-console.html', data=html,
+              headers={'Authorization':f'Bearer {key}','apikey':key,
+                       'Content-Type':'text/html; charset=utf-8','x-upsert':'true'},
+              method='POST')
+          with urllib.request.urlopen(req, timeout=120) as r: print('console upload', r.status)
           pub = base+'/storage/v1/object/public/downloads/'+name
           req = urllib.request.Request(pub, headers={'Range':'bytes=0-1023'})
           with urllib.request.urlopen(req, timeout=60) as r:
