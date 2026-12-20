@@ -890,7 +890,8 @@ class _State extends State<CustomerServicePage> {
                                 color: cuteInk)),
                         ),
                         Row(children: [
-                          _statusDot(true),
+                          // 小me接待中或真人已接入才绿点; 等待客服接入中灰点, 不冒充已在线
+                          _statusDot(!human || _agentNo != null),
                           const SizedBox(width: 6),
                           Flexible(child: FittedBox(
                             fit: BoxFit.scaleDown,
@@ -899,7 +900,9 @@ class _State extends State<CustomerServicePage> {
                                 style: TextStyle(
                                     fontFamily: 'ZCOOLKuaiLe',
                                     fontSize: 14,
-                                    color: const Color(0xFF1E9E57))),
+                                    color: (!human || _agentNo != null)
+                                        ? const Color(0xFF1E9E57)
+                                        : cuteSub)),
                           )),
                         ]),
                         const SizedBox(height: 4),

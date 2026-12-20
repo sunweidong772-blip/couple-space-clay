@@ -4461,6 +4461,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                             name: Store.I.me.isEmpty ? '我' : Store.I.me,
                             size: 96,
                             blue: true,
+                            online: true,
                             imageBytes: Store.I.myAvatarBytes),
                         const SizedBox(height: 8),
                         Text('点这里选头像（可选）',
@@ -4680,6 +4681,7 @@ class HomePage extends StatelessWidget {
                                 name: s.bound && s.ta.isNotEmpty
                                     ? s.ta
                                     : '?',
+                                online: s.bound && s.partnerOnline,
                                 imageBytes: s.partnerAvatarBytes),
                             const SizedBox(width: 12),
                             Expanded(
@@ -7749,6 +7751,7 @@ class _AccountPageState extends State<AccountPage> {
                     child: CuteAvatar(
                         name: s.me.isEmpty ? '我' : s.me,
                         blue: true,
+                        online: true,
                         imageBytes: s.myAvatarBytes),
                   ),
                   const SizedBox(width: 14),
@@ -8044,6 +8047,7 @@ class MinePage extends StatelessWidget {
                           child: CuteAvatar(
                               name: s.me.isEmpty ? '我' : s.me,
                               blue: true,
+                              online: true,
                               imageBytes: s.myAvatarBytes),
                         ),
                         const SizedBox(width: 6),
@@ -8051,6 +8055,7 @@ class MinePage extends StatelessWidget {
                         const SizedBox(width: 6),
                         CuteAvatar(
                             name: s.bound && s.ta.isNotEmpty ? s.ta : '?',
+                            online: s.bound && s.partnerOnline,
                             imageBytes: s.partnerAvatarBytes),
                         const SizedBox(width: 14),
                         Expanded(
@@ -9234,6 +9239,7 @@ class CheckinPage extends StatelessWidget {
                     CuteAvatar(
                         name: s.me.isEmpty ? '我' : s.me,
                         blue: true,
+                        online: true,
                         imageBytes: s.myAvatarBytes),
                     const SizedBox(height: 6),
                     Text(s.checkedToday ? '我已签到' : '我未签到',
@@ -9243,6 +9249,7 @@ class CheckinPage extends StatelessWidget {
                   Expanded(child: Column(children: [
                     CuteAvatar(
                         name: s.bound && s.ta.isNotEmpty ? s.ta : '?',
+                        online: s.bound && s.partnerOnline,
                         imageBytes: s.partnerAvatarBytes),
                     const SizedBox(height: 6),
                     Text(!s.bound ? '未绑定' : (s.partnerCheckedToday ? 'Ta已签到' : 'Ta未签到'),

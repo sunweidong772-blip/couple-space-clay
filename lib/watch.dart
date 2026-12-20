@@ -667,7 +667,7 @@ class _WatchPageState extends State<WatchPage> {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
                 decoration: BoxDecoration(
-                  color: _connected ? cuteGreenSoft : _pinkSoft,
+                  color: _partnerOnline ? cuteGreenSoft : _pinkSoft,
                   borderRadius: BorderRadius.circular(999),
                   border: Border.all(color: Colors.white, width: 2),
                 ),
@@ -677,8 +677,13 @@ class _WatchPageState extends State<WatchPage> {
                       width: 10, height: 10,
                       decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: _connected ? const Color(0xFF3ECF7A) : Colors.redAccent,
-                          boxShadow: [BoxShadow(color: (_connected ? const Color(0xFF3ECF7A) : Colors.redAccent).withValues(alpha: 0.35), blurRadius: 0, spreadRadius: 4)])),
+                          // 对方在看绿点, 已连上等对方灰点, 没连上红点
+                          color: _partnerOnline
+                              ? const Color(0xFF3ECF7A)
+                              : (_connected
+                                  ? const Color(0xFFB9B9B9)
+                                  : Colors.redAccent),
+                          boxShadow: [BoxShadow(color: (_partnerOnline ? const Color(0xFF3ECF7A) : (_connected ? const Color(0xFFB9B9B9) : Colors.redAccent)).withValues(alpha: 0.35), blurRadius: 0, spreadRadius: 4)])),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
