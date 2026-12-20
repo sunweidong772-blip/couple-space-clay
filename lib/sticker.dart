@@ -103,7 +103,7 @@ class _DecoPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     void blob(Offset c, double r, Color col) =>
-        canvas.drawCircle(c, r, Paint()..color = col.withValues(alpha: 0.36));
+        canvas.drawCircle(c, r, Paint()..color = col.withValues(alpha: 0.5));
     blob(Offset(size.width - 10, -30), 110, AimelyPalette.rotate(const Color(0xFFFFD9E6)));
     blob(Offset(-50, size.height * 0.38), 85, AimelyPalette.rotate(const Color(0xFFFFECC9)));
     blob(Offset(size.width + 20, size.height * 0.85), 75, AimelyPalette.rotate(const Color(0xFFE4DCFF)));
@@ -128,7 +128,7 @@ class _DecoPainter extends CustomPainter {
             c.dx, c.dy - 5 * s)
         ..cubicTo(c.dx + 8 * s, c.dy - 12 * s, c.dx + 14 * s, c.dy - 2 * s,
             c.dx, c.dy + 8 * s);
-      canvas.drawPath(path, Paint()..color = col.withValues(alpha: 0.38));
+      canvas.drawPath(path, Paint()..color = col.withValues(alpha: 0.55));
     }
 
     heart(Offset(size.width - 34, 150), 0.8, AimelyPalette.accentLight);
@@ -162,13 +162,13 @@ class CuteCard extends StatelessWidget {
           end: Alignment.bottomRight,
           colors: [base.withValues(alpha: 0.96), Color.lerp(base, Colors.white, 0.45)!],
         ),
-        borderRadius: BorderRadius.circular(28),
+        borderRadius: BorderRadius.circular(32),
         border: Border.all(color: Colors.white, width: 2),
         boxShadow: [
           BoxShadow(
-              color: cutePink.withValues(alpha: 0.14),
-              blurRadius: 24,
-              offset: const Offset(0, 10)),
+              color: cutePink.withValues(alpha: 0.22),
+              blurRadius: 30,
+              offset: const Offset(0, 13)),
         ],
       ),
       child: child,
@@ -180,7 +180,7 @@ class CuteCard extends StatelessWidget {
         onTap: onTap,
         splashColor: cutePinkSoft.withValues(alpha: 0.55),
         highlightColor: cutePinkSoft.withValues(alpha: 0.35),
-        borderRadius: BorderRadius.circular(28),
+        borderRadius: BorderRadius.circular(32),
         child: w,
       ),
     );
@@ -217,21 +217,38 @@ class CuteTag extends StatelessWidget {
 }
 
 /// 圆润渐变按钮
-class CuteButton extends StatelessWidget {
+class CuteButton extends StatefulWidget {
   const CuteButton({super.key, required this.onPressed, required this.child, this.icon, this.secondary = false});
   final VoidCallback? onPressed;
   final Widget child;
   final Object? icon; // IconData 或 String(贴纸 kind)
   final bool secondary;
   @override
+  State<CuteButton> createState() => _CuteButtonState();
+}
+
+class _CuteButtonState extends State<CuteButton> {
+  bool _down = false;
+  @override
   Widget build(BuildContext context) {
+    final onPressed = widget.onPressed;
+    final secondary = widget.secondary;
+    final icon = widget.icon;
+    final child = widget.child;
     final enabled = onPressed != null;
-    return Opacity(
+    return AnimatedScale(
+      scale: _down ? 0.96 : 1,
+      duration: Duration(milliseconds: _down ? 70 : 320),
+      curve: _down ? Curves.easeOut : Curves.easeOutBack,
+      child: Opacity(
       opacity: enabled ? 1 : 0.45,
       child: Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: onPressed,
+        onTapDown: enabled ? (_) => setState(() => _down = true) : null,
+        onTapUp: enabled ? (_) => setState(() => _down = false) : null,
+        onTapCancel: enabled ? () => setState(() => _down = false) : null,
         splashColor: Colors.white.withValues(alpha: 0.35),
         borderRadius: BorderRadius.circular(999),
         child: Container(
@@ -286,6 +303,7 @@ class CuteButton extends StatelessWidget {
         ),
       ),
       ),
+      ),
     );
   }
 }
@@ -308,7 +326,7 @@ class CuteSwitch extends StatelessWidget {
           child: Center(
             child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
-          curve: Curves.easeOutCubic,
+          curve: Curves.easeOutBack,
           width: 58,
           height: 34,
           padding: const EdgeInsets.all(4),
@@ -327,7 +345,7 @@ class CuteSwitch extends StatelessWidget {
           ),
           child: AnimatedAlign(
             duration: const Duration(milliseconds: 200),
-            curve: Curves.easeOutCubic,
+            curve: Curves.easeOutBack,
             alignment: value ? Alignment.centerRight : Alignment.centerLeft,
             child: Container(
               width: 24,

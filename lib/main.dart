@@ -4103,15 +4103,36 @@ class _CapsuleNav extends StatelessWidget {
                         Stack(
                           clipBehavior: Clip.none,
                           children: [
-                            AnimatedScale(
-                              scale: index == i ? 1.12 : 1,
-                              duration: const Duration(milliseconds: 260),
+                            AnimatedRotation(
+                              turns: index == i ? -0.02 : 0,
+                              duration: const Duration(milliseconds: 320),
+                              curve: Curves.easeOutBack,
+                              child: AnimatedScale(
+                              scale: index == i ? 1.18 : 1,
+                              duration: const Duration(milliseconds: 320),
                               curve: Curves.easeOutBack,
                               child: Opacity(
                                 opacity: index == i ? 1 : 0.68,
                                 child: StickerIcon(items[i].$1, size: 30, bare: true),
                               ),
+                              ),
                             ),
+                            if (index == i)
+                              Positioned(
+                                right: -8,
+                                top: -8,
+                                child: TweenAnimationBuilder<double>(
+                                  key: ValueKey('navheart-$i'),
+                                  tween: Tween(begin: 0, end: 1),
+                                  duration: const Duration(milliseconds: 420),
+                                  curve: Curves.easeOutBack,
+                                  builder: (_, t, child) => Transform.translate(
+                                    offset: Offset(0, -4 * t),
+                                    child: Transform.scale(scale: t, child: child),
+                                  ),
+                                  child: const StickerIcon('heart', size: 16, bare: true),
+                                ),
+                              ),
                             if (i == 1 && Store.I.unreadChat > 0)
                               Positioned(
                                 right: -10,
@@ -4584,7 +4605,7 @@ class HomePage extends StatelessWidget {
                             : const BindPage()),
                     child: Row(
                       children: [
-                        const StickerIcon('rings', size: 62),
+                        Transform.rotate(angle: -0.06, child: const StickerIcon('rings', size: 66)),
                         const SizedBox(width: 14),
                         Expanded(
                           child: Column(
