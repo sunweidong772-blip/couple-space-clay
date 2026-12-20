@@ -96,22 +96,28 @@ class CoupleApp extends StatelessWidget {
         fontFamilyFallback: const ['NotoSansSC'],
         colorScheme: ColorScheme.fromSeed(seedColor: Store.I.themeAccent, surface: Store.I.appBg),
         textTheme: TextTheme(
-          bodyMedium: TextStyle(color: ink, fontSize: 15, height: 1.3),
-          bodyLarge: TextStyle(color: ink, height: 1.3),
-          titleLarge: TextStyle(color: ink, height: 1.3),
-          titleMedium: TextStyle(color: ink, height: 1.3),
-          labelLarge: TextStyle(height: 1.3),
+          displaySmall: TextStyle(color: ink, fontSize: 32, height: 1.15, fontWeight: FontWeight.w900),
+          headlineSmall: TextStyle(color: ink, fontSize: 24, height: 1.2, fontWeight: FontWeight.w900),
+          titleLarge: TextStyle(color: ink, fontSize: 20, height: 1.25, fontWeight: FontWeight.w900),
+          titleMedium: TextStyle(color: ink, fontSize: 16, height: 1.3, fontWeight: FontWeight.w800),
+          bodyLarge: TextStyle(color: ink, fontSize: 16, height: 1.45),
+          bodyMedium: TextStyle(color: ink, fontSize: 15, height: 1.45),
+          bodySmall: TextStyle(color: subInk, fontSize: 12.5, height: 1.4),
+          labelLarge: TextStyle(color: ink, fontSize: 14, height: 1.25, fontWeight: FontWeight.w800),
+          labelMedium: TextStyle(color: subInk, fontSize: 12, height: 1.3, fontWeight: FontWeight.w700),
         ),
         sliderTheme: SliderThemeData(
           activeTrackColor: Store.I.themeAccent, thumbColor: Colors.white,
           inactiveTrackColor: cutePinkSoft, trackHeight: 9),
-        dialogTheme: DialogThemeData(backgroundColor: Store.I.appBg),
-        bottomSheetTheme: BottomSheetThemeData(backgroundColor: Store.I.appBg),
+        dialogTheme: DialogThemeData(backgroundColor: Store.I.appBg, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28))),
+        bottomSheetTheme: BottomSheetThemeData(backgroundColor: Store.I.appBg, shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(32)))),
         progressIndicatorTheme: ProgressIndicatorThemeData(color: Store.I.themeAccent),
         chipTheme: ChipThemeData(selectedColor: cutePinkSoft, checkmarkColor: Store.I.themeAccent),
         snackBarTheme: SnackBarThemeData(
           backgroundColor: ink, behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999))),
+          insetPadding: const EdgeInsets.fromLTRB(20, 0, 20, 96),
+          contentTextStyle: const TextStyle(color: Colors.white, fontSize: 14, height: 1.4),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20))),
       ),
       locale: const Locale('zh', 'CN'),
       supportedLocales: const [Locale('zh', 'CN'), Locale('en', 'US')],
@@ -4061,7 +4067,7 @@ class _CapsuleNav extends StatelessWidget {
       ('person', '我的'),
     ];
     return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 6, 24, 18),
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
       child: Container(
         padding: const EdgeInsets.all(6),
         decoration: BoxDecoration(
@@ -4070,8 +4076,8 @@ class _CapsuleNav extends StatelessWidget {
           border: Border.all(color: Colors.white, width: 2),
           boxShadow: [
             BoxShadow(
-              color: pink.withValues(alpha: 0.28),
-              blurRadius: 34,
+              color: pink.withValues(alpha: 0.20),
+              blurRadius: 28,
               offset: const Offset(0, 14),
             ),
           ],
@@ -4083,9 +4089,10 @@ class _CapsuleNav extends StatelessWidget {
                 child: GestureDetector(
                   onTap: () => onTap(i),
                   child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 260),
-                    curve: Curves.easeOutBack,
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOutCubic,
                     padding: const EdgeInsets.symmetric(vertical: 8),
+                    constraints: const BoxConstraints(minHeight: 56),
                     decoration: BoxDecoration(
                       color: index == i ? pinkSoft : Colors.transparent,
                       borderRadius: BorderRadius.circular(26),
@@ -4097,11 +4104,11 @@ class _CapsuleNav extends StatelessWidget {
                           clipBehavior: Clip.none,
                           children: [
                             AnimatedScale(
-                              scale: index == i ? 1.18 : 1,
+                              scale: index == i ? 1.12 : 1,
                               duration: const Duration(milliseconds: 260),
                               curve: Curves.easeOutBack,
                               child: Opacity(
-                                opacity: index == i ? 1 : 0.55,
+                                opacity: index == i ? 1 : 0.68,
                                 child: StickerIcon(items[i].$1, size: 30, bare: true),
                               ),
                             ),

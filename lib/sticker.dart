@@ -18,7 +18,7 @@ class AimelyPalette {
   static Color accentSoft = const Color(0xFFFFE3EC);
   static Color bg = const Color(0xFFFFF6F8);
   static Color ink = const Color(0xFF5B4350);
-  static Color sub = const Color(0xFFB08D9C);
+  static Color sub = const Color(0xFF966E82);
   static double _hueDelta = 0; // 相对默认奶油粉(色相约343°)的旋转角
   static void apply({required Color accent, required Color bg, bool official = false}) {
     AimelyPalette.official = official;
@@ -28,7 +28,7 @@ class AimelyPalette {
       accentLight = const Color(0xFFFF8FAB);
       accentSoft = const Color(0xFFFFE3EC);
       ink = const Color(0xFF5B4350);
-      sub = const Color(0xFFB08D9C);
+      sub = const Color(0xFF966E82);
       _hueDelta = 0;
       return;
     }
@@ -103,7 +103,7 @@ class _DecoPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     void blob(Offset c, double r, Color col) =>
-        canvas.drawCircle(c, r, Paint()..color = col.withValues(alpha: 0.5));
+        canvas.drawCircle(c, r, Paint()..color = col.withValues(alpha: 0.36));
     blob(Offset(size.width - 10, -30), 110, AimelyPalette.rotate(const Color(0xFFFFD9E6)));
     blob(Offset(-50, size.height * 0.38), 85, AimelyPalette.rotate(const Color(0xFFFFECC9)));
     blob(Offset(size.width + 20, size.height * 0.85), 75, AimelyPalette.rotate(const Color(0xFFE4DCFF)));
@@ -128,7 +128,7 @@ class _DecoPainter extends CustomPainter {
             c.dx, c.dy - 5 * s)
         ..cubicTo(c.dx + 8 * s, c.dy - 12 * s, c.dx + 14 * s, c.dy - 2 * s,
             c.dx, c.dy + 8 * s);
-      canvas.drawPath(path, Paint()..color = col.withValues(alpha: 0.55));
+      canvas.drawPath(path, Paint()..color = col.withValues(alpha: 0.38));
     }
 
     heart(Offset(size.width - 34, 150), 0.8, AimelyPalette.accentLight);
@@ -155,20 +155,20 @@ class CuteCard extends StatelessWidget {
         : Color.lerp(color ?? Colors.white, AimelyPalette.accentSoft,
             color == null ? 0.18 : 0.16)!;
     final w = Container(
-      padding: padding ?? const EdgeInsets.all(18),
+      padding: padding ?? const EdgeInsets.all(20),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [base.withValues(alpha: 0.96), Color.lerp(base, Colors.white, 0.45)!],
         ),
-        borderRadius: BorderRadius.circular(32),
+        borderRadius: BorderRadius.circular(28),
         border: Border.all(color: Colors.white, width: 2),
         boxShadow: [
           BoxShadow(
-              color: cutePink.withValues(alpha: 0.20),
-              blurRadius: 30,
-              offset: const Offset(0, 13)),
+              color: cutePink.withValues(alpha: 0.14),
+              blurRadius: 24,
+              offset: const Offset(0, 10)),
         ],
       ),
       child: child,
@@ -178,7 +178,9 @@ class CuteCard extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(32),
+        splashColor: cutePinkSoft.withValues(alpha: 0.55),
+        highlightColor: cutePinkSoft.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(28),
         child: w,
       ),
     );
@@ -192,7 +194,7 @@ class CuteTag extends StatelessWidget {
   final bool solid;
   @override
   Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
           color: solid ? cutePink2 : Colors.white,
           borderRadius: BorderRadius.circular(999),
@@ -206,7 +208,7 @@ class CuteTag extends StatelessWidget {
         child: DefaultTextStyle.merge(
           style: TextStyle(
               color: solid ? Colors.white : cutePink,
-              fontSize: 11.5,
+              fontSize: 12,
               height: 1.3,
               fontWeight: FontWeight.w800),
           child: FittedBox(fit: BoxFit.scaleDown, child: child),
@@ -223,13 +225,19 @@ class CuteButton extends StatelessWidget {
   final bool secondary;
   @override
   Widget build(BuildContext context) {
-    return Material(
+    final enabled = onPressed != null;
+    return Opacity(
+      opacity: enabled ? 1 : 0.45,
+      child: Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: onPressed,
+        splashColor: Colors.white.withValues(alpha: 0.35),
         borderRadius: BorderRadius.circular(999),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          constraints: const BoxConstraints(minHeight: 52),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
           decoration: BoxDecoration(
             gradient: secondary
                 ? LinearGradient(colors: [Colors.white, cutePinkSoft])
@@ -249,14 +257,14 @@ class CuteButton extends StatelessWidget {
             children: [
               if (icon is String) ...[
                 StickerIcon(icon as String, size: 26, bare: true),
-                const SizedBox(width: 7),
+                const SizedBox(width: 8),
               ] else if (icon is IconData) ...[
                 Icon(icon as IconData,
                     size: 19, color: secondary ? cutePink : Colors.white),
-                const SizedBox(width: 7),
+                const SizedBox(width: 8),
               ] else if (icon is Widget) ...[
                 icon as Widget,
-                const SizedBox(width: 7),
+                const SizedBox(width: 8),
               ],
               Flexible(
                 child: DefaultTextStyle.merge(
@@ -277,6 +285,7 @@ class CuteButton extends StatelessWidget {
           ),
         ),
       ),
+      ),
     );
   }
 }
@@ -287,11 +296,19 @@ class CuteSwitch extends StatelessWidget {
   final bool value;
   final ValueChanged<bool> onChanged;
   @override
-  Widget build(BuildContext context) => GestureDetector(
+  Widget build(BuildContext context) => Semantics(
+        button: true,
+        toggled: value,
+        child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: () => onChanged(!value),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 240),
-          curve: Curves.easeOutBack,
+        child: SizedBox(
+          width: 64,
+          height: 44,
+          child: Center(
+            child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
           width: 58,
           height: 34,
           padding: const EdgeInsets.all(4),
@@ -309,8 +326,8 @@ class CuteSwitch extends StatelessWidget {
             ],
           ),
           child: AnimatedAlign(
-            duration: const Duration(milliseconds: 240),
-            curve: Curves.easeOutBack,
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOutCubic,
             alignment: value ? Alignment.centerRight : Alignment.centerLeft,
             child: Container(
               width: 24,
@@ -322,6 +339,9 @@ class CuteSwitch extends StatelessWidget {
               ),
             ),
           ),
+            ),
+          ),
+        ),
         ),
       );
 }
@@ -336,14 +356,19 @@ class CuteProgressBar extends StatelessWidget {
         decoration: BoxDecoration(
             color: cutePinkSoft,
             borderRadius: BorderRadius.circular(999)),
-        child: FractionallySizedBox(
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(end: value.clamp(0, 1).toDouble()),
+          duration: const Duration(milliseconds: 420),
+          curve: Curves.easeOutCubic,
+          builder: (_, v, child) => FractionallySizedBox(
           alignment: Alignment.centerLeft,
-          widthFactor: value.clamp(0, 1),
+          widthFactor: v,
           child: Container(
             decoration: BoxDecoration(
               gradient: LinearGradient(colors: [Color.lerp(color ?? cutePink, Colors.white, 0.35)!, color ?? cutePink]),
               borderRadius: BorderRadius.circular(999),
             ),
+          ),
           ),
         ),
       );
@@ -508,7 +533,7 @@ class CuteListTile extends StatelessWidget {
           onTap: onTap,
           borderRadius: BorderRadius.circular(24),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
             child: Row(
               children: [
                 if (leading != null) ...[leading!, const SizedBox(width: 12)],
@@ -518,7 +543,7 @@ class CuteListTile extends StatelessWidget {
                     children: [
                       DefaultTextStyle.merge(
                           style: TextStyle(
-                              fontSize: 15.5,
+                              fontSize: 16,
                               height: 1.3,
                               fontWeight: FontWeight.w800,
                               color: cuteInk),
@@ -528,7 +553,7 @@ class CuteListTile extends StatelessWidget {
                           padding: const EdgeInsets.only(top: 2),
                           child: DefaultTextStyle.merge(
                               style: TextStyle(
-                                  fontSize: 12, height: 1.35, color: cuteSub),
+                                  fontSize: 12.5, height: 1.4, color: cuteSub),
                               child: subtitle!),
                         ),
                     ],
@@ -546,19 +571,28 @@ InputDecoration cuteInput(String hint, {String? label, Widget? suffixIcon}) => I
       hintText: hint,
       labelText: label,
       suffixIcon: suffixIcon,
-      hintStyle: TextStyle(color: cuteSub),
+      hintStyle: TextStyle(color: cuteSub, fontSize: 15, height: 1.35),
+      labelStyle: TextStyle(color: cuteSub, fontSize: 14, height: 1.3),
+      floatingLabelStyle: TextStyle(color: AimelyPalette.deep, fontSize: 14, fontWeight: FontWeight.w800),
+      errorStyle: const TextStyle(fontSize: 12.5, height: 1.35),
       filled: true,
       fillColor: Colors.white,
       border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(999),
+          borderRadius: BorderRadius.circular(24),
           borderSide: const BorderSide(color: Colors.white, width: 2)),
       enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(999),
+          borderRadius: BorderRadius.circular(24),
           borderSide: const BorderSide(color: Colors.white, width: 2)),
       focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(999),
-          borderSide: BorderSide(color: cutePink2, width: 2)),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 19, vertical: 14),
+          borderRadius: BorderRadius.circular(24),
+          borderSide: BorderSide(color: cutePink, width: 2)),
+      errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(24),
+          borderSide: const BorderSide(color: Color(0xFFE05252), width: 2)),
+      focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(24),
+          borderSide: const BorderSide(color: Color(0xFFE05252), width: 2)),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
     );
 
 /// 手绘贴纸图标: 白色不规则贴纸底 + 微歪 + 粗描边实心小脸图标
@@ -594,8 +628,8 @@ class StickerIcon extends StatelessWidget {
                 blurRadius: 0,
                 offset: const Offset(0, 5)),
             BoxShadow(
-                color: cutePink.withValues(alpha: 0.28),
-                blurRadius: 18,
+                color: cutePink.withValues(alpha: 0.20),
+                blurRadius: 16,
                 offset: const Offset(0, 10)),
           ],
         ),
