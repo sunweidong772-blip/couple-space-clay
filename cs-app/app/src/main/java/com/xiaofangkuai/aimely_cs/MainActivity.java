@@ -14,10 +14,11 @@ import android.widget.Toast;
 public class MainActivity extends Activity {
     private WebView web;
     // 手机端进不去多半是 GitHub Pages 国内打不开白屏:
-    // Supabase 线路优先 (与 App 同域, 国内可达), GitHub 兜底, 失败自动换线
+    // GitHub 主线路 + fastgit 镜像兜底, 失败自动换线
+    // (Supabase 存储会把 HTML 强制纯文本显示源码, 不能用)
     private final String[] sources = {
-        "https://jduouhfpbcocthcgrvhd.supabase.co/storage/v1/object/public/downloads/cs-console.html",
-        "https://sunweidong772-blip.github.io/couple-space-clay/cs-console.html"
+        "https://sunweidong772-blip.github.io/couple-space-clay/cs-console.html",
+        "https://fastgit.cc/https://sunweidong772-blip.github.io/couple-space-clay/cs-console.html"
     };
     private int srcIdx = 0;
     private boolean pageOk = false;
@@ -40,7 +41,7 @@ public class MainActivity extends Activity {
     }
     private void loadSource() {
         pageOk = false;
-        web.loadUrl(sources[srcIdx] + "?v=190&t=" + System.currentTimeMillis());
+        web.loadUrl(sources[srcIdx] + "?v=191&t=" + System.currentTimeMillis());
     }
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
