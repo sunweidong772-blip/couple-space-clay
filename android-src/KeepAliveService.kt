@@ -102,17 +102,10 @@ class KeepAliveService : Service() {
             .setContentIntent(launchIntent(this))
             .setOngoing(true)
             .build()
-        // v1.5.64 带 location 类型在部分机型打开即闪退, 回退只用 specialUse;
-        // 后台定位靠「始终允许」权限+位置流, 不靠 FGS location 类型。
-        // startForeground 任何异常都不能让进程崩, 兜底再试一次无类型版。
-        try {
-            if (Build.VERSION.SDK_INT >= 34) {
-                startForeground(1001, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-            } else {
-                startForeground(1001, n)
-            }
-        } catch (_: Exception) {
-            try { startForeground(1001, n) } catch (_: Exception) {}
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(1001, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(1001, n)
         }
         running = true
         return START_STICKY

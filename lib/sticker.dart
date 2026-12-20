@@ -445,15 +445,13 @@ class _RingPainter extends CustomPainter {
   bool shouldRepaint(covariant _RingPainter old) => old.v != v || old.color != color;
 }
 
-/// 粉色渐变头像 + 在线状态点
-/// online=true 绿点(在线), false 灰点(离线), null 不显示状态点(状态未知不冒充在线)
+/// 粉色渐变头像 + 在线绿点
 class CuteAvatar extends StatelessWidget {
-  const CuteAvatar({super.key, required this.name, this.size = 50, this.blue = false, this.imageBytes, this.online});
+  const CuteAvatar({super.key, required this.name, this.size = 50, this.blue = false, this.imageBytes});
   final String name;
   final double size;
   final bool blue;
   final Uint8List? imageBytes; // 自定义头像(缩略图字节), 有则优先显示
-  final bool? online;
   @override
   Widget build(BuildContext context) => Stack(
         clipBehavior: Clip.none,
@@ -489,21 +487,18 @@ class CuteAvatar extends StatelessWidget {
                         fontSize: size * 0.42,
                         fontWeight: FontWeight.w900)),
           ),
-          if (online != null)
-            Positioned(
-              right: 1,
-              bottom: 2,
-              child: Container(
-                width: 13,
-                height: 13,
-                decoration: BoxDecoration(
-                    color: online!
-                        ? const Color(0xFF5FD68B)
-                        : const Color(0xFFB9B9B9),
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white, width: 2.5)),
-              ),
+          Positioned(
+            right: 1,
+            bottom: 2,
+            child: Container(
+              width: 13,
+              height: 13,
+              decoration: BoxDecoration(
+                  color: const Color(0xFF5FD68B),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white, width: 2.5)),
             ),
+          ),
         ],
       );
 }

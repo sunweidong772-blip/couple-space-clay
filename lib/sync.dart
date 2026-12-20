@@ -287,8 +287,7 @@ class SyncService {
   void handleIncoming(Map<String, dynamic> m) {
     if (m['from'] == myId) return; // 自己的保留消息留给对方清
     if (m['type'] == 'ack') {
-      final done = _pendingAck.remove('${m['ackMid'] ?? ''}');
-      if (done != null) done.$4?.call(); // 对方真收到才清待发队列 (定位提醒靠这个)
+      _pendingAck.remove('${m['ackMid'] ?? ''}');
       return;
     }
     final mid = m['mid'] as String? ?? '';
@@ -301,14 +300,14 @@ class SyncService {
     // 2026-12-18 实测: 测试123 入库且回执已发, 但接收端没显示。
     final seenBefore = !_seenKeys.add(key);
     final dup = seenBefore &&
-        !const {'member', 'chat', 'report', 'quiz', 'truth', 'truth_answer', 'mood', 'geofence_event'}.contains(m['type']);
+        !const {'member', 'chat', 'report', 'quiz', 'truth', 'truth_answer', 'mood'}.contains(m['type']);
     if (_seenKeys.length > 500) _seenKeys.remove(_seenKeys.first);
     if (!dup) onPartner?.call(m);
     // 处理完再回执: 旧版先回执后处理, 处理被吞发送方也停重试
     if (mid.isNotEmpty &&
         const {'chat', 'consent_request', 'consent_reply', 'checkin',
           'consent_state', 'quiz', 'truth', 'truth_answer',
-          'mood', 'geofence_event'}.contains(m['type'])) {
+          'mood'}.contains(m['type'])) {
       publish({'type': 'ack', 'ackMid': mid});
     }
     if (dup) return;
@@ -438,7 +437,7 @@ class SyncService {
   int _seq = 0;
   final List<(Map<String, dynamic>, String)> _pendingReliable = [];
   // 已发但没收到对方回执的可靠消息: 定时重发, 直到回执或重试上限
-  final Map<String, (Map<String, dynamic>, int, int, void Function()?)> _pendingAck = {};
+  final Map<String, (Map<String, dynamic>, int, int)> _pendingAck = {};
   Timer? _retryTimer;
 
   void _ensureRetryTimer() {
@@ -446,13 +445,13 @@ class SyncService {
       if (_pendingAck.isEmpty) return;
       final now = DateTime.now().millisecondsSinceEpoch;
       for (final e in _pendingAck.entries.toList()) {
-        final (msg, tries, last, onAck) = e.value;
+        final (msg, tries, last) = e.value;
         if (tries >= 25) {
           _pendingAck.remove(e.key);
           continue;
         }
         if (now - last < 12000) continue;
-        _pendingAck[e.key] = (msg, tries + 1, now, onAck);
+        _pendingAck[e.key] = (msg, tries + 1, now);
         if (connected) _mqtt?.publishReliable(msg, e.key);
         // 主频道+备用通道再发一份, 对方按 mid 去重
         final copy = Map<String, dynamic>.from(msg)
@@ -463,11 +462,9 @@ class SyncService {
   }
 
   /// 聊天/权限请求等必须送达的消息: 保留消息离线补投, 带唯一 id 防重复
-  void publishReliable(Map<String, dynamic> msg,
-      {String? fixedId, void Function()? onAck}) {
+  void publishReliable(Map<String, dynamic> msg) {
     if (!active) return;
-    // fixedId: 待发队列重发用同一 mid, 对方时间线去重不重复提醒
-    final id = fixedId ?? '$myId-${DateTime.now().millisecondsSinceEpoch}-${_seq++}';
+    final id = '$myId-${DateTime.now().millisecondsSinceEpoch}-${_seq++}';
     final full = {
       ...msg,
       'from': myId,
@@ -476,7 +473,7 @@ class SyncService {
       'mid': id,
     };
     _pendingAck[id] =
-        (full, 0, DateTime.now().millisecondsSinceEpoch, onAck);
+        (full, 0, DateTime.now().millisecondsSinceEpoch);
     _ensureRetryTimer();
     if (connected) {
       _mqtt?.publishReliable(full, id);
