@@ -261,7 +261,12 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   List<Map<String, dynamic>> partnerCalls = [];
   final List<Map<String, dynamic>> geofences = [];
   final Set<String> deletedGeofenceIds = {};
-  final Map<String, bool> _geofenceInside = {};
+  final Map<String, bool> _geofenceInside = {}; // 持久化: 进程被杀后重启也要知道之前在圈内, 否则离开事件永久丢
+  final List<Map<String, dynamic>> _geoPending = []; // 待对方回执的定位提醒, 持久化重发
+  int _myPosAt = 0; // 本机位置真实采集时间, 旧位置不许判定围栏
+  double _myPosAccuracy = 9999;
+  StreamSubscription<Position>? _posSub;
+  int _lastPosPublishAt = 0;
   int partnerTypingAt = 0;
   int partnerReadAt = 0;
   String partnerScreenB64 = '';
@@ -585,6 +590,9 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         () async {
           try {
             await Permission.locationWhenInUse.request();
+            // 定位提醒要在后台/熄屏时判定离开范围, 只给「使用期间」
+            // 后台拿不到新位置, 离开 500m 也不会提醒; 必须再要「始终允许」
+            if (k == '定位共享') await Permission.locationAlways.request();
           } catch (_) {}
           if (k == '自动报备') {
             try {
@@ -1273,6 +1281,10 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       geofences.addAll((jsonDecode(p.getString('geofences') ?? '[]') as List)
           .whereType<Map>().map((e) => Map<String, dynamic>.from(e)));
       deletedGeofenceIds.addAll(p.getStringList('deletedGeofenceIds') ?? []);
+      _geofenceInside.addAll((jsonDecode(p.getString('geofenceInside') ?? '{}') as Map)
+          .map((k, v) => MapEntry(k.toString(), v == true)));
+      _geoPending.addAll((jsonDecode(p.getString('geoPending') ?? '[]') as List)
+          .whereType<Map>().map((e) => Map<String, dynamic>.from(e)));
       partnerUsage = Map<String, dynamic>.from(
           jsonDecode(p.getString('partnerUsage') ?? '{}') as Map);
       partnerCalls = (jsonDecode(p.getString('partnerCalls') ?? '[]') as List)
@@ -1284,6 +1296,8 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     _initAuth();
     fetchOfficial();
     _startSync();
+    _flushGeoPending(force: true); // 上次没送达的定位提醒开机补发
+    _startLocationStream();
     refreshMyStatus(report: true);
   }
 
@@ -1384,6 +1398,8 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     await p.setStringList('declinedConsent', declinedConsent.toList());
     await p.setString('geofences', jsonEncode(geofences));
     await p.setStringList('deletedGeofenceIds', deletedGeofenceIds.toList());
+    await p.setString('geofenceInside', jsonEncode(_geofenceInside));
+    await p.setString('geoPending', jsonEncode(_geoPending));
     await p.setString('partnerUsage', jsonEncode(partnerUsage));
     await p.setString('partnerCalls', jsonEncode(partnerCalls));
     _syncToAccount();
@@ -1432,6 +1448,8 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     myAvatarB64 = ''; partnerAvatarB64 = '';
     todoDone.clear(); todoDeleted.clear(); todoCustom.clear();
     myTrack.clear(); partnerTrack.clear(); album.clear(); deletedPhotoIds.clear(); _albumScope = '';
+    geofences.clear(); deletedGeofenceIds.clear(); _geofenceInside.clear(); _geoPending.clear();
+    await _posSub?.cancel(); _posSub = null;
     for (final k in toggles.keys.toList()) { toggles[k] = false; }
     for (final k in consentKeys) { partnerConsent[k] = false; }
     final p = await SharedPreferences.getInstance();
@@ -1453,6 +1471,8 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         SyncService.I.ensureConnected();
         _startRealtime();
         _pollSyncMessages();
+        _startLocationStream();
+        _flushGeoPending();
         refreshMyStatus();
         syncConsentServer();
       }
@@ -2921,8 +2941,8 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         break;
       case 'geofence_event':
         final t = m['text'] as String? ?? '';
-        if (t.isNotEmpty) {
-          addTimelineOnce('geo|${m['mid']}', t);
+        // 重发补投同 mid 只提醒一次, 时间线去重了就别再弹通知
+        if (t.isNotEmpty && addTimelineOnce('geo|${m['mid']}', t)) {
           _notifyIfBackground(t);
         }
         break;
@@ -3162,6 +3182,8 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
           if (last != null && myLat == null) {
             myLat = last.latitude;
             myLng = last.longitude;
+            _myPosAt = last.timestamp.millisecondsSinceEpoch;
+            _myPosAccuracy = last.accuracy;
           }
         } catch (_) {}
         try {
@@ -3171,9 +3193,14 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
                   timeLimit: Duration(seconds: 10)));
           myLat = pos.latitude;
           myLng = pos.longitude;
+          _myPosAt = pos.timestamp.millisecondsSinceEpoch;
+          _myPosAccuracy = pos.accuracy;
         } catch (_) {
-          // 超时保留上次位置, 不清空
+          // 超时保留上次位置, 不清空; 但 _myPosAt 不更新,
+          // 围栏判定会因位置太旧跳过, 不拿旧坐标误判还在圈内
         }
+        _startLocationStream();
+        _checkGeofences();
         if (myLat != null && consentEffective('定位共享')) {
           _recordTrackPoint();
         }
@@ -3266,6 +3293,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       }
     }
     _checkGeofences();
+    _flushGeoPending(); // 没回执的定位提醒每分钟补发
     // 后台被删/心跳离线: 对方超10分钟没消息提醒一次
     if (bound && lastPartnerAt > 0 &&
         nowMs - lastPartnerAt > 600000 &&
@@ -3277,8 +3305,104 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  void _checkGeofences({bool announceInitial = false}) {
-    if (myLat == null || myLng == null) return;
+  /// 后台位置流: 旧版只靠每分钟定时器现取一次位置, App 切后台/
+  /// 熄屏后定时器和「使用期间」定位都被系统停掉, 离开 500m 也判定不到。
+  /// 位置流 + 「始终允许」后台定位 + 前台守护, 后台移动 50m 就判定一次。
+  void _startLocationStream() {
+    if (kIsWeb) return;
+    if (!(toggles['定位共享'] ?? false)) {
+      _posSub?.cancel();
+      _posSub = null;
+      return;
+    }
+    if (_posSub != null) return;
+    () async {
+      try {
+        final perm = await Geolocator.checkPermission();
+        if (perm != LocationPermission.always &&
+            perm != LocationPermission.whileInUse) return;
+        if (!await Geolocator.isLocationServiceEnabled()) return;
+        if (_posSub != null) return;
+        _posSub = Geolocator.getPositionStream(
+          locationSettings: AndroidSettings(
+            accuracy: LocationAccuracy.high,
+            distanceFilter: 50,
+            intervalDuration: const Duration(seconds: 20),
+          ),
+        ).listen((pos) {
+          myLat = pos.latitude;
+          myLng = pos.longitude;
+          _myPosAt = pos.timestamp.millisecondsSinceEpoch;
+          _myPosAccuracy = pos.accuracy;
+          final fired = _checkGeofences();
+          final now = DateTime.now().millisecondsSinceEpoch;
+          if (consentEffective('定位共享')) _recordTrackPoint();
+          // 位置变了最多每分钟同步一次状态; 刚触发围栏立刻同步
+          if (fired || now - _lastPosPublishAt > 60000) {
+            _lastPosPublishAt = now;
+            if (coupleCode.isNotEmpty) SyncService.I.publishStatus();
+            notifyListeners();
+            save();
+          }
+        }, onError: (_) {
+          _posSub?.cancel();
+          _posSub = null; // 下次刷新/回前台再重启位置流
+        });
+      } catch (_) {}
+    }();
+  }
+
+  /// 待发定位提醒补发: 对方回执才清队列; 没回执每分钟重发同 mid,
+  /// 进程被杀/断网/对方后台被杀都不会丢, 对方时间线按 mid 去重。
+  void _flushGeoPending({bool force = false}) {
+    if (_geoPending.isEmpty || coupleCode.isEmpty) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    _geoPending.removeWhere(
+        (e) => now - ((e['ts'] as num?)?.toInt() ?? 0) > 7 * 24 * 3600 * 1000);
+    for (final e in List.of(_geoPending)) {
+      final lastSent = (e['lastSent'] as num?)?.toInt() ?? 0;
+      if (!force && now - lastSent < 60000) continue;
+      e['lastSent'] = now;
+      final id = e['id'].toString();
+      SyncService.I.publishReliable(
+        {'type': 'geofence_event', 'text': e['text']},
+        fixedId: id,
+        onAck: () {
+          _geoPending.removeWhere((x) => x['id'] == id);
+          save();
+        },
+      );
+    }
+    save();
+  }
+
+  double? geofenceDistance(Map<String, dynamic> g) {
+    final lat = (g['lat'] as num?)?.toDouble();
+    final lng = (g['lng'] as num?)?.toDouble();
+    if (myLat == null || myLng == null || lat == null || lng == null) {
+      return null;
+    }
+    return Geolocator.distanceBetween(myLat!, myLng!, lat, lng);
+  }
+
+  bool geofenceIsInside(Map<String, dynamic> g) {
+    final d = geofenceDistance(g);
+    if (d == null) return _geofenceInside[g['id']?.toString()] ?? false;
+    return d <= ((g['radius'] as num?)?.toDouble() ?? 500);
+  }
+
+  bool _checkGeofences({bool announceInitial = false}) {
+    if (myLat == null || myLng == null) return false;
+    // 旧坐标不判定: 后台定位被停时 myLat 停在圈内旧值,
+    // 拿它判定永远「还在圈内」, 离开事件被吞。等新鲜位置再判,
+    // 圈内状态已持久化, 新鲜位置一到离开事件照样补发。
+    final ageMs = DateTime.now().millisecondsSinceEpoch - _myPosAt;
+    if (!announceInitial && (_myPosAt <= 0 || ageMs > 3 * 60 * 1000)) {
+      return false;
+    }
+    if (!announceInitial && _myPosAccuracy > 250) return false;
+    var fired = false;
+    var stateChanged = false;
     for (final g in geofences) {
       if (g['enabled'] == false) continue;
       final lat = (g['lat'] as num?)?.toDouble();
@@ -3288,11 +3412,14 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       final d = Geolocator.distanceBetween(myLat!, myLng!, lat, lng);
       final inside = d <= radius;
       final id = g['id']?.toString() ?? '';
+      if (id.isEmpty) continue;
       final was = _geofenceInside[id];
+      if (was != inside) stateChanged = true;
       _geofenceInside[id] = inside;
       final changed = was != null && was != inside;
       final initialInside = announceInitial && was == null && inside;
       if (changed || initialInside) {
+        fired = true;
         final text = inside
             ? '$displayMe 到达了「${g['name']}」'
             : '$displayMe 离开了「${g['name']}」';
@@ -3300,13 +3427,22 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
             'geo-self|$id|$inside|${DateTime.now().millisecondsSinceEpoch ~/ 60000}',
             text,
             mine: true);
-        // 到达/离开属于位置信息, 双方同意定位共享才发给对方
+        // 到达/离开属于位置信息, 双方同意定位共享才发给对方;
+        // 入待发队列, 对方回执才清, 断网/后台被杀开机补发不丢
         if (consentEffective('定位共享')) {
-          SyncService.I.publishReliable(
-              {'type': 'geofence_event', 'text': text});
+          final now = DateTime.now().millisecondsSinceEpoch;
+          _geoPending.add({
+            'id': 'geo-$id-$inside-$now',
+            'text': text,
+            'ts': now,
+            'lastSent': 0,
+          });
+          _flushGeoPending(force: true);
         }
       }
     }
+    if (stateChanged) save();
+    return fired;
   }
 
   void publishGeofences() {
@@ -3361,6 +3497,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     if (id.isNotEmpty) deletedGeofenceIds.add(id);
     geofences.remove(g);
     _geofenceInside.remove(id);
+    save();
     publishGeofences();
     final serverId = g['serverId'];
     if (serverId != null) {
@@ -6818,6 +6955,18 @@ class GeofencePage extends StatefulWidget {
 class _GeofencePageState extends State<GeofencePage> {
   final _name = TextEditingController();
   double _radius = 500;
+  bool _alwaysLoc = false;
+  @override
+  void initState() {
+    super.initState();
+    _checkAlways();
+  }
+  Future<void> _checkAlways() async {
+    try {
+      final st = await Permission.locationAlways.status;
+      if (mounted) setState(() => _alwaysLoc = st.isGranted);
+    } catch (_) {}
+  }
   @override
   void dispose() {
     _name.dispose();
@@ -6840,6 +6989,25 @@ class _GeofencePageState extends State<GeofencePage> {
                       : '添加地点后，到达或离开提醒范围会通知。双方先同意「定位共享」，通知才会发给对方。',
                   style: TextStyle(color: subInk, height: 1.5)),
               const SizedBox(height: 12),
+              if (!_alwaysLoc) ...[
+                clayCard(
+                  color: yellowSoft,
+                  onTap: () async {
+                    await Permission.locationWhenInUse.request();
+                    final st = await Permission.locationAlways.request();
+                    await _checkAlways();
+                    if (!st.isGranted && context.mounted) {
+                      toast(context, '请在系统设置里把 Aimely 定位改成「始终允许」');
+                    } else {
+                      s.refreshMyStatus();
+                    }
+                  },
+                  child: Text(
+                      '后台定位还没开「始终允许」：App 在后台/熄屏时拿不到新位置，离开提醒范围不会通知。点这里开启，选「始终允许」。',
+                      style: TextStyle(color: ink, height: 1.5, fontWeight: FontWeight.w700)),
+                ),
+                const SizedBox(height: 12),
+              ],
               clayCard(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -6890,8 +7058,18 @@ class _GeofencePageState extends State<GeofencePage> {
                   child: clayCard(
                     child: Row(children: [
                       Expanded(
-                        child: Text(
-                            '${g['name']} · 提醒范围 ${((g['radius'] as num?)?.toInt() ?? 500) >= 1000 ? '1km' : '${(g['radius'] as num?)?.toInt()}m'}'),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                                '${g['name']} · 提醒范围 ${((g['radius'] as num?)?.toInt() ?? 500) >= 1000 ? '1km' : '${(g['radius'] as num?)?.toInt()}m'}'),
+                            Text(
+                                s.geofenceDistance(g) == null
+                                    ? '还没读到本机位置'
+                                    : '现在${s.geofenceIsInside(g) ? '在范围内' : '在范围外'} · 距离约 ${s.geofenceDistance(g)!.round()}m',
+                                style: TextStyle(color: subInk, fontSize: 12)),
+                          ],
+                        ),
                       ),
                       Switch(
                         value: g['enabled'] != false,
@@ -7178,12 +7356,12 @@ class _AuthPageState extends State<AuthPage> {
 
   Future<void> _check() async {
     try {
-      final loc = await Permission.locationWhenInUse.status;
+      final loc = await Permission.locationAlways.status;
       final noti = await Permission.notification.status;
       final batt = await Permission.ignoreBatteryOptimizations.status;
       if (!mounted) return;
       setState(() {
-        _loc = loc.isGranted ? '已开启' : '未开启';
+        _loc = loc.isGranted ? '始终允许' : '未始终允许';
         _noti = noti.isGranted ? '已开启' : '未开启';
         _batt = batt.isGranted ? '已关闭优化' : '未关闭';
       });
@@ -7275,11 +7453,16 @@ class _AuthPageState extends State<AuthPage> {
             ),
           ),
           const SizedBox(height: 14),
-          _row('定位共享', '开启后双方位置、距离与轨迹点实时同步。', _loc,
+          _row('定位共享', '开启后双方位置、距离与轨迹点实时同步。定位提醒要在后台判定到达/离开，定位权限请选「始终允许」，只选使用期间离开范围不会提醒。', _loc,
               () async {
-            final st = await Permission.locationWhenInUse.request();
+            await Permission.locationWhenInUse.request();
+            final st = await Permission.locationAlways.request();
             await _check();
-            if (st.isGranted) await s.refreshMyStatus();
+            if (st.isGranted) {
+              s.refreshMyStatus();
+            } else if (mounted) {
+              toast(context, '请在系统设置里把 Aimely 定位改成「始终允许」，后台离开提醒才会发');
+            }
           }),
           _row(
               'WiFi 名称',

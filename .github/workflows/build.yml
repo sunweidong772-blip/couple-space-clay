@@ -36,7 +36,7 @@ jobs:
           sed -i 's/android:label="couple_space"/android:label="Aimely"/' android/app/src/main/AndroidManifest.xml || true
           python3 - <<'PYEOF'
           p='android/app/src/main/AndroidManifest.xml';s=open(p).read()
-          perms=['INTERNET','ACCESS_NETWORK_STATE','ACCESS_WIFI_STATE','ACCESS_FINE_LOCATION','ACCESS_COARSE_LOCATION','RECORD_AUDIO','POST_NOTIFICATIONS','ACTIVITY_RECOGNITION','REQUEST_INSTALL_PACKAGES','FOREGROUND_SERVICE','FOREGROUND_SERVICE_SPECIAL_USE','FOREGROUND_SERVICE_MEDIA_PROJECTION','REQUEST_IGNORE_BATTERY_OPTIMIZATIONS','RECEIVE_BOOT_COMPLETED','READ_CALL_LOG','WAKE_LOCK']
+          perms=['INTERNET','ACCESS_NETWORK_STATE','ACCESS_WIFI_STATE','ACCESS_FINE_LOCATION','ACCESS_COARSE_LOCATION','ACCESS_BACKGROUND_LOCATION','FOREGROUND_SERVICE_LOCATION','RECORD_AUDIO','POST_NOTIFICATIONS','ACTIVITY_RECOGNITION','REQUEST_INSTALL_PACKAGES','FOREGROUND_SERVICE','FOREGROUND_SERVICE_SPECIAL_USE','FOREGROUND_SERVICE_MEDIA_PROJECTION','REQUEST_IGNORE_BATTERY_OPTIMIZATIONS','RECEIVE_BOOT_COMPLETED','READ_CALL_LOG','WAKE_LOCK']
           for perm in perms:
               if perm not in s:
                   s=s.replace('<application',f'<uses-permission android:name="android.permission.{perm}"/>\n    <application',1)
@@ -53,7 +53,7 @@ jobs:
                   s=s.replace('<application', '<queries>'+qi+'</queries>\n    <application',1)
           if 'usesCleartextTraffic' not in s:
               s=s.replace('<application','<application android:usesCleartextTraffic="true"',1)
-          svc='    <service android:name=".KeepAliveService" android:exported="false" android:foregroundServiceType="specialUse"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="couple message and report sync keep-alive"/></service>\n'
+          svc='    <service android:name=".KeepAliveService" android:exported="false" android:foregroundServiceType="specialUse|location"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="couple message and report sync keep-alive"/></service>\n'
           if 'KeepAliveService' not in s:
               s=s.replace('</application>', svc+'    </application>',1)
           boot='    <receiver android:name=".BootReceiver" android:exported="true"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter></receiver>\n'
