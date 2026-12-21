@@ -336,7 +336,11 @@ object DeviceBridge {
         "com.android.systemui" to "系统界面", "com.miui.home" to "系统桌面",
         "com.huawei.android.launcher" to "系统桌面", "com.oppo.launcher" to "系统桌面",
         "com.bbk.launcher2" to "系统桌面", "com.android.launcher3" to "系统桌面",
-        "com.xiaofangkuai.couple_space" to "Aimely"
+        "com.xiaofangkuai.couple_space" to "Aimely",
+        "com.dragon.read" to "番茄免费小说", "com.android.incallui" to "电话",
+        "com.miui.packageinstaller" to "应用包管理组件",
+        "com.android.packageinstaller" to "应用包管理组件",
+        "com.google.android.packageinstaller" to "应用包管理组件"
     )
 
     private fun appLabel(ctx: Context, pkg: String, cache: MutableMap<String, String>): String {
@@ -422,6 +426,14 @@ object DeviceBridge {
                             counts[pkg] = (counts[pkg] ?: 0) + 1
                         }
                     }
+                }
+                // 熄屏/锁屏: 关闭所有未结束会话。以前只等 ACTIVITY_PAUSED,
+                // 进程被杀/熄屏漏事件时会话被截到当天结束, 出现微信0次
+                // 却8小时、Aimely1次7小时这种假时长(2026-12-21视频)。
+                UsageEvents.Event.SCREEN_NON_INTERACTIVE,
+                UsageEvents.Event.KEYGUARD_SHOWN -> {
+                    for ((p, since) in openSince.toList()) closeSession(p, since, ts)
+                    openSince.clear(); openDepth.clear()
                 }
                 UsageEvents.Event.ACTIVITY_PAUSED -> {
                     val depth = (openDepth[pkg] ?: 0) - 1

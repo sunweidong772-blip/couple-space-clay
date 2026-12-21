@@ -369,6 +369,9 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   bool _syncCursorInit = false;
   bool _syncRewindDone = false; // v1.5.27 一次性回退游标补收漏掉的聊天
   int _lastOpenReportAt = 0; // 打开 App 报备节流, 防反复开关刷屏
+  int _lastScreenReportAt = 0; // 亮/熄/解锁报备节流: 5分钟内只报一条, 防刷屏
+  int _lastCallReportAt = 0; // 通话记录只报最新一条一次
+  String _lastWifiReport = ''; // WiFi名读不到时不重复报同一网络
   bool _syncPolling = false;
   Timer? _syncPollTimer;
   bool dbSyncOk = false; // 数据库通道最近一次拉取是否成功
@@ -3437,7 +3440,8 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         final wifi = await NetworkInfo().getWifiName();
         final clean = (wifi ?? '').replaceAll('"', '').trim();
         if (clean.isNotEmpty && clean != '<unknown ssid>') {
-          if (report && clean != myWifi && consentEffective('自动报备')) {
+          if (report && clean != myWifi && clean != _lastWifiReport && consentEffective('自动报备')) {
+            _lastWifiReport = clean;
             SyncService.I.publishReport('$displayMe 连接了 WiFi「$clean」');
           }
           myWifi = clean;
@@ -3517,20 +3521,39 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     // 打开/关闭手机事件队列 -> 报备时间线
     if (consentEffective('手机状态')) {
       final events = await DeviceBridge.drainEvents();
-      for (final e in events) {
-        final kind = (e['type'] ?? e['kind']) as String? ?? '';
-        final mins = ((e['screenOnMs'] as num?) ?? (e['sinceLastMs'] as num?)) == null ? null : (((e['screenOnMs'] as num?) ?? (e['sinceLastMs'] as num?))!.toInt() ~/ 60000);
-        final dur = mins == null
-            ? ''
-            : (mins < 1 ? '，使用时长小于1分钟' : '，使用时长 $mins 分钟');
-        final text = switch (kind) {
-          'screen_on' => '$displayMe 打开了手机',
-          'screen_off' => '$displayMe 关闭了手机$dur',
-          'user_present' => '$displayMe 解锁了手机',
-          _ => '',
-        };
-        if (text.isNotEmpty) {
-          SyncService.I.publish({'type': 'device_event', 'text': text});
+      // 根因修复(2026-12-21视频刷屏): 以前队列里每次亮屏/解锁/熄屏
+      // 都逐条 publish, 后台积压几十条会在同一分钟全部涌进消息页。
+      // 现在: 亮屏+紧随解锁合并成一条解锁; 短暂亮熄(<1分钟)不报;
+      // 一批积压只报最后状态一条; 5分钟内最多报一条。
+      if (events.isNotEmpty) {
+        final sorted = [...events]..sort((a, b) =>
+            (((a['at'] as num?) ?? 0).toInt())
+                .compareTo(((b['at'] as num?) ?? 0).toInt()));
+        // 只保留有意义的最后事件: 优先解锁/熄屏, 纯亮屏不单独报
+        Map<String, dynamic>? chosen;
+        for (final e in sorted.reversed) {
+          final k = (e['type'] ?? e['kind']) as String? ?? '';
+          if (k == 'user_present' || k == 'screen_off') { chosen = e; break; }
+        }
+        chosen ??= sorted.last;
+        final kind = (chosen['type'] ?? chosen['kind']) as String? ?? '';
+        final at = ((chosen['at'] as num?) ?? 0).toInt();
+        final mins = ((chosen['screenOnMs'] as num?) ?? (chosen['sinceLastMs'] as num?)) == null ? null : (((chosen['screenOnMs'] as num?) ?? (chosen['sinceLastMs'] as num?))!.toInt() ~/ 60000);
+        final nowMs2 = DateTime.now().millisecondsSinceEpoch;
+        final stale = at > 0 && nowMs2 - at > 30 * 60 * 1000;
+        final throttled = nowMs2 - _lastScreenReportAt < 5 * 60 * 1000;
+        final shortUse = kind == 'screen_off' && mins != null && mins < 1;
+        if (!stale && !throttled && !shortUse) {
+          final dur = mins == null ? '' : '，使用时长 $mins 分钟';
+          final text = switch (kind) {
+            'screen_off' => '$displayMe 关闭了手机$dur',
+            'user_present' => '$displayMe 解锁了手机',
+            _ => '',
+          };
+          if (text.isNotEmpty) {
+            _lastScreenReportAt = nowMs2;
+            SyncService.I.publish({'type': 'device_event', 'text': text});
+          }
         }
       }
       // 夜深还没睡: 23点后屏幕还亮着, 每晚提醒一次
@@ -3561,7 +3584,8 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
           SyncService.I.publishOwnOnly({'type': 'call_log', 'calls': calls});
           final latest = calls.first;
           final at = (latest['at'] as num?)?.toInt() ?? 0;
-          if (at > 0 && nowMs - at < 3600000) {
+          if (at > 0 && at != _lastCallReportAt && nowMs - at < 3600000) {
+            _lastCallReportAt = at;
             SyncService.I.publish({
               'type': 'device_event',
               'text': '$displayMe 有一条新的${latest['type'] == 'outgoing' ? '去电' : '通话'}记录',
@@ -4366,21 +4390,20 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           // 走合成层不逐帧重画内容。
           duration: MediaQuery.disableAnimationsOf(context)
               ? Duration.zero
-              : const Duration(milliseconds: 210),
+              : const Duration(milliseconds: 160),
           switchInCurve: Curves.easeOutCubic,
           layoutBuilder: (currentChild, previousChildren) =>
               currentChild ?? const SizedBox.shrink(),
           transitionBuilder: (child, anim) {
             final dir = tab >= _prevTab ? 1.0 : -1.0;
-            return FadeTransition(
-              opacity: anim,
-              child: SlideTransition(
+            // 不做整页淡入: Opacity 会让整页进 saveLayer 逐帧重光栅化,
+            // 是真机一卡一卡主因之一; 只小幅滑动, 合成层平移即可。
+            return SlideTransition(
                 position: Tween(
                   begin: Offset(0.03 * dir, 0),
                   end: Offset.zero,
                 ).animate(CurvedAnimation(parent: anim, curve: Curves.easeOutCubic)),
                 child: RepaintBoundary(child: child),
-              ),
             );
           },
           child: KeyedSubtree(key: ValueKey('$tab-${Store.I.themeName}'), child: pages[tab]),
@@ -4670,8 +4693,8 @@ void push(BuildContext context, Widget page) {
       // 走合成层。opaque 默认 true, 旧页过渡后不参与绘制。
       transitionDuration: MediaQuery.disableAnimationsOf(context)
           ? Duration.zero
-          : const Duration(milliseconds: 250),
-      reverseTransitionDuration: const Duration(milliseconds: 210),
+          : const Duration(milliseconds: 200),
+      reverseTransitionDuration: const Duration(milliseconds: 180),
       pageBuilder: (_, _, _) => ListenableBuilder(
         listenable: Store.I,
         // key 带主题名: 换主题时整页重挂吃新配色, 否则 const page
@@ -5382,11 +5405,12 @@ class _ReportPageState extends State<ReportPage> {
             bottomRight: Radius.circular(b.mine ? 8 : 26),
           ),
           border: Border.all(color: Colors.white, width: 2),
+          // 消息气泡不用模糊阴影: 列表滚动逐帧光栅化大模糊是卡顿源
           boxShadow: [
             BoxShadow(
-              color: ink.withValues(alpha: 0.05),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
+              color: ink.withValues(alpha: 0.06),
+              blurRadius: 0,
+              offset: const Offset(0, 2),
             ),
           ],
         ),
@@ -5435,7 +5459,27 @@ class _ReportPageState extends State<ReportPage> {
       listenable: Store.I,
       builder: (context, _) {
         final s = Store.I;
-        final items = s.timeline;
+        // 显示层合并: 历史已刷屏的亮/熄/解锁报备连续出现时只留最后一条
+        // 并标注合并条数, 旧数据不用删也不再刷屏。
+        final rawItems = s.timeline;
+        final items = <ChatItem>[];
+        bool isScreenReport(ChatItem e) => e.isReport &&
+            (e.text.contains('打开了手机') || e.text.contains('关闭了手机') ||
+             e.text.contains('解锁了手机'));
+        var i0 = 0;
+        while (i0 < rawItems.length) {
+          if (isScreenReport(rawItems[i0])) {
+            var j = i0;
+            while (j + 1 < rawItems.length && isScreenReport(rawItems[j + 1])) { j++; }
+            final last = rawItems[j];
+            items.add(j > i0
+                ? ChatItem('${last.text}（已合并 ${j - i0} 条手机状态）',
+                    mine: last.mine, time: last.time, isReport: true,
+                    mid: last.mid, ts: last.ts)
+                : last);
+            i0 = j + 1;
+          } else { items.add(rawItems[i0]); i0++; }
+        }
         final lastMineTs = items.where((e) => e.mine && !e.isReport && e.ts > 0)
             .fold<int>(0, (a, e) => e.ts > a ? e.ts : a);
         return Column(

@@ -186,8 +186,8 @@ class _CuteCardState extends State<CuteCard> {
         boxShadow: [
           BoxShadow(
               color: cutePink.withValues(alpha: 0.18),
-              blurRadius: 18,
-              offset: const Offset(0, 8)),
+              blurRadius: 8,
+              offset: const Offset(0, 4)),
         ],
       ),
       child: child,
@@ -500,7 +500,7 @@ class CuteAvatar extends StatelessWidget {
               boxShadow: [
                 BoxShadow(
                     color: cutePink.withValues(alpha: 0.4),
-                    blurRadius: 16,
+                    blurRadius: 6,
                     offset: const Offset(0, 7)),
               ],
             ),
@@ -676,7 +676,7 @@ class StickerIcon extends StatelessWidget {
                 offset: const Offset(0, 5)),
             BoxShadow(
                 color: cutePink.withValues(alpha: 0.20),
-                blurRadius: 16,
+                blurRadius: 6,
                 offset: const Offset(0, 10)),
           ],
         ),
