@@ -32,6 +32,17 @@ class DeviceBridge {
     }
   }
 
+  /// 向系统动态查询应用真实名(MAIN/LAUNCHER queries + PackageManager), 查不到返回「其他应用」
+  static Future<Map<String, String>> appLabels(List<String> pkgs) async {
+    try {
+      final r = await _ch.invokeMapMethod<String, String>(
+          'appLabels', {'pkgs': pkgs});
+      return r ?? {};
+    } catch (_) {
+      return {};
+    }
+  }
+
   static Future<bool> requestCallLog() async {
     try {
       return await _ch.invokeMethod<bool>('requestCallLogPermission') ??

@@ -44,9 +44,11 @@ jobs:
               s=s.replace('<manifest','<manifest xmlns:tools="http://schemas.android.com/tools"',1)
           if 'PACKAGE_USAGE_STATS' not in s:
               s=s.replace('<application','<uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions"/>\n    <application',1)
-          # flutter 模板自带 <queries>(PROCESS_TEXT), 必须合并注入而不是整块跳过
+          # flutter 模板自带 <queries>(PROCESS_TEXT), 合并注入 MAIN/LAUNCHER 意图:
+          # Android 11+ 下所有带桌面图标的已装应用都可见, PackageManager 动态查真实应用名,
+          # 不再逐个写死包名清单, 也不申请 QUERY_ALL_PACKAGES
           if 'TTS_SERVICE' not in s:
-              qi='<package android:name="com.tencent.mm"/><package android:name="com.tencent.mobileqq"/><package android:name="com.ss.android.ugc.aweme"/><package android:name="com.smile.gifmaker"/><package android:name="com.xingin.xhs"/><package android:name="tv.danmaku.bili"/><package android:name="com.taobao.taobao"/><package android:name="com.jingdong.app.mall"/><package android:name="com.xunmeng.pinduoduo"/><package android:name="com.eg.android.AlipayGphone"/><package android:name="com.autonavi.minimap"/><package android:name="com.netease.cloudmusic"/><package android:name="com.tencent.qqmusic"/><package android:name="com.sina.weibo"/><package android:name="com.zhihu.android"/><intent><action android:name="android.intent.action.DIAL"/><data android:scheme="tel"/></intent><intent><action android:name="android.intent.action.VIEW"/><data android:scheme="tel"/></intent><intent><action android:name="android.intent.action.VIEW"/><data android:scheme="mqqapi"/></intent><intent><action android:name="android.intent.action.VIEW"/><data android:scheme="https"/></intent><intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>'
+              qi='<intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent><intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.HOME"/></intent><intent><action android:name="android.intent.action.DIAL"/><data android:scheme="tel"/></intent><intent><action android:name="android.intent.action.VIEW"/><data android:scheme="tel"/></intent><intent><action android:name="android.intent.action.VIEW"/><data android:scheme="mqqapi"/></intent><intent><action android:name="android.intent.action.VIEW"/><data android:scheme="https"/></intent><intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>'
               if '</queries>' in s:
                   s=s.replace('</queries>', qi+'</queries>',1)
               else:

@@ -161,6 +161,11 @@ object DeviceBridge {
         when (method) {
             "getState" -> result.success(state(activity))
             "openUsageAccess" -> result.success(openUsageAccess(activity))
+            "appLabels" -> {
+                val pkgs = (argMap(arguments)?.get("pkgs") as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
+                val cache = HashMap<String, String>()
+                result.success(pkgs.associateWith { appLabel(activity, it, cache) })
+            }
             "getUsageStats" -> {
                 val dayOffset = (argMap(arguments)?.get("dayOffset") as? Number)?.toInt() ?: 0
                 thread {
@@ -308,54 +313,54 @@ object DeviceBridge {
 
     // ---------- 使用情况 (UsageStatsManager 真实事件聚合) ----------
 
-    // 常用应用包名对照: Android 11+ 包可见性限制下系统不给名称时,
-    // 先查对照表显示中文名, 不把 com.tencent.mm 这种包名甩给用户。
-    // 不申请 QUERY_ALL_PACKAGES (酷安/应用市场审核敏感), 只靠对照表+queries 声明。
-    private val knownAppLabels = mapOf(
-        "com.tencent.mm" to "微信", "com.tencent.mobileqq" to "QQ",
-        "com.ss.android.ugc.aweme" to "抖音", "com.ss.android.ugc.aweme.lite" to "抖音极速版",
-        "com.smile.gifmaker" to "快手", "com.kuaishou.nebula" to "快手极速版",
-        "com.xingin.xhs" to "小红书", "tv.danmaku.bili" to "哔哩哔哩",
-        "com.taobao.taobao" to "淘宝", "com.tmall.wireless" to "天猫",
-        "com.jingdong.app.mall" to "京东", "com.xunmeng.pinduoduo" to "拼多多",
-        "com.eg.android.AlipayGphone" to "支付宝", "com.unionpay" to "云闪付",
-        "com.autonavi.minimap" to "高德地图", "com.baidu.BaiduMap" to "百度地图",
-        "com.netease.cloudmusic" to "网易云音乐", "com.tencent.qqmusic" to "QQ音乐",
-        "com.tencent.qqlive" to "腾讯视频", "com.qiyi.video" to "爱奇艺",
-        "com.youku.phone" to "优酷", "com.sina.weibo" to "微博",
-        "com.zhihu.android" to "知乎", "com.douban.frodo" to "豆瓣",
-        "com.ss.android.article.news" to "今日头条", "com.tencent.news" to "腾讯新闻",
-        "com.UCMobile" to "UC浏览器", "com.android.chrome" to "Chrome",
-        "com.microsoft.emmx" to "Edge", "org.mozilla.firefox" to "Firefox",
-        "com.tencent.tmgp.sgame" to "王者荣耀", "com.tencent.tmgp.pubgmhd" to "和平精英",
-        "com.miHoYo.Yuanshen" to "原神", "com.mihoyo.hkrpg" to "崩坏：星穹铁道",
-        "com.xiaomi.market" to "应用商店", "com.huawei.appmarket" to "应用市场",
-        "com.oppo.market" to "软件商店", "com.bbk.appstore" to "应用商店",
-        "com.android.settings" to "设置", "com.miui.securitycenter" to "手机管家",
-        "com.huawei.systemmanager" to "手机管家", "com.coloros.safecenter" to "手机管家",
-        "com.android.systemui" to "系统界面", "com.miui.home" to "系统桌面",
-        "com.huawei.android.launcher" to "系统桌面", "com.oppo.launcher" to "系统桌面",
-        "com.bbk.launcher2" to "系统桌面", "com.android.launcher3" to "系统桌面",
-        "com.xiaofangkuai.couple_space" to "Aimely",
-        "com.dragon.read" to "番茄免费小说", "com.android.incallui" to "电话",
-        "com.miui.packageinstaller" to "应用包管理组件",
-        "com.android.packageinstaller" to "应用包管理组件",
-        "com.google.android.packageinstaller" to "应用包管理组件"
-    )
+    // 应用名动态查询(2026-12-21 东东定版: 有多少软件弄多少, 不写死对照表):
+    // AndroidManifest 的 <queries> 声明 MAIN/LAUNCHER 意图后, 所有带桌面图标的
+    // 已装应用对本 App 可见, PackageManager 直接给真实应用名(中文系统即中文名),
+    // 发送端把真实名随统计一起同步, 接收端照显示。不申请 QUERY_ALL_PACKAGES。
+    @Volatile private var launcherLabels: Map<String, String>? = null
+    @Volatile private var launcherLabelsAt = 0L
+
+    private fun loadLauncherLabels(ctx: Context): Map<String, String> {
+        // 缓存 1 小时: 新装应用不用重启 App 也能查到名字
+        launcherLabels?.let {
+            if (System.currentTimeMillis() - launcherLabelsAt < 3600000L) return it
+        }
+        val map = HashMap<String, String>()
+        try {
+            val pm = ctx.packageManager
+            for (category in listOf(Intent.CATEGORY_LAUNCHER, Intent.CATEGORY_HOME)) {
+                val intent = Intent(Intent.ACTION_MAIN).addCategory(category)
+                @Suppress("DEPRECATION")
+                val infos = pm.queryIntentActivities(intent, 0)
+                for (info in infos) {
+                    val pkg = info.activityInfo?.packageName ?: continue
+                    val label = info.loadLabel(pm)?.toString()?.trim().orEmpty()
+                    if (label.isNotEmpty() && label != pkg) map.putIfAbsent(pkg, label)
+                }
+            }
+        } catch (_: Exception) {
+        }
+        launcherLabels = map
+        launcherLabelsAt = System.currentTimeMillis()
+        return map
+    }
 
     private fun appLabel(ctx: Context, pkg: String, cache: MutableMap<String, String>): String {
         cache[pkg]?.let { return it }
-        knownAppLabels[pkg]?.let { cache[pkg] = it; return it }
-        val label = try {
-            val pm = ctx.packageManager
-            @Suppress("DEPRECATION")
-            val info = pm.getApplicationInfo(pkg, 0)
-            pm.getApplicationLabel(info).toString()
-        } catch (_: Exception) {
-            pkg
+        var label = loadLauncherLabels(ctx)[pkg].orEmpty()
+        if (label.isEmpty()) {
+            // 无桌面图标的系统组件(电话界面/系统界面等)再直查 PackageManager,
+            // queries 意图覆盖到的(DIAL 等)也能拿到真实名
+            label = try {
+                val pm = ctx.packageManager
+                @Suppress("DEPRECATION")
+                pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString().trim()
+            } catch (_: Exception) {
+                ""
+            }
         }
-        // 系统只回包名时再查对照表兜底, 实在认不出才显示包名
-        val fixed = if (label == pkg) knownAppLabels[pkg] ?: pkg else label
+        // 实在查不到(对方旧版/无图标系统组件)也不把英文包名甩给用户
+        val fixed = if (label.isEmpty() || label == pkg) "其他应用" else label
         cache[pkg] = fixed
         return fixed
     }
@@ -365,49 +370,61 @@ object DeviceBridge {
     private fun usageStats(ctx: Context, dayOffset: Int): Map<String, Any?> {
         val empty = linkedMapOf<String, Any?>(
             "apps" to emptyList<Map<String, Any?>>(),
-            "timeline" to emptyList<Map<String, Any?>>()
+            "timeline" to emptyList<Map<String, Any?>>(),
+            "totalMinutes" to 0.0, "usageVersion" to 2,
+            "generatedAt" to System.currentTimeMillis()
         )
         val usm = ctx.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
             ?: return empty
         val cal = Calendar.getInstance()
         cal.add(Calendar.DAY_OF_YEAR, -max(0, dayOffset))
-        cal.set(Calendar.HOUR_OF_DAY, 0)
-        cal.set(Calendar.MINUTE, 0)
-        cal.set(Calendar.SECOND, 0)
-        cal.set(Calendar.MILLISECOND, 0)
+        cal.set(Calendar.HOUR_OF_DAY, 0); cal.set(Calendar.MINUTE, 0)
+        cal.set(Calendar.SECOND, 0); cal.set(Calendar.MILLISECOND, 0)
         val dayStart = cal.timeInMillis
         cal.add(Calendar.DAY_OF_YEAR, 1)
         val dayEnd = min(cal.timeInMillis, System.currentTimeMillis())
         if (dayEnd <= dayStart) return empty
+        val elapsedMs = dayEnd - dayStart
 
-        // 往前多查 12 小时, 才能接住零点前就已在前台、跨零点的会话
+        // 往前多查 12 小时接住跨零点会话。关键修正(2026-12-21 东东截图:
+        // 微信0次16.5h、Aimely1次15.8h、总34h): 手机同一时刻只有一个前台
+        // 应用, 按单前台配对 RESUMED/PAUSED。旧版按 Activity 层数计数,
+        // 同一 Activity 重复 RESUMED 或 PAUSED 漏报时层数永不归零, 会话
+        // 被截到当天结束, 多个应用重叠计时总和超过一天。
         val queryStart = dayStart - 12L * 60 * 60 * 1000
-        val events = usm.queryEvents(queryStart, dayEnd)
-            ?: return empty
+        val events = usm.queryEvents(queryStart, dayEnd) ?: return empty
         val event = UsageEvents.Event()
-        // pkg -> 当前前台 Activity 层数 (同应用多 Activity 切换不重复计启动)
-        val openDepth = HashMap<String, Int>()
-        val openSince = HashMap<String, Long>()
+        var fgPkg: String? = null
+        var fgSince = 0L
+        var fgCounted = false
+        val openActivities = HashSet<String>() // pkg/class, 同 Activity 重复 RESUMED 去重
         val totalMs = HashMap<String, Long>()
         val counts = HashMap<String, Int>()
-        // hour -> pkg -> ms
-        val hourly = Array(24) { HashMap<String, Long>() }
-        // 真实会话: (pkg, 开始, 结束), 活动记录按时间线展示, 不再拼一段文字
         val sessions = mutableListOf<Triple<String, Long, Long>>()
+        var lastClosedPkg: String? = null
+        var lastClosedAt = 0L
 
-        fun closeSession(pkg: String, since: Long, until: Long) {
-            val s = max(since, dayStart)
+        fun closeForeground(until: Long) {
+            val pkg = fgPkg ?: return
+            val s = max(fgSince, dayStart)
             val e = min(until, dayEnd)
-            if (e <= s) return
-            totalMs[pkg] = (totalMs[pkg] ?: 0L) + (e - s)
-            if (e - s >= 5000) sessions.add(Triple(pkg, s, e))
-            var cursor = s
-            while (cursor < e) {
-                val hour = ((cursor - dayStart) / 3600000L).toInt().coerceIn(0, 23)
-                val boundary = dayStart + (hour + 1) * 3600000L
-                val segEnd = min(e, boundary)
-                hourly[hour][pkg] = (hourly[hour][pkg] ?: 0L) + (segEnd - cursor)
-                cursor = segEnd
+            if (e > s) {
+                totalMs[pkg] = (totalMs[pkg] ?: 0L) + (e - s)
+                if (e - s >= 5000) sessions.add(Triple(pkg, s, e))
+                // 跨零点会话: 今天确实在用, 次数至少记 1, 不再 0 次却十几小时
+                if (!fgCounted) counts[pkg] = (counts[pkg] ?: 0) + 1
+            }
+            lastClosedPkg = pkg; lastClosedAt = until
+            fgPkg = null; openActivities.clear()
+        }
+        fun openForeground(pkg: String, ts: Long) {
+            fgPkg = pkg; fgSince = ts
+            // 同应用 5 秒内关了又开是 Activity 切换, 不重复计次数
+            val reopen = pkg == lastClosedPkg && ts - lastClosedAt in 0..5000
+            fgCounted = reopen
+            if (!reopen && ts in dayStart until dayEnd) {
+                counts[pkg] = (counts[pkg] ?: 0) + 1
+                fgCounted = true
             }
         }
 
@@ -415,55 +432,51 @@ object DeviceBridge {
             events.getNextEvent(event)
             val pkg = event.packageName ?: continue
             val ts = event.timeStamp
+            if (ts > dayEnd) continue
             when (event.eventType) {
-                // 1 = MOVE_TO_FOREGROUND / ACTIVITY_RESUMED, 2 = MOVE_TO_BACKGROUND / ACTIVITY_PAUSED
                 UsageEvents.Event.ACTIVITY_RESUMED -> {
-                    val depth = (openDepth[pkg] ?: 0) + 1
-                    openDepth[pkg] = depth
-                    if (depth == 1) {
-                        openSince[pkg] = ts
-                        if (ts in dayStart until dayEnd) {
-                            counts[pkg] = (counts[pkg] ?: 0) + 1
-                        }
-                    }
-                }
-                // 熄屏/锁屏: 关闭所有未结束会话。以前只等 ACTIVITY_PAUSED,
-                // 进程被杀/熄屏漏事件时会话被截到当天结束, 出现微信0次
-                // 却8小时、Aimely1次7小时这种假时长(2026-12-21视频)。
-                UsageEvents.Event.SCREEN_NON_INTERACTIVE,
-                UsageEvents.Event.KEYGUARD_SHOWN -> {
-                    for ((p, since) in openSince.toList()) closeSession(p, since, ts)
-                    openSince.clear(); openDepth.clear()
-                }
-                UsageEvents.Event.ACTIVITY_PAUSED -> {
-                    val depth = (openDepth[pkg] ?: 0) - 1
-                    if (depth <= 0) {
-                        openDepth.remove(pkg)
-                        val since = openSince.remove(pkg)
-                        if (since != null) closeSession(pkg, since, ts)
+                    val key = pkg + "/" + (event.className ?: "")
+                    if (pkg == fgPkg) {
+                        openActivities.add(key) // 同应用内切换, 会话不断、次数不加
                     } else {
-                        openDepth[pkg] = depth
+                        closeForeground(ts) // 切到新应用, 旧的在这一刻结束
+                        openForeground(pkg, ts)
+                        openActivities.add(key)
                     }
                 }
+                // 不用 ACTIVITY_STOPPED 关会话: 旧实例的 STOPPED 可能在同类新实例
+                // RESUMED 之后才到, 会误关正在前台的应用; PAUSED 必在它之前。
+                UsageEvents.Event.ACTIVITY_PAUSED -> {
+                    if (pkg == fgPkg) {
+                        openActivities.remove(pkg + "/" + (event.className ?: ""))
+                        if (openActivities.isEmpty()) closeForeground(ts)
+                    }
+                    // 非前台应用的 PAUSED 是迟到/漏配对事件, 忽略, 不制造负时长
+                }
+                // 熄屏/锁屏/关机: 前台会话到此结束, 不截到当天结束硬算
+                UsageEvents.Event.SCREEN_NON_INTERACTIVE,
+                UsageEvents.Event.KEYGUARD_SHOWN,
+                UsageEvents.Event.DEVICE_SHUTDOWN -> closeForeground(ts)
             }
         }
-        // 还没退出的会话截到现在/当天结束
-        for ((pkg, since) in openSince) closeSession(pkg, since, dayEnd)
+        closeForeground(dayEnd)
 
         val labelCache = HashMap<String, String>()
-        val pkgs = (totalMs.keys + counts.keys).toSet()
-        val apps = pkgs
-            .sortedByDescending { totalMs[it] ?: 0L }
+        // 封顶: 单应用和总和都不超过今天已流逝时间(<=24h), 单前台配对本已保证
+        val capped = totalMs.mapValues { min(it.value, elapsedMs) }
+        val apps = (capped.keys + counts.keys).toSet()
+            .filter { (capped[it] ?: 0L) > 0L || (counts[it] ?: 0) > 0 }
+            .sortedByDescending { capped[it] ?: 0L }
             .take(50)
             .map { pkg ->
+                val ms = capped[pkg] ?: 0L
                 linkedMapOf<String, Any?>(
                     "name" to appLabel(ctx, pkg, labelCache),
                     "pkg" to pkg,
-                    "count" to (counts[pkg] ?: 0),
-                    "minutes" to minutesOf(totalMs[pkg] ?: 0L)
+                    "count" to max(counts[pkg] ?: 0, if (ms >= 60000) 1 else 0),
+                    "minutes" to minutesOf(ms)
                 )
             }
-        // 活动时间线: 最近的在前, 同应用间隔 2 分钟内的会话合并, 最多 60 条
         val merged = mutableListOf<Triple<String, Long, Long>>()
         for (sess in sessions.sortedBy { it.second }) {
             val last = merged.lastOrNull()
@@ -475,14 +488,14 @@ object DeviceBridge {
         val timeline = merged.sortedByDescending { it.second }.take(60).map { (pkg, st, en) ->
             linkedMapOf<String, Any?>(
                 "name" to appLabel(ctx, pkg, labelCache),
-                "pkg" to pkg,
-                "start" to st, "end" to en,
+                "pkg" to pkg, "start" to st, "end" to en,
                 "minutes" to minutesOf(en - st)
             )
         }
         return linkedMapOf<String, Any?>(
             "apps" to apps, "timeline" to timeline,
-            "totalMinutes" to minutesOf(totalMs.values.sum()))
+            "totalMinutes" to minutesOf(min(capped.values.sum(), elapsedMs)),
+            "usageVersion" to 2, "generatedAt" to System.currentTimeMillis())
     }
 
     // ---------- 通话记录 (有备注: 备注名+尾号; 无备注: 全部号码, 东东定版) ----------

@@ -6317,7 +6317,7 @@ class LocationPage extends StatelessWidget {
                         onPressed: () async {
                           final st = Store.I;
                           if (st.partnerLat == null) {
-                            toast(context, '还没收到对方位置：双方绑定并在授权中心开定位后自动同步');
+                            toast(context, '还没收到对方位置：双方绑定并在隐私与权限开定位后自动同步');
                             return;
                           }
                           // 真调起地图导航: 高德→百度→系统地图→网页地图→复制坐标
@@ -6451,7 +6451,7 @@ class _TrackPageState extends State<TrackPage> {
                       onPressed: () => push(context,
                           s.bound ? const AuthPage() : const BindPage()),
                       icon: s.bound ? 'shield' : 'linkPair',
-                      child: Text(s.bound ? '去授权中心开定位' : '去双人绑定'),
+                      child: Text(s.bound ? '去隐私与权限开定位' : '去双人绑定'),
                     ),
                   ],
                 ),
@@ -7119,7 +7119,7 @@ class _BindPageState extends State<BindPage> {
               CuteButton(
                 onPressed: () => push(context, const AuthPage()),
                 icon: 'shield',
-                child: const Text('去授权中心开系统权限'),
+                child: const Text('去隐私与权限开系统权限'),
               ),
               const SizedBox(height: 12),
               Text(
@@ -7139,24 +7139,19 @@ class _BindPageState extends State<BindPage> {
 
 // ---------- 全跑通: App使用统计/通话记录 ----------
 
-/// 包名兜底对照 (旧版对方同步过来的包名也翻译成中文名, 不甩英文包名)
-const _knownAppNames = {
-  'com.tencent.mm': '微信', 'com.tencent.mobileqq': 'QQ',
-  'com.ss.android.ugc.aweme': '抖音', 'com.smile.gifmaker': '快手',
-  'com.xingin.xhs': '小红书', 'tv.danmaku.bili': '哔哩哔哩',
-  'com.taobao.taobao': '淘宝', 'com.jingdong.app.mall': '京东',
-  'com.xunmeng.pinduoduo': '拼多多', 'com.eg.android.AlipayGphone': '支付宝',
-  'com.autonavi.minimap': '高德地图', 'com.netease.cloudmusic': '网易云音乐',
-  'com.tencent.qqmusic': 'QQ音乐', 'com.sina.weibo': '微博',
-  'com.zhihu.android': '知乎', 'com.android.settings': '设置',
-  'com.miui.securitycenter': '手机管家', 'com.android.systemui': '系统界面',
-  'com.miui.home': '系统桌面', 'com.xiaofangkuai.couple_space': 'Aimely',
-};
-String _appDisplayName(Map<String, dynamic> a) {
+bool _looksLikePkg(String v) =>
+    RegExp(r'^[a-zA-Z][\w]*(\.[a-zA-Z][\w]*)+$').hasMatch(v);
+String _appDisplayName(Map<String, dynamic> a,
+    [Map<String, String> resolved = const {}]) {
   final name = '${a['name'] ?? ''}';
   final pkg = '${a['pkg'] ?? ''}';
-  if (name.isNotEmpty && name != pkg) return name;
-  return _knownAppNames[pkg] ?? _knownAppNames[name] ?? name;
+  // 发送端已用 PackageManager 查好真实应用名随统计同步, 接收端照显示;
+  // 对方旧版只同步了包名时, 用本机系统动态查询补名(见 _ensureLabels)。
+  if (resolved[pkg] != null && !_looksLikePkg(resolved[pkg]!)) {
+    return resolved[pkg]!;
+  }
+  if (name.isNotEmpty && name != pkg && !_looksLikePkg(name)) return name;
+  return '其他应用'; // 实在认不出也不把英文包名甩给用户
 }
 String _fmtMinutes(num? v) {
   final m = (v ?? 0).toDouble();
@@ -7172,8 +7167,33 @@ String _fmtClock(int ms) {
   return '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
 }
 
-class UsageStatsPage extends StatelessWidget {
+class UsageStatsPage extends StatefulWidget {
   const UsageStatsPage({super.key});
+  @override
+  State<UsageStatsPage> createState() => _UsageStatsPageState();
+}
+
+class _UsageStatsPageState extends State<UsageStatsPage> {
+  final _resolvedLabels = <String, String>{};
+  final _requestedLabels = <String>{};
+
+  void _ensureLabels(List<Map<String, dynamic>> rows) {
+    final unknown = <String>{
+      for (final a in rows)
+        if ('${a['pkg'] ?? ''}'.isNotEmpty &&
+            (_looksLikePkg('${a['name'] ?? ''}') ||
+                '${a['name'] ?? ''}' == '${a['pkg']}'))
+          '${a['pkg']}',
+    }.difference(_requestedLabels);
+    if (unknown.isEmpty) return;
+    _requestedLabels.addAll(unknown);
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final labels = await DeviceBridge.appLabels(unknown.toList());
+      if (!mounted || labels.isEmpty) return;
+      setState(() => _resolvedLabels.addAll(labels));
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return SubPage(
@@ -7182,17 +7202,39 @@ class UsageStatsPage extends StatelessWidget {
         listenable: Store.I,
         builder: (context, _) {
           final s = Store.I;
+          // 接收端封顶兜底(对方旧版数据): 单应用/总时长不超过今天已流逝
+          // 时间且<=24h; 有时长却0次的修正为至少1次。不造假, 只截断不可能值。
+          final now = DateTime.now();
+          final elapsedMin = min(1440.0,
+              now.hour * 60.0 + now.minute + now.second / 60.0);
           final apps = (s.partnerUsage['apps'] as List? ?? [])
               .whereType<Map>()
-              .map((e) => Map<String, dynamic>.from(e))
-              .toList();
+              .map((e) {
+                final a = Map<String, dynamic>.from(e);
+                final mins = (((a['minutes'] as num?) ?? 0).toDouble())
+                    .clamp(0.0, elapsedMin);
+                a['minutes'] = mins;
+                final cnt = ((a['count'] as num?) ?? 0).toInt();
+                a['count'] = mins >= 1 && cnt < 1 ? 1 : cnt;
+                return a;
+              })
+              .toList()
+            ..sort((a, b) => ((b['minutes'] as num?) ?? 0)
+                .compareTo((a['minutes'] as num?) ?? 0));
           final timeline = (s.partnerUsage['timeline'] as List? ?? [])
               .whereType<Map>()
               .map((e) => Map<String, dynamic>.from(e))
               .toList();
           final sessions = timeline.where((t) => t['start'] != null).toList();
-          final totalMin = (s.partnerUsage['totalMinutes'] as num?) ??
+          _ensureLabels([...apps, ...sessions]);
+          final sumMin =
               apps.fold<num>(0, (a, e) => a + ((e['minutes'] as num?) ?? 0));
+          final totalMin = min(
+              elapsedMin,
+              ((s.partnerUsage['totalMinutes'] as num?) ?? sumMin)
+                  .toDouble());
+          final oldUsageData =
+              apps.isNotEmpty && s.partnerUsage['usageVersion'] != 2;
           final maxMin = apps.fold<double>(
               1, (a, e) => max(a, ((e['minutes'] as num?) ?? 0).toDouble()));
           final memberGate = !s.isMember;
@@ -7207,6 +7249,11 @@ class UsageStatsPage extends StatelessWidget {
                         : '双方在双人绑定页同意「App使用统计」并授权使用情况访问后同步',
                 style: TextStyle(color: subInk, height: 1.5),
               ),
+              if (oldUsageData) ...[
+                const SizedBox(height: 8),
+                const Text('对方还是旧版，时长可能不准；两台都更新到最新版后按真实前台时间统计。',
+                    style: TextStyle(color: subInk, fontSize: 12, height: 1.4)),
+              ],
               if (memberGate) ...[
                 const SizedBox(height: 12),
                 SizedBox(
@@ -7233,7 +7280,7 @@ class UsageStatsPage extends StatelessWidget {
                   Expanded(child: clayCard(
                     color: yellowSoft,
                     child: Column(children: [
-                      Text(_appDisplayName(apps.first),
+                      Text(_appDisplayName(apps.first, _resolvedLabels),
                           maxLines: 1, overflow: TextOverflow.ellipsis,
                           style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
                       Text('用得最久', style: TextStyle(color: subInk, fontSize: 12)),
@@ -7257,7 +7304,7 @@ class UsageStatsPage extends StatelessWidget {
                               Row(children: [
                                 Expanded(
                                     child: Text(
-                                        '${_appDisplayName(a)} 使用 ${a['count']} 次')),
+                                        '${_appDisplayName(a, _resolvedLabels)} 使用 ${a['count']} 次')),
                                 Text(_fmtMinutes(a['minutes'] as num?),
                                     style: TextStyle(color: subInk)),
                               ]),
@@ -7307,7 +7354,7 @@ class UsageStatsPage extends StatelessWidget {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(_appDisplayName(sessions[i]),
+                                Text(_appDisplayName(sessions[i], _resolvedLabels),
                                     style: TextStyle(
                                         fontWeight: FontWeight.w900, color: ink)),
                                 Text(
@@ -7725,13 +7772,21 @@ class _RemoteGuardPageState extends State<RemoteGuardPage> {
   }
 }
 
-class AuthPage extends StatefulWidget {
+// 授权中心已合并进「隐私与权限」页(2026-12-21): 旧入口统一跳合并页,
+// 系统授权内容在下方 SystemAuthSection, 隐私页内嵌展示, 不再有独立页。
+class AuthPage extends StatelessWidget {
   const AuthPage({super.key});
   @override
-  State<AuthPage> createState() => _AuthPageState();
+  Widget build(BuildContext context) => const PrivacyPage();
 }
 
-class _AuthPageState extends State<AuthPage> {
+class SystemAuthSection extends StatefulWidget {
+  const SystemAuthSection({super.key});
+  @override
+  State<SystemAuthSection> createState() => _SystemAuthSectionState();
+}
+
+class _SystemAuthSectionState extends State<SystemAuthSection> {
   String _loc = '未检查';
   String _noti = '未检查';
   String _batt = '未检查';
@@ -7800,47 +7855,19 @@ class _AuthPageState extends State<AuthPage> {
   @override
   Widget build(BuildContext context) {
     final s = Store.I;
-    return SubPage(
-      title: '授权中心',
-      child: ListView(
-        padding: const EdgeInsets.all(16),
+    // 内嵌在隐私与权限页的 ListView 里, 自己只出 Column 不嵌套滚动。
+    return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Text('系统授权',
+              style: TextStyle(
+                  fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
+          const SizedBox(height: 4),
           Text(
-            '系统授权在各自手机上开启；双人权限还要双方都同意才生效，在「双人绑定」页开关管理。',
-            style: TextStyle(color: subInk, height: 1.5),
+            '系统授权在各自手机上开启；双人共享还要双方都同意才生效，开关在上方管理。',
+            style: TextStyle(color: subInk, height: 1.5, fontSize: 12),
           ),
-          const SizedBox(height: 14),
-          ListenableBuilder(
-            listenable: Store.I,
-            builder: (context, _) => clayCard(
-              color: greenSoft,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('双人权限同意状态',
-                      style: TextStyle(
-                          fontSize: 16,
-                          height: 1.3,
-                          fontWeight: FontWeight.w900,
-                          color: ink)),
-                  const SizedBox(height: 8),
-                  for (final k in Store.consentKeys)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: Row(
-                        children: [
-                          Expanded(child: Text(k)),
-                          Text(Store.I.consentLabel(k),
-                              style: TextStyle(
-                                  color: subInk, fontSize: 12, height: 1.3)),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           _row('定位共享', '开启后双方位置、距离与轨迹点实时同步。', _loc,
               () async {
             final st = await Permission.locationWhenInUse.request();
@@ -7931,7 +7958,6 @@ class _AuthPageState extends State<AuthPage> {
             if (mounted) setState(() {});
           }),
         ],
-      ),
     );
   }
 }
@@ -8770,16 +8796,9 @@ class MinePage extends StatelessWidget {
                         onTap: () => push(context, const BenefitsPage()),
                       ),
                       CuteListTile(
-                        leading: const StickerIcon('shield', size: 52),
-                        title: const Text('授权中心'),
-                        subtitle: const Text('定位 / WiFi / 步数 / 通知 / 后台保活'),
-                        trailing: const StickerIcon('chevron', size: 26, bare: true),
-                        onTap: () => push(context, const AuthPage()),
-                      ),
-                      CuteListTile(
-                        leading: const StickerIcon('shield', size: 52),
+                        leading: const StickerIcon('lock', size: 52),
                         title: const Text('隐私与权限'),
-                        subtitle: const Text('隐私政策、协议、共享开关、删除与注销'),
+                        subtitle: const Text('共享开关、系统授权、隐私政策、删除与注销'),
                         trailing: const StickerIcon('chevron', size: 26, bare: true),
                         onTap: () => push(context, const PrivacyPage()),
                       ),
@@ -9846,7 +9865,7 @@ const aimelyLegalVersion = '2026-12-21';
 const aimelyPrivacyPolicy = '''
 Aimely 隐私政策（版本 $aimelyLegalVersion）
 
-运营者：巴林左旗林东东城街道小方块信息技术工作室（个体工商户）。
+运营者：小方块信息技术工作室。
 联系方式：官方 QQ 群 1109731425，或 App 内「联系客服」。
 
 一、我们收集什么
@@ -9903,14 +9922,22 @@ class LegalPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SubPage(
         title: title,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            clayCard(
-              child: SelectableText(body.trim(),
-                  style: TextStyle(color: ink, height: 1.7, fontSize: 14)),
-            ),
-          ],
+        // 滚动修复(2026-12-21 真机视频): SelectableText 会抢走
+        // 垂直拖动手势做文本选择, 整页长文压在它上面就滑不上去。
+        // 改普通 Text, 手势全归 ListView; 显式 AlwaysScrollable +
+        // 滚动条, 隐私政策/用户协议/会员条款三页一起生效。
+        child: Scrollbar(
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.all(16),
+            children: [
+              clayCard(
+                child: Text(body.trim(),
+                    style: TextStyle(color: ink, height: 1.7, fontSize: 14)),
+              ),
+              const SizedBox(height: 24),
+            ],
+          ),
         ),
       );
 }
@@ -9946,11 +9973,13 @@ class PrivacyPage extends StatelessWidget {
         listenable: Store.I,
         builder: (context, _) {
           final s = Store.I;
-          Widget row(String title, String sub, VoidCallback onTap) => Padding(
+          Widget row(String icon, String title, String sub, VoidCallback onTap) => Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: clayCard(
                   onTap: onTap,
                   child: Row(children: [
+                    StickerIcon(icon, size: 46),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -10018,26 +10047,26 @@ class PrivacyPage extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 14),
-              row('隐私政策', '收集什么、为什么收集、保存多久、怎么删除',
+              const SystemAuthSection(),
+              const SizedBox(height: 6),
+              row('book', '隐私政策', '收集什么、为什么收集、保存多久、怎么删除',
                   () => push(context, const LegalPage(
                       title: '隐私政策', body: aimelyPrivacyPolicy))),
-              row('用户协议', '双方自愿共享、积分与抽奖规则、违规处理',
+              row('stamp', '用户协议', '双方自愿共享、积分与抽奖规则、违规处理',
                   () => push(context, const LegalPage(
                       title: '用户协议', body: aimelyUserAgreement))),
-              row('会员服务条款', '套餐价格、权益、到期停用与退款规则',
+              row('crown', '会员服务条款', '套餐价格、权益、到期停用与退款规则',
                   () => push(context, const LegalPage(
                       title: '会员服务条款', body: aimelyMemberTerms))),
-              row('系统授权中心', '定位 / 使用情况 / 通话记录 / 通知 / 后台保活',
-                  () => push(context, const AuthPage())),
               const SizedBox(height: 6),
-              row('删除我的共享数据', '删同步消息、功能事件、围栏、同意与签到，账号保留',
+              row('trash', '删除我的共享数据', '删同步消息、功能事件、围栏、同意与签到，账号保留',
                   () => _confirm(context, '删除我的共享数据',
                       '将删除服务端保存的你的同步消息、功能事件、定位提醒、同意状态与签到记录，账号和会员保留。此操作不可恢复，确认删除吗？',
                       () async {
                     final msg = await s.deleteMyData();
                     if (context.mounted) toast(context, msg);
                   })),
-              row('注销账号', '删除账号与关联数据，积分会员作废不可恢复',
+              row('brokenHeart', '注销账号', '删除账号与关联数据，积分会员作废不可恢复',
                   () => _confirm(context, '注销账号',
                       '注销后账号、绑定、积分与会员全部作废且不可恢复。未完成的退款请先联系客服处理。确认注销吗？',
                       () async {
@@ -10045,7 +10074,7 @@ class PrivacyPage extends StatelessWidget {
                     if (context.mounted) toast(context, msg);
                   })),
               const SizedBox(height: 8),
-              Text('协议版本 $aimelyLegalVersion · 运营者：巴林左旗林东东城街道小方块信息技术工作室',
+              Text('协议版本 $aimelyLegalVersion · 运营者：小方块信息技术工作室',
                   style: TextStyle(color: subInk, fontSize: 12, height: 1.5)),
             ],
           );
