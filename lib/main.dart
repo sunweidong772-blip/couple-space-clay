@@ -3720,6 +3720,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         }
       }
     }
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
     // 打开App报备: 双方同意App使用统计(+Plus)才报; 每分钟查一次
     // 使用统计会话, 只报最近5分钟内新打开的最新一个应用(切一串只报
     // 最后那个, 接收端再按10分钟合并), 自己/桌面/系统组件不报。
@@ -3757,7 +3758,6 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       }
     }
     // App使用统计/通话记录: 每小时同步一次, 不刷屏
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
     if (nowMs - _lastUsageSyncAt > 3600000) {
       _lastUsageSyncAt = nowMs;
       if (consentEffective('App使用统计')) {
