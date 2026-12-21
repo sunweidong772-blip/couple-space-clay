@@ -4358,21 +4358,28 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         child: SafeArea(
         bottom: false,
         child: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 320),
+          // 性能/残影修复(2026-12-21 东东视频反馈一卡一卡+残影重叠):
+          // 以前默认 layoutBuilder 把旧页和新页叠在一起同时淡入淡出,
+          // 两整页(卡片阴影+贴纸)同帧光栅化, 又淡+滑+缩三重变换整页,
+          // 所以残影重叠还掉帧。现在旧页直接撤下只画新页, 只做小幅
+          // 滑动+淡入, 时长 320->210ms, 整页套 RepaintBoundary 让变换
+          // 走合成层不逐帧重画内容。
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 210),
           switchInCurve: Curves.easeOutCubic,
+          layoutBuilder: (currentChild, previousChildren) =>
+              currentChild ?? const SizedBox.shrink(),
           transitionBuilder: (child, anim) {
             final dir = tab >= _prevTab ? 1.0 : -1.0;
             return FadeTransition(
               opacity: anim,
               child: SlideTransition(
                 position: Tween(
-                  begin: Offset(0.055 * dir, 0),
+                  begin: Offset(0.03 * dir, 0),
                   end: Offset.zero,
                 ).animate(CurvedAnimation(parent: anim, curve: Curves.easeOutCubic)),
-                child: ScaleTransition(
-                  scale: Tween(begin: 0.985, end: 1.0).animate(anim),
-                  child: child,
-                ),
+                child: RepaintBoundary(child: child),
               ),
             );
           },
@@ -4420,9 +4427,9 @@ class _CapsuleNav extends StatelessWidget {
           border: Border.all(color: Colors.white, width: 2),
           boxShadow: [
             BoxShadow(
-              color: pink.withValues(alpha: 0.20),
-              blurRadius: 28,
-              offset: const Offset(0, 14),
+              color: pink.withValues(alpha: 0.18),
+              blurRadius: 18,
+              offset: const Offset(0, 9),
             ),
           ],
         ),
@@ -4452,18 +4459,13 @@ class _CapsuleNav extends StatelessWidget {
                         Stack(
                           clipBehavior: Clip.none,
                           children: [
-                            AnimatedRotation(
-                              turns: index == i ? -0.02 : 0,
-                              duration: const Duration(milliseconds: 320),
-                              curve: Curves.easeOutBack,
-                              child: AnimatedScale(
+                            AnimatedScale(
                               scale: index == i ? 1.18 : 1,
-                              duration: const Duration(milliseconds: 320),
+                              duration: const Duration(milliseconds: 220),
                               curve: Curves.easeOutBack,
                               child: Opacity(
                                 opacity: index == i ? 1 : 0.68,
                                 child: StickerIcon(items[i].$1, size: 30, bare: true),
-                              ),
                               ),
                             ),
                             if (index == i)
@@ -4473,7 +4475,7 @@ class _CapsuleNav extends StatelessWidget {
                                 child: TweenAnimationBuilder<double>(
                                   key: ValueKey('navheart-$i'),
                                   tween: Tween(begin: 0, end: 1),
-                                  duration: const Duration(milliseconds: 420),
+                                  duration: const Duration(milliseconds: 280),
                                   curve: Curves.easeOutBack,
                                   builder: (_, t, child) => Transform.translate(
                                     offset: Offset(0, -4 * t),
@@ -4529,16 +4531,9 @@ class _CapsuleNav extends StatelessWidget {
 
 // ---------- 通用小件 ----------
 
-Widget pageTitle(String title, [String? sub]) => TweenAnimationBuilder<double>(
-  key: ValueKey('title-$title'),
-  tween: Tween(begin: 0, end: 1),
-  duration: const Duration(milliseconds: 420),
-  curve: Curves.easeOutCubic,
-  builder: (_, t, child) => Opacity(
-    opacity: t,
-    child: Transform.translate(offset: Offset(0, 10 * (1 - t)), child: child),
-  ),
-  child: Align(
+// 标题不再自己做 420ms 淡入上浮: 页面切换本身已有过渡, 两层动画叠加
+// 是掉帧来源之一, 标题静态跟随页面一起进来即可, 手绘感不变。
+Widget pageTitle(String title, [String? sub]) => Align(
   alignment: Alignment.centerLeft,
   child: Padding(
   padding: const EdgeInsets.fromLTRB(20, 14, 20, 6),
@@ -4566,7 +4561,6 @@ Widget pageTitle(String title, [String? sub]) => TweenAnimationBuilder<double>(
           child: Text(sub, style: TextStyle(color: subInk, fontSize: 13)),
         ),
     ],
-  ),
   ),
   ),
 );
@@ -4670,8 +4664,14 @@ Future<void> callPartner(BuildContext context) async {
 void push(BuildContext context, Widget page) {
   Navigator.of(context).push(
     PageRouteBuilder(
-      transitionDuration: const Duration(milliseconds: 360),
-      reverseTransitionDuration: const Duration(milliseconds: 280),
+      // 残影修复: 以前整页淡(0.35起)+滑+缩三重变换, 半透明期间旧页
+      // 透出来就是残影重叠, 还逐帧重光栅化整页。现在新页不透明只小幅
+      // 滑动进来(手绘感靠页面本身), 时长 360->250ms, 套 RepaintBoundary
+      // 走合成层。opaque 默认 true, 旧页过渡后不参与绘制。
+      transitionDuration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 250),
+      reverseTransitionDuration: const Duration(milliseconds: 210),
       pageBuilder: (_, _, _) => ListenableBuilder(
         listenable: Store.I,
         // key 带主题名: 换主题时整页重挂吃新配色, 否则 const page
@@ -4679,18 +4679,12 @@ void push(BuildContext context, Widget page) {
         builder: (_, _) =>
             KeyedSubtree(key: ValueKey(Store.I.themeName), child: page),
       ),
-      transitionsBuilder: (_, anim, _, child) => FadeTransition(
-        opacity: Tween(begin: 0.35, end: 1.0).animate(anim),
-        child: SlideTransition(
-          position: Tween(
-            begin: const Offset(0.14, 0),
-            end: Offset.zero,
-          ).animate(CurvedAnimation(parent: anim, curve: Curves.easeOutCubic)),
-          child: ScaleTransition(
-            scale: Tween(begin: 0.985, end: 1.0).animate(anim),
-            child: child,
-          ),
-        ),
+      transitionsBuilder: (_, anim, _, child) => SlideTransition(
+        position: Tween(
+          begin: const Offset(0.07, 0),
+          end: Offset.zero,
+        ).animate(CurvedAnimation(parent: anim, curve: Curves.easeOutCubic)),
+        child: RepaintBoundary(child: child),
       ),
     ),
   );

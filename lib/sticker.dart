@@ -21,7 +21,11 @@ class AimelyPalette {
   static Color ink = const Color(0xFF5B4350);
   static Color sub = const Color(0xFF7E5268); // 加深保正文对比度
   static double _hueDelta = 0; // 相对默认奶油粉(色相约343°)的旋转角
+  // 配色版本号: 画家靠它判断要不要重绘。以前 shouldRepaint 恒为 true,
+  // 每次重建(切页/同步刷新)满屏贴纸和背景装饰全重画, 是切换卡顿来源之一。
+  static int revision = 0;
   static void apply({required Color accent, required Color bg, bool official = false}) {
+    revision++;
     AimelyPalette.official = official;
     AimelyPalette.bg = bg;
     if (official) {
@@ -92,7 +96,10 @@ class CuteBackground extends StatelessWidget {
         ),
         child: Stack(
           children: [
-            const Positioned.fill(child: CustomPaint(painter: _DecoPainter())),
+            // 背景装饰单独一层缓存: 页面内容动画/滚动时不连带重画云朵色块
+            Positioned.fill(
+                child: RepaintBoundary(
+                    child: CustomPaint(painter: _DecoPainter()))),
             child,
           ],
         ),
@@ -100,7 +107,8 @@ class CuteBackground extends StatelessWidget {
 }
 
 class _DecoPainter extends CustomPainter {
-  const _DecoPainter();
+  _DecoPainter() : revision = AimelyPalette.revision;
+  final int revision;
   @override
   void paint(Canvas canvas, Size size) {
     void blob(Offset c, double r, Color col) =>
@@ -138,7 +146,7 @@ class _DecoPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter old) => true;
+  bool shouldRepaint(covariant _DecoPainter old) => old.revision != revision;
 }
 
 /// 大圆角卡片: 白底/柔色渐变 + 白描边 + 粉色柔影
@@ -177,9 +185,9 @@ class _CuteCardState extends State<CuteCard> {
         border: Border.all(color: Colors.white, width: 2),
         boxShadow: [
           BoxShadow(
-              color: cutePink.withValues(alpha: 0.22),
-              blurRadius: 30,
-              offset: const Offset(0, 13)),
+              color: cutePink.withValues(alpha: 0.18),
+              blurRadius: 18,
+              offset: const Offset(0, 8)),
         ],
       ),
       child: child,
@@ -282,9 +290,9 @@ class _CuteButtonState extends State<CuteButton> {
             border: Border.all(color: Colors.white, width: 2),
             boxShadow: [
               BoxShadow(
-                  color: cutePink.withValues(alpha: secondary ? 0.18 : 0.42),
-                  blurRadius: 20,
-                  offset: const Offset(0, 9)),
+                  color: cutePink.withValues(alpha: secondary ? 0.18 : 0.38),
+                  blurRadius: 14,
+                  offset: const Offset(0, 7)),
             ],
           ),
           child: Row(
@@ -730,8 +738,9 @@ String moodKindFor(String mood) => switch (mood) {
     };
 
 class _StickerPainter extends CustomPainter {
-  _StickerPainter(this.kind);
+  _StickerPainter(this.kind) : revision = AimelyPalette.revision;
   final String kind;
+  final int revision;
 
   Paint fill(Color c) => Paint()..color = c;
   Paint get line => Paint()
@@ -838,7 +847,10 @@ class _StickerPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _StickerPainter old) => true; // 主题切换时贴纸配色也要重绘
+  // 只在图标种类或主题配色变了才重绘; 以前恒 true, 切页/同步刷新时
+  // 满屏贴纸全重画, 和页面过渡叠加就是一卡一卡
+  bool shouldRepaint(covariant _StickerPainter old) =>
+      old.kind != kind || old.revision != revision;
 
   // ----- 基础零件 -----
   Path heartPath(double cx, double cy, double w) {
