@@ -75,28 +75,15 @@ class CuteBackground extends StatelessWidget {
   const CuteBackground({super.key, required this.child});
   final Widget child;
   @override
-  Widget build(BuildContext context) => DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: AimelyPalette.official
-                ? const [
-                    Color(0xFFFFF3F6),
-                    Color(0xFFFFF9F1),
-                    Color(0xFFFFF6FB),
-                  ]
-                : [
-                    AimelyPalette.bg,
-                    Color.lerp(AimelyPalette.bg, Colors.white, 0.45)!,
-                    Color.lerp(AimelyPalette.accentSoft, Colors.white, 0.35)!,
-                  ],
-            stops: const [0, 0.55, 1],
-          ),
-        ),
+  // 性能/粉块修复(2026-12-21 真机视频): 以前整屏三段渐变顶部是粉色,
+  // 滚动时内容在标题栏下方被粉带切掉一截, 看着像一块粉色挡住内容;
+  // 整屏渐变每帧合成也贵。改纯色奶油底+装饰层, 手绘云朵爱心保留。
+  Widget build(BuildContext context) => ColoredBox(
+        color: AimelyPalette.official
+            ? const Color(0xFFFFF8F3)
+            : AimelyPalette.bg,
         child: Stack(
           children: [
-            // 背景装饰单独一层缓存: 页面内容动画/滚动时不连带重画云朵色块
             Positioned.fill(
                 child: RepaintBoundary(
                     child: CustomPaint(painter: _DecoPainter()))),
@@ -113,7 +100,7 @@ class _DecoPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     void blob(Offset c, double r, Color col) =>
         canvas.drawCircle(c, r, Paint()..color = col.withValues(alpha: 0.5));
-    blob(Offset(size.width - 10, -30), 110, AimelyPalette.rotate(const Color(0xFFFFD9E6)));
+    blob(Offset(size.width - 10, -70), 90, AimelyPalette.rotate(const Color(0xFFFFD9E6)));
     blob(Offset(-50, size.height * 0.38), 85, AimelyPalette.rotate(const Color(0xFFFFECC9)));
     blob(Offset(size.width + 20, size.height * 0.85), 75, AimelyPalette.rotate(const Color(0xFFE4DCFF)));
     void cloud(Offset c, double s, double a) {
@@ -127,7 +114,7 @@ class _DecoPainter extends CustomPainter {
       canvas.drawCircle(c + Offset(12 * s, -9 * s), 14 * s, p);
     }
 
-    cloud(Offset(size.width - 70, 74), 1, 0.85);
+    cloud(Offset(size.width - 70, 150), 1, 0.55);
     cloud(Offset(48, size.height * 0.52), 0.75, 0.5);
     // 小爱心点缀
     void heart(Offset c, double s, Color col) {
@@ -176,18 +163,16 @@ class _CuteCardState extends State<CuteCard> {
     final w = Container(
       padding: padding ?? const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [base.withValues(alpha: 0.96), Color.lerp(base, Colors.white, 0.45)!],
-        ),
+        // 纯色卡: 渐变+模糊阴影是长列表逐帧光栅化大头, 去掉后
+        // 白描边+柔色底+无模糊小偏移影, 手绘贴纸感不变
+        color: base,
         borderRadius: BorderRadius.circular(32),
         border: Border.all(color: Colors.white, width: 2),
         boxShadow: [
           BoxShadow(
-              color: cutePink.withValues(alpha: 0.18),
-              blurRadius: 8,
-              offset: const Offset(0, 4)),
+              color: cutePink.withValues(alpha: 0.12),
+              blurRadius: 0,
+              offset: const Offset(0, 3)),
         ],
       ),
       child: child,
@@ -195,7 +180,7 @@ class _CuteCardState extends State<CuteCard> {
     if (onTap == null) return w;
     return AnimatedScale(
       scale: _down ? 0.985 : 1,
-      duration: Duration(milliseconds: _down ? 80 : 300),
+      duration: Duration(milliseconds: _down ? 60 : 140),
       curve: _down ? Curves.easeOut : Curves.easeOutBack,
       child: Material(
         color: Colors.transparent,
@@ -225,12 +210,7 @@ class CuteTag extends StatelessWidget {
         decoration: BoxDecoration(
           color: solid ? cutePink2 : Colors.white,
           borderRadius: BorderRadius.circular(999),
-          boxShadow: [
-            BoxShadow(
-                color: cutePink.withValues(alpha: 0.22),
-                blurRadius: 12,
-                offset: const Offset(0, 4)),
-          ],
+          border: Border.all(color: Colors.white, width: 1.5),
         ),
         child: DefaultTextStyle.merge(
           style: TextStyle(
@@ -264,8 +244,8 @@ class _CuteButtonState extends State<CuteButton> {
     final child = widget.child;
     final enabled = onPressed != null;
     return AnimatedScale(
-      scale: _down ? 0.96 : 1,
-      duration: Duration(milliseconds: _down ? 70 : 320),
+      scale: _down ? 0.97 : 1,
+      duration: Duration(milliseconds: _down ? 60 : 140),
       curve: _down ? Curves.easeOut : Curves.easeOutBack,
       child: Opacity(
       opacity: enabled ? 1 : 0.45,
@@ -283,16 +263,14 @@ class _CuteButtonState extends State<CuteButton> {
           alignment: Alignment.center,
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
           decoration: BoxDecoration(
-            gradient: secondary
-                ? LinearGradient(colors: [Colors.white, cutePinkSoft])
-                : LinearGradient(colors: [cutePink2, cutePink]),
+            color: secondary ? Colors.white : cutePink,
             borderRadius: BorderRadius.circular(999),
             border: Border.all(color: Colors.white, width: 2),
             boxShadow: [
               BoxShadow(
-                  color: cutePink.withValues(alpha: secondary ? 0.18 : 0.38),
-                  blurRadius: 14,
-                  offset: const Offset(0, 7)),
+                  color: cutePink.withValues(alpha: secondary ? 0.14 : 0.28),
+                  blurRadius: 0,
+                  offset: const Offset(0, 4)),
             ],
           ),
           child: Row(
@@ -352,27 +330,20 @@ class CuteSwitch extends StatelessWidget {
           height: 44,
           child: Center(
             child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeOutBack,
+          duration: const Duration(milliseconds: 140),
+          curve: Curves.easeOutCubic,
           width: 58,
           height: 34,
           padding: const EdgeInsets.all(4),
           decoration: BoxDecoration(
-            gradient: value
-                ? LinearGradient(colors: [cutePink2, cutePink])
-                : LinearGradient(colors: [cutePinkSoft, Color.lerp(cutePinkSoft, Colors.white, 0.5)!]),
+            color: value ? cutePink : cutePinkSoft,
             borderRadius: BorderRadius.circular(999),
             border: Border.all(color: Colors.white, width: 2),
-            boxShadow: [
-              BoxShadow(
-                  color: cutePink.withValues(alpha: 0.3),
-                  blurRadius: 12,
-                  offset: const Offset(0, 5)),
-            ],
+            // 无模糊阴影: 开关在长列表里成排出现, 模糊影逐帧最贵
           ),
           child: AnimatedAlign(
-            duration: const Duration(milliseconds: 200),
-            curve: Curves.easeOutBack,
+            duration: const Duration(milliseconds: 140),
+            curve: Curves.easeOutCubic,
             alignment: value ? Alignment.centerRight : Alignment.centerLeft,
             child: Container(
               width: 24,
@@ -401,19 +372,14 @@ class CuteProgressBar extends StatelessWidget {
         decoration: BoxDecoration(
             color: cutePinkSoft,
             borderRadius: BorderRadius.circular(999)),
-        child: TweenAnimationBuilder<double>(
-          tween: Tween(end: value.clamp(0, 1).toDouble()),
-          duration: const Duration(milliseconds: 420),
-          curve: Curves.easeOutCubic,
-          builder: (_, v, child) => FractionallySizedBox(
+        child: FractionallySizedBox(
           alignment: Alignment.centerLeft,
-          widthFactor: v,
+          widthFactor: value.clamp(0, 1).toDouble(),
           child: Container(
             decoration: BoxDecoration(
-              gradient: LinearGradient(colors: [Color.lerp(color ?? cutePink, Colors.white, 0.35)!, color ?? cutePink]),
+              color: color ?? cutePink,
               borderRadius: BorderRadius.circular(999),
             ),
-          ),
           ),
         ),
       );
@@ -488,20 +454,14 @@ class CuteAvatar extends StatelessWidget {
             width: size,
             height: size,
             decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: blue
-                    ? [cuteBlue, cuteBlueDeep]
-                    : [cutePinkSoft, cutePink2],
-              ),
+              color: blue ? cuteBlue : cutePink2,
               shape: BoxShape.circle,
               border: Border.all(color: Colors.white, width: 2.5),
               boxShadow: [
                 BoxShadow(
-                    color: cutePink.withValues(alpha: 0.4),
-                    blurRadius: 6,
-                    offset: const Offset(0, 7)),
+                    color: cutePink.withValues(alpha: 0.25),
+                    blurRadius: 0,
+                    offset: const Offset(0, 3)),
               ],
             ),
             alignment: Alignment.center,
@@ -651,9 +611,12 @@ class StickerIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final rot = ((kind.hashCode % 5) - 2) * 0.035;
-    final art = CustomPaint(
-        size: Size(size * (bare ? 1 : 0.84), size * (bare ? 1 : 0.84)),
-        painter: _StickerPainter(kind));
+    // RepaintBoundary 缓存贴纸绘制: 滚动/重建时直接复用图层,
+    // 不再每帧重画手绘路径
+    final art = RepaintBoundary(
+        child: CustomPaint(
+            size: Size(size * (bare ? 1 : 0.84), size * (bare ? 1 : 0.84)),
+            painter: _StickerPainter(kind)));
     if (bare) return Transform.rotate(angle: rot, child: art);
     return Transform.rotate(
       angle: rot,
@@ -675,9 +638,9 @@ class StickerIcon extends StatelessWidget {
                 blurRadius: 0,
                 offset: const Offset(0, 5)),
             BoxShadow(
-                color: cutePink.withValues(alpha: 0.20),
-                blurRadius: 6,
-                offset: const Offset(0, 10)),
+                color: cutePink.withValues(alpha: 0.14),
+                blurRadius: 0,
+                offset: const Offset(0, 6)),
           ],
         ),
         child: art,

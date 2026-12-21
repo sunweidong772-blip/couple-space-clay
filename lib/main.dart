@@ -2619,6 +2619,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       final data = await sb.rpc('fetch_couple_messages',
           params: {'p_after_id': _syncCursor});
       if (data is! Map) return;
+      final wasDbOk = dbSyncOk;
       dbSyncOk = true;
       final msgs = data['messages'];
       var maxId = _syncCursor;
@@ -2655,7 +2656,11 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         if (msgs is! List || msgs.length < 100) _syncCursorInit = true;
         save();
       }
-      notifyListeners();
+      // 性能修复: 以前每5秒轮询无条件 notify, 整页(含长列表)重建,
+      // 滚动正好撞上就一帧一帧卡。没新消息且连接状态没变就不通知。
+      if ((msgs is List && msgs.isNotEmpty) || !wasDbOk) {
+        notifyListeners();
+      }
       if (msgs is! List || msgs.length < 100) break;
       }
     } catch (e) {
@@ -4381,33 +4386,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       body: CuteBackground(
         child: SafeArea(
         bottom: false,
-        child: AnimatedSwitcher(
-          // 性能/残影修复(2026-12-21 东东视频反馈一卡一卡+残影重叠):
-          // 以前默认 layoutBuilder 把旧页和新页叠在一起同时淡入淡出,
-          // 两整页(卡片阴影+贴纸)同帧光栅化, 又淡+滑+缩三重变换整页,
-          // 所以残影重叠还掉帧。现在旧页直接撤下只画新页, 只做小幅
-          // 滑动+淡入, 时长 320->210ms, 整页套 RepaintBoundary 让变换
-          // 走合成层不逐帧重画内容。
-          duration: MediaQuery.disableAnimationsOf(context)
-              ? Duration.zero
-              : const Duration(milliseconds: 160),
-          switchInCurve: Curves.easeOutCubic,
-          layoutBuilder: (currentChild, previousChildren) =>
-              currentChild ?? const SizedBox.shrink(),
-          transitionBuilder: (child, anim) {
-            final dir = tab >= _prevTab ? 1.0 : -1.0;
-            // 不做整页淡入: Opacity 会让整页进 saveLayer 逐帧重光栅化,
-            // 是真机一卡一卡主因之一; 只小幅滑动, 合成层平移即可。
-            return SlideTransition(
-                position: Tween(
-                  begin: Offset(0.03 * dir, 0),
-                  end: Offset.zero,
-                ).animate(CurvedAnimation(parent: anim, curve: Curves.easeOutCubic)),
-                child: RepaintBoundary(child: child),
-            );
-          },
-          child: KeyedSubtree(key: ValueKey('$tab-${Store.I.themeName}'), child: pages[tab]),
-        ),
+        // 切页瞬时完成: 重页面滑动过渡在真机逐帧掉帧, 直接换页最跟手
+        child: KeyedSubtree(
+            key: ValueKey('$tab-${Store.I.themeName}'), child: pages[tab]),
         ),
       ),
       bottomNavigationBar: _CapsuleNav(
@@ -4450,9 +4431,9 @@ class _CapsuleNav extends StatelessWidget {
           border: Border.all(color: Colors.white, width: 2),
           boxShadow: [
             BoxShadow(
-              color: pink.withValues(alpha: 0.18),
-              blurRadius: 18,
-              offset: const Offset(0, 9),
+              color: pink.withValues(alpha: 0.14),
+              blurRadius: 0,
+              offset: const Offset(0, 4),
             ),
           ],
         ),
@@ -4468,7 +4449,7 @@ class _CapsuleNav extends StatelessWidget {
                   behavior: HitTestBehavior.opaque,
                   onTap: () => onTap(i),
                   child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 220),
+                    duration: const Duration(milliseconds: 140),
                     curve: Curves.easeOutCubic,
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     constraints: const BoxConstraints(minHeight: 56),
@@ -4484,8 +4465,8 @@ class _CapsuleNav extends StatelessWidget {
                           children: [
                             AnimatedScale(
                               scale: index == i ? 1.18 : 1,
-                              duration: const Duration(milliseconds: 220),
-                              curve: Curves.easeOutBack,
+                              duration: const Duration(milliseconds: 140),
+                              curve: Curves.easeOutCubic,
                               child: Opacity(
                                 opacity: index == i ? 1 : 0.68,
                                 child: StickerIcon(items[i].$1, size: 30, bare: true),
@@ -4687,27 +4668,14 @@ Future<void> callPartner(BuildContext context) async {
 void push(BuildContext context, Widget page) {
   Navigator.of(context).push(
     PageRouteBuilder(
-      // 残影修复: 以前整页淡(0.35起)+滑+缩三重变换, 半透明期间旧页
-      // 透出来就是残影重叠, 还逐帧重光栅化整页。现在新页不透明只小幅
-      // 滑动进来(手绘感靠页面本身), 时长 360->250ms, 套 RepaintBoundary
-      // 走合成层。opaque 默认 true, 旧页过渡后不参与绘制。
-      transitionDuration: MediaQuery.disableAnimationsOf(context)
-          ? Duration.zero
-          : const Duration(milliseconds: 200),
-      reverseTransitionDuration: const Duration(milliseconds: 180),
+      // 子页瞬时打开: 整页滑动过渡在真机一帧一帧, 去掉动画最跟手,
+      // 手绘感靠页面本身。返回同样瞬时。
+      transitionDuration: Duration.zero,
+      reverseTransitionDuration: Duration.zero,
       pageBuilder: (_, _, _) => ListenableBuilder(
         listenable: Store.I,
-        // key 带主题名: 换主题时整页重挂吃新配色, 否则 const page
-        // 实例不变 Flutter 跳过重绘, 必须杀后台重进才换色
         builder: (_, _) =>
             KeyedSubtree(key: ValueKey(Store.I.themeName), child: page),
-      ),
-      transitionsBuilder: (_, anim, _, child) => SlideTransition(
-        position: Tween(
-          begin: const Offset(0.07, 0),
-          end: Offset.zero,
-        ).animate(CurvedAnimation(parent: anim, curve: Curves.easeOutCubic)),
-        child: RepaintBoundary(child: child),
       ),
     ),
   );
@@ -4721,9 +4689,18 @@ class SubPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Store.I.appBg,
+      backgroundColor: AimelyPalette.official
+          ? const Color(0xFFFFF8F3)
+          : Store.I.appBg,
       appBar: AppBar(
-        backgroundColor: Colors.transparent,
+        // 实色标题栏(与背景同色): 以前透明+内容延伸到标题栏下,
+        // 顶部粉色渐变带挡住滚动内容一截。现标题栏独立占位,
+        // 内容从标题栏下方开始滚, 不再被粉块挡。
+        backgroundColor: AimelyPalette.official
+            ? const Color(0xFFFFF8F3)
+            : Store.I.appBg,
+        surfaceTintColor: Colors.transparent,
+        scrolledUnderElevation: 0,
         elevation: 0,
         foregroundColor: ink,
         leading: Builder(
@@ -4758,15 +4735,7 @@ class SubPage extends StatelessWidget {
           ],
         ),
       ),
-      extendBodyBehindAppBar: true,
-      body: CuteBackground(
-        child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.only(top: kToolbarHeight),
-            child: child,
-          ),
-        ),
-      ),
+      body: CuteBackground(child: child),
     );
   }
 }
@@ -9300,9 +9269,9 @@ class _TodoPageState extends State<TodoPage> {
           }).toList();
           final total = s.todoTotal;
           final doneCount = s.todoDoneCount;
-          return ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
+          // 懒加载: 以前100行塞进一个 CuteGroup 大 Column 全量构建绘制,
+          // 滚动一帧一帧。现在 ListView.builder 只建可见行。
+          final header = Column(children: [
               clayCard(
                 color: yellowSoft,
                 child: Column(
@@ -9388,65 +9357,73 @@ class _TodoPageState extends State<TodoPage> {
                 ],
               ),
               const SizedBox(height: 12),
-              if (items.isEmpty)
-                Padding(
-                  padding: EdgeInsets.only(top: 24),
+            ]);
+          return ListView.builder(
+            padding: const EdgeInsets.all(16),
+            cacheExtent: 160,
+            itemCount: items.isEmpty ? 2 : items.length + 1,
+            itemBuilder: (context, idx) {
+              if (idx == 0) return header;
+              if (items.isEmpty) {
+                return Padding(
+                  padding: const EdgeInsets.only(top: 24),
                   child: Text('这里空空的，换个筛选看看',
                       textAlign: TextAlign.center,
                       style: TextStyle(color: subInk)),
-                )
-              else
-                CuteGroup(
-                  children: [
-                    for (final e in items)
-                      CuteListTile(
-                        leading: StickerIcon(
-                            s.todoDone.contains(e.$1) ? 'check' : 'flag',
-                            size: 44),
-                        title: Text(
-                          e.$2,
-                          style: TextStyle(
-                            color: s.todoDone.contains(e.$1)
-                                ? subInk
-                                : ink,
-                            decoration: s.todoDone.contains(e.$1)
-                                ? TextDecoration.lineThrough
-                                : null,
-                            decorationColor: pink.withValues(alpha: 0.85),
-                            decorationStyle: TextDecorationStyle.wavy,
-                            decorationThickness: 2.2,
-                          ),
-                        ),
-                        subtitle: Text(
-                            s.todoDone.contains(e.$1) ? '已完成' : '待完成'),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            CuteSwitch(
-                              value: s.todoDone.contains(e.$1),
-                              onChanged: (v) => s.toggleTodo(e.$1, v),
-                            ),
-                            IconButton(
-                              icon: Icon(Icons.delete_outline,
-                                  color: subInk, size: 20),
-                              onPressed: () {
-                                s.deleteTodo(e.$1);
-                                toast(context, '已删除这一件');
-                              },
-                            ),
-                          ],
-                        ),
+                );
+              }
+              final e = items[idx - 1];
+              final done = s.todoDone.contains(e.$1);
+              return RepaintBoundary(
+                child: Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(color: Colors.white, width: 2),
+                  ),
+                  child: CuteListTile(
+                    leading:
+                        StickerIcon(done ? 'check' : 'flag', size: 44),
+                    title: Text(
+                      e.$2,
+                      style: TextStyle(
+                        color: done ? subInk : ink,
+                        decoration:
+                            done ? TextDecoration.lineThrough : null,
+                        decorationColor: pink.withValues(alpha: 0.85),
+                        decorationStyle: TextDecorationStyle.wavy,
+                        decorationThickness: 2.2,
                       ),
-                  ],
+                    ),
+                    subtitle: Text(done ? '已完成' : '待完成'),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        CuteSwitch(
+                          value: done,
+                          onChanged: (v) => s.toggleTodo(e.$1, v),
+                        ),
+                        IconButton(
+                          icon: Icon(Icons.delete_outline,
+                              color: subInk, size: 20),
+                          onPressed: () {
+                            s.deleteTodo(e.$1);
+                            toast(context, '已删除这一件');
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-            ],
+              );
+            },
           );
         },
       ),
     );
   }
 }
-
 
 
 /// 成就徽章: 奶油手账贴纸风(方案一), 白纸底+墨线+印章图标,
