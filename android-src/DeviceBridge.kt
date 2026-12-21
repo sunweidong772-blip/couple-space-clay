@@ -308,19 +308,52 @@ object DeviceBridge {
 
     // ---------- 使用情况 (UsageStatsManager 真实事件聚合) ----------
 
+    // 常用应用包名对照: Android 11+ 包可见性限制下系统不给名称时,
+    // 先查对照表显示中文名, 不把 com.tencent.mm 这种包名甩给用户。
+    // 不申请 QUERY_ALL_PACKAGES (酷安/应用市场审核敏感), 只靠对照表+queries 声明。
+    private val knownAppLabels = mapOf(
+        "com.tencent.mm" to "微信", "com.tencent.mobileqq" to "QQ",
+        "com.ss.android.ugc.aweme" to "抖音", "com.ss.android.ugc.aweme.lite" to "抖音极速版",
+        "com.smile.gifmaker" to "快手", "com.kuaishou.nebula" to "快手极速版",
+        "com.xingin.xhs" to "小红书", "tv.danmaku.bili" to "哔哩哔哩",
+        "com.taobao.taobao" to "淘宝", "com.tmall.wireless" to "天猫",
+        "com.jingdong.app.mall" to "京东", "com.xunmeng.pinduoduo" to "拼多多",
+        "com.eg.android.AlipayGphone" to "支付宝", "com.unionpay" to "云闪付",
+        "com.autonavi.minimap" to "高德地图", "com.baidu.BaiduMap" to "百度地图",
+        "com.netease.cloudmusic" to "网易云音乐", "com.tencent.qqmusic" to "QQ音乐",
+        "com.tencent.qqlive" to "腾讯视频", "com.qiyi.video" to "爱奇艺",
+        "com.youku.phone" to "优酷", "com.sina.weibo" to "微博",
+        "com.zhihu.android" to "知乎", "com.douban.frodo" to "豆瓣",
+        "com.ss.android.article.news" to "今日头条", "com.tencent.news" to "腾讯新闻",
+        "com.UCMobile" to "UC浏览器", "com.android.chrome" to "Chrome",
+        "com.microsoft.emmx" to "Edge", "org.mozilla.firefox" to "Firefox",
+        "com.tencent.tmgp.sgame" to "王者荣耀", "com.tencent.tmgp.pubgmhd" to "和平精英",
+        "com.miHoYo.Yuanshen" to "原神", "com.mihoyo.hkrpg" to "崩坏：星穹铁道",
+        "com.xiaomi.market" to "应用商店", "com.huawei.appmarket" to "应用市场",
+        "com.oppo.market" to "软件商店", "com.bbk.appstore" to "应用商店",
+        "com.android.settings" to "设置", "com.miui.securitycenter" to "手机管家",
+        "com.huawei.systemmanager" to "手机管家", "com.coloros.safecenter" to "手机管家",
+        "com.android.systemui" to "系统界面", "com.miui.home" to "系统桌面",
+        "com.huawei.android.launcher" to "系统桌面", "com.oppo.launcher" to "系统桌面",
+        "com.bbk.launcher2" to "系统桌面", "com.android.launcher3" to "系统桌面",
+        "com.xiaofangkuai.couple_space" to "Aimely"
+    )
+
     private fun appLabel(ctx: Context, pkg: String, cache: MutableMap<String, String>): String {
         cache[pkg]?.let { return it }
+        knownAppLabels[pkg]?.let { cache[pkg] = it; return it }
         val label = try {
             val pm = ctx.packageManager
             @Suppress("DEPRECATION")
             val info = pm.getApplicationInfo(pkg, 0)
             pm.getApplicationLabel(info).toString()
         } catch (_: Exception) {
-            // Android 11+ 包可见性限制下拿不到名字时退回包名 (未申请 QUERY_ALL_PACKAGES)
             pkg
         }
-        cache[pkg] = label
-        return label
+        // 系统只回包名时再查对照表兜底, 实在认不出才显示包名
+        val fixed = if (label == pkg) knownAppLabels[pkg] ?: pkg else label
+        cache[pkg] = fixed
+        return fixed
     }
 
     private fun minutesOf(ms: Long): Double = round(ms / 6000.0) / 10.0
@@ -355,12 +388,15 @@ object DeviceBridge {
         val counts = HashMap<String, Int>()
         // hour -> pkg -> ms
         val hourly = Array(24) { HashMap<String, Long>() }
+        // 真实会话: (pkg, 开始, 结束), 活动记录按时间线展示, 不再拼一段文字
+        val sessions = mutableListOf<Triple<String, Long, Long>>()
 
         fun closeSession(pkg: String, since: Long, until: Long) {
             val s = max(since, dayStart)
             val e = min(until, dayEnd)
             if (e <= s) return
             totalMs[pkg] = (totalMs[pkg] ?: 0L) + (e - s)
+            if (e - s >= 5000) sessions.add(Triple(pkg, s, e))
             var cursor = s
             while (cursor < e) {
                 val hour = ((cursor - dayStart) / 3600000L).toInt().coerceIn(0, 23)
@@ -415,27 +451,29 @@ object DeviceBridge {
                     "minutes" to minutesOf(totalMs[pkg] ?: 0L)
                 )
             }
-        val timeline = mutableListOf<Map<String, Any?>>()
-        for (hour in 0..23) {
-            val hourApps = hourly[hour].entries
-                .filter { it.value > 0L }
-                .sortedByDescending { it.value }
-                .take(10)
-                .map { (pkg, ms) ->
-                    linkedMapOf<String, Any?>(
-                        "name" to appLabel(ctx, pkg, labelCache),
-                        "pkg" to pkg,
-                        "minutes" to minutesOf(ms)
-                    )
-                }
-            if (hourApps.isNotEmpty()) {
-                timeline.add(linkedMapOf<String, Any?>("hour" to hour, "apps" to hourApps))
-            }
+        // 活动时间线: 最近的在前, 同应用间隔 2 分钟内的会话合并, 最多 60 条
+        val merged = mutableListOf<Triple<String, Long, Long>>()
+        for (sess in sessions.sortedBy { it.second }) {
+            val last = merged.lastOrNull()
+            if (last != null && last.first == sess.first &&
+                sess.second - last.third <= 120000) {
+                merged[merged.lastIndex] = Triple(last.first, last.second, sess.third)
+            } else merged.add(sess)
         }
-        return linkedMapOf<String, Any?>("apps" to apps, "timeline" to timeline)
+        val timeline = merged.sortedByDescending { it.second }.take(60).map { (pkg, st, en) ->
+            linkedMapOf<String, Any?>(
+                "name" to appLabel(ctx, pkg, labelCache),
+                "pkg" to pkg,
+                "start" to st, "end" to en,
+                "minutes" to minutesOf(en - st)
+            )
+        }
+        return linkedMapOf<String, Any?>(
+            "apps" to apps, "timeline" to timeline,
+            "totalMinutes" to minutesOf(totalMs.values.sum()))
     }
 
-    // ---------- 通话记录 (只回类型/时长/时间/号码后4位) ----------
+    // ---------- 通话记录 (有备注: 备注名+尾号; 无备注: 全部号码, 东东定版) ----------
 
     private fun requestCallLogPermission(activity: Activity, result: MethodChannel.Result) {
         if (hasPermission(activity, "android.permission.READ_CALL_LOG")) {
@@ -463,7 +501,8 @@ object DeviceBridge {
         }
         val projection = arrayOf(
             CallLog.Calls.NUMBER, CallLog.Calls.TYPE,
-            CallLog.Calls.DURATION, CallLog.Calls.DATE
+            CallLog.Calls.DURATION, CallLog.Calls.DATE,
+            CallLog.Calls.CACHED_NAME
         )
         ctx.contentResolver.query(
             CallLog.Calls.CONTENT_URI, projection, null, null,
@@ -473,13 +512,17 @@ object DeviceBridge {
             val iType = cursor.getColumnIndex(CallLog.Calls.TYPE)
             val iDuration = cursor.getColumnIndex(CallLog.Calls.DURATION)
             val iDate = cursor.getColumnIndex(CallLog.Calls.DATE)
+            val iName = cursor.getColumnIndex(CallLog.Calls.CACHED_NAME)
             while (cursor.moveToNext() && calls.size < 100) {
                 val rawNumber = if (iNumber >= 0) cursor.getString(iNumber) else null
                 val digits = rawNumber?.filter { it.isDigit() } ?: ""
+                val remark = if (iName >= 0) cursor.getString(iName)?.trim() else null
+                // 有备注只给尾号; 无备注给全部号码(双方同意+Plus+自有通道才同步)
                 val masked: String? = when {
                     rawNumber.isNullOrEmpty() -> null
-                    digits.length >= 4 -> "****" + digits.takeLast(4)
-                    else -> "****"
+                    !remark.isNullOrEmpty() && digits.length >= 4 ->
+                        "****" + digits.takeLast(4)
+                    else -> rawNumber.trim()
                 }
                 val type = when (if (iType >= 0) cursor.getInt(iType) else -1) {
                     CallLog.Calls.INCOMING_TYPE -> "incoming"
@@ -494,6 +537,7 @@ object DeviceBridge {
                 calls.add(
                     linkedMapOf<String, Any?>(
                         "type" to type,
+                        "name" to remark?.takeIf { it.isNotEmpty() },
                         "number" to masked,
                         "duration" to if (iDuration >= 0) cursor.getInt(iDuration) else 0,
                         "at" to if (iDate >= 0) cursor.getLong(iDate) else 0L

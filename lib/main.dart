@@ -63,6 +63,35 @@ Color get green => cuteGreenDeep;
 Color get blueSoft => cuteBlueSoft;
 Color get blue => cuteBlueDeep;
 
+
+// ---------- 成就系统(原称号改成就, 不佩戴不挂名字旁) ----------
+class CoupleTitleDef {
+  const CoupleTitleDef(this.id,this.name,this.icon,this.category,this.unlock,this.color);
+  final String id,name,icon,category,unlock; final Color color;
+}
+const coupleTitleCatalog = <CoupleTitleDef>[
+  CoupleTitleDef('checkin7','初心萌芽','sunrise','打卡','连续双人打卡 7 天',Color(0xFF3FA97C)),
+  CoupleTitleDef('checkin30','月月陪伴','calendar','打卡','连续双人打卡 30 天',Color(0xFFF06A93)),
+  CoupleTitleDef('checkin100','百日心动','hearts','打卡','连续双人打卡 100 天',Color(0xFFE5486C)),
+  CoupleTitleDef('checkin365','岁岁年年','rings','打卡','连续双人打卡 365 天',Color(0xFF8B7BD8)),
+  CoupleTitleDef('chat','深夜歌友','moon','互动','累计聊天消息 100 条',Color(0xFF4A90D9)),
+  CoupleTitleDef('watch','同屏观影员','movie','互动','一起看片任务完成 1 次',Color(0xFF8B7BD8)),
+  CoupleTitleDef('guardian','定位守护者','pin','互动','双方开启定位共享',Color(0xFF2AA8B5)),
+  CoupleTitleDef('album','时光收藏家','photo','互动','情侣相册上传 20 张',Color(0xFFF08A4B)),
+  CoupleTitleDef('todo','小事合伙人','target','互动','完成 20 件情侣小事',Color(0xFF3FA97C)),
+  CoupleTitleDef('diary','心事记录员','book','互动','写下 10 篇双人日记',Color(0xFFB56576)),
+  CoupleTitleDef('wish','愿望播种者','star','互动','许下 10 个共同愿望',Color(0xFFE0A81C)),
+  CoupleTitleDef('days100','百日纪念','cake','互动','在一起满 100 天',Color(0xFFF28BB4)),
+  CoupleTitleDef('luck1','幸运星','star','抽奖限定','转盘抽中成就徽章',Color(0xFFE0A81C)),
+  CoupleTitleDef('luck2','心动锦鲤','rainbow','抽奖限定','成就徽章升到 Lv.3',Color(0xFFF06A93)),
+  CoupleTitleDef('luck3','天生一对','rings','抽奖限定','成就徽章升到 Lv.5',Color(0xFFE5486C)),
+  CoupleTitleDef('luck4','白头偕老','hug','抽奖限定','成就徽章升到 Lv.6',Color(0xFF8B7BD8)),
+  CoupleTitleDef('plus1','Plus 守护者','shield','会员专属','Aimely Plus 生效中',Color(0xFF4A90D9)),
+  CoupleTitleDef('plus2','四季同行','rainbow','会员专属','开通 Aimely 四季',Color(0xFF3FA97C)),
+  CoupleTitleDef('plus3','心动季限定','crown','会员专属','开通 Aimely 心动季',Color(0xFFE0A81C)),
+  CoupleTitleDef('plus4','初心月限定','heart','会员专属','开通 Aimely 初心月',Color(0xFFF06A93)),
+];
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
@@ -109,10 +138,40 @@ class CoupleApp extends StatelessWidget {
         sliderTheme: SliderThemeData(
           activeTrackColor: Store.I.themeAccent, thumbColor: Colors.white,
           inactiveTrackColor: cutePinkSoft, trackHeight: 9),
-        dialogTheme: DialogThemeData(backgroundColor: Store.I.appBg, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28))),
+        dialogTheme: DialogThemeData(
+          backgroundColor: Store.I.appBg,
+          elevation: 0,
+          insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+          titleTextStyle: TextStyle(color: ink, fontSize: 19, height: 1.3, fontWeight: FontWeight.w900, fontFamily: 'ZCOOLKuaiLe'),
+          contentTextStyle: TextStyle(color: subInk, fontSize: 14.5, height: 1.6, fontFamily: 'ZCOOLKuaiLe'),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(32), side: const BorderSide(color: Colors.white, width: 2))),
         bottomSheetTheme: BottomSheetThemeData(backgroundColor: Store.I.appBg, shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(32)))),
         progressIndicatorTheme: ProgressIndicatorThemeData(color: Store.I.themeAccent),
         chipTheme: ChipThemeData(selectedColor: cutePinkSoft, checkmarkColor: Store.I.themeAccent),
+        checkboxTheme: CheckboxThemeData(
+          fillColor: WidgetStateProperty.resolveWith((st) =>
+              st.contains(WidgetState.selected) ? Store.I.themeAccent : Colors.white),
+          checkColor: const WidgetStatePropertyAll(Colors.white),
+          side: BorderSide(color: cutePinkSoft, width: 2),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
+          materialTapTargetSize: MaterialTapTargetSize.padded,
+        ),
+        textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(
+          foregroundColor: AimelyPalette.deep,
+          minimumSize: const Size(48, 48),
+          textStyle: const TextStyle(fontWeight: FontWeight.w800, height: 1.3),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+        )),
+        iconButtonTheme: IconButtonThemeData(style: IconButton.styleFrom(
+          minimumSize: const Size(48, 48),
+          foregroundColor: ink,
+        )),
+        switchTheme: SwitchThemeData(
+          thumbColor: const WidgetStatePropertyAll(Colors.white),
+          trackColor: WidgetStateProperty.resolveWith((st) =>
+              st.contains(WidgetState.selected) ? Store.I.themeAccent : cutePinkSoft),
+          trackOutlineColor: const WidgetStatePropertyAll(Colors.white),
+        ),
         snackBarTheme: SnackBarThemeData(
           backgroundColor: ink, behavior: SnackBarBehavior.floating,
           insetPadding: const EdgeInsets.fromLTRB(20, 0, 20, 96),
@@ -146,11 +205,20 @@ class CoupleApp extends StatelessWidget {
         );
       },
       navigatorKey: navKey,
+      scrollBehavior: const _AimelyScrollBehavior(),
       home: const Shell(),
         );
       },
     );
   }
+}
+
+/// 全局滚动手感: iOS 式回弹, 列表到头有弹性而不是硬停
+class _AimelyScrollBehavior extends MaterialScrollBehavior {
+  const _AimelyScrollBehavior();
+  @override
+  ScrollPhysics getScrollPhysics(BuildContext context) =>
+      const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics());
 }
 
 /// 全局状态（本地持久化；双人同步需接后端，见「我的」页说明）
@@ -263,7 +331,10 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   final Set<String> deletedGeofenceIds = {};
   final Map<String, bool> _geofenceInside = {};
   int partnerTypingAt = 0;
-  int partnerReadAt = 0;
+  int partnerReadAt = 0; // 对方读到我消息的时刻
+  int partnerReadUpToTs = 0; // 对方已读到我哪条消息(消息 ts), 实时已读判定
+  int _lastReadSentUpTo = 0;
+  String partnerCoupleTitle = '';
   String partnerScreenB64 = '';
   int _offlineNotifiedFor = 0;
   int _lastUsageSyncAt = 0;
@@ -382,7 +453,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     '自动报备': '打开 App、WiFi、电量、步数、天气',
     '手机状态': '打开/关闭手机、使用时长、休眠与夜深提醒',
     'App使用统计': '当日用过的 App、次数、时长与活动时间线',
-    '通话记录': '去电/来电记录（号码只显示后4位）',
+    '通话记录': '去电/来电记录（有备注显示备注名+尾号，无备注显示全部号码；双方同意+Plus才同步）',
     '远程锁屏': '对方可一键锁定你的手机屏幕',
     '实时截屏': '对方可截取你当前手机屏幕',
     '录音播报': '对方按住录的语音在你手机上自动播放',
@@ -390,6 +461,12 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   final Map<String, bool> partnerConsent = {
     for (final k in consentKeys) k: false,
   };
+  // 敏感功能 Aimely Plus 专属: 双方同意之外还要会员生效, 服务端同样校验;
+  // 基础定位/自动报备/手机状态免费, 不挡新用户。
+  static const memberConsentKeys = {
+    'App使用统计', '通话记录', '远程锁屏', '实时截屏', '录音播报',
+  };
+  bool consentNeedsMember(String k) => memberConsentKeys.contains(k);
   int unreadChat = 0; // 未读聊天数, 消息 tab 红点
   int shellTab = 0; // 当前底部 tab, 消息页时新消息不算未读
   final Set<String> seenMids = {}; // 已处理可靠消息 id, 防双通道/保留重投重复
@@ -542,11 +619,15 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     return false;
   }
   bool consentEffective(String k) =>
-      bound && (toggles[k] ?? false) && (partnerConsent[k] ?? false);
+      bound && (toggles[k] ?? false) && (partnerConsent[k] ?? false) &&
+      (!consentNeedsMember(k) || isMember);
   String consentLabel(String k) {
     if (!bound) return pendingBind ? '等待绑定确认后生效' : '未绑定，绑定后双方同意才生效';
     final mine = toggles[k] ?? false;
     final theirs = partnerConsent[k] ?? false;
+    if (mine && theirs && consentNeedsMember(k) && !isMember) {
+      return '双方已同意 · Aimely Plus 生效后可用';
+    }
     if (mine && theirs) return '双方已同意 · 已生效';
     if (mine) return '我已同意 · 等对方同意';
     if (theirs) return '对方已同意 · 等我同意';
@@ -555,6 +636,14 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
 
   /// 开/关我的同意: 开启时发请求给对方弹窗确认, 关闭立即失效并同步
   void setConsent(String k, bool v) {
+    if (v && consentNeedsMember(k) && !isMember) {
+      final ctx = navKey.currentContext;
+      if (ctx != null) {
+        toast(ctx, '「$k」是 Aimely Plus 专属，开通后两个人一起生效');
+        push(ctx, const MemberPage());
+      }
+      return;
+    }
     _consentLocalSet = true;
     toggles[k] = v;
     syncConsentServer(push: true);
@@ -695,6 +784,118 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   int points = 0;
   int makeupCards = 0;
   int lotteryTickets = 0; // 30积分兑换/任务发放的抽奖次数, 抽奖时优先使用
+  int lotteryDrawsToday = 0;
+  int lotteryExchangesToday = 0;
+  int doubleCards = 0; // 双倍积分卡, 次日签到自动消耗
+  String coupleTitle = ''; // 抽奖成就徽章名(服务端库存字段沿用 title)
+  int coupleTitleLevel = 0;
+  String equippedTitleId = ''; // 旧佩戴字段保留兼容, 成就系统不再佩戴
+  static const coupleTitles = ['心动收藏家','甜蜜搭档','心有灵犀','形影不离','天生一对','白头偕老'];
+  final Set<String> seenAchievements = {};
+  bool _achievementsSeeded = false;
+  bool _achievementDialogShowing = false;
+  bool _achievementCheckQueued = false;
+  // 成就进度: (当前, 目标, 单位), 全部按真实数据算, 不造假
+  (int,int,String) achievementProgress(CoupleTitleDef t) => switch (t.id) {
+    'checkin7' => (coupleStreak, 7, '天'),
+    'checkin30' => (coupleStreak, 30, '天'),
+    'checkin100' => (coupleStreak, 100, '天'),
+    'checkin365' => (coupleStreak, 365, '天'),
+    'chat' => (timeline.where((e) => !e.isReport).length, 100, '条'),
+    'watch' => (claimedTasks.any((e) => e.startsWith('weekend-watch-')) ? 1 : 0, 1, '次'),
+    'guardian' => (consentEffective('定位共享') ? 1 : 0, 1, '项'),
+    'album' => (album.length, 20, '张'),
+    'todo' => (todoDone.length, 20, '件'),
+    'diary' => (diary.length, 10, '篇'),
+    'wish' => (wishes.length, 10, '个'),
+    'days100' => (days, 100, '天'),
+    'luck1' => (coupleTitleLevel, 1, '级'),
+    'luck2' => (coupleTitleLevel, 3, '级'),
+    'luck3' => (coupleTitleLevel, 5, '级'),
+    'luck4' => (coupleTitleLevel, 6, '级'),
+    'plus1' => (isMember ? 1 : 0, 1, '项'),
+    'plus2' => (isMember && memberPlan == 'year' ? 1 : 0, 1, '项'),
+    'plus3' => (isMember && memberPlan == 'quarter' ? 1 : 0, 1, '项'),
+    'plus4' => (isMember && memberPlan == 'month' ? 1 : 0, 1, '项'),
+    _ => (0, 1, '项'),
+  };
+  bool titleUnlocked(CoupleTitleDef t) {
+    final pr = achievementProgress(t);
+    return pr.$1 >= pr.$2;
+  }
+  bool achievementUnlocked(CoupleTitleDef t) => titleUnlocked(t);
+  int get unlockedAchievementCount =>
+      coupleTitleCatalog.where(titleUnlocked).length;
+  String get coupleTitleLabel => coupleTitle.isEmpty
+      ? '' : '$coupleTitle Lv.$coupleTitleLevel';
+  // 新解锁成就弹窗: 老用户升级时已解锁的先静默标记, 之后新解锁才弹,
+  // 一次只弹一个, 关掉再弹下一个, 不刷屏。
+  void scheduleAchievementCheck() {
+    if (!_achievementsSeeded || _achievementCheckQueued) return;
+    _achievementCheckQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _achievementCheckQueued = false;
+      _showNextAchievementUnlock();
+    });
+  }
+  Future<void> _showNextAchievementUnlock() async {
+    if (_achievementDialogShowing) return;
+    final ctx = navKey.currentContext;
+    if (ctx == null || !loaded) return;
+    CoupleTitleDef? next;
+    for (final t in coupleTitleCatalog) {
+      if (titleUnlocked(t) && !seenAchievements.contains(t.id)) { next = t; break; }
+    }
+    if (next == null) return;
+    final def = next;
+    seenAchievements.add(def.id);
+    _achievementDialogShowing = true;
+    await save();
+    if (!ctx.mounted) { _achievementDialogShowing = false; return; }
+    HapticFeedback.heavyImpact();
+    await showDialog<void>(
+      context: ctx,
+      builder: (dctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28),
+            side: const BorderSide(color: Colors.white, width: 2)),
+        title: const Text('成就解锁', textAlign: TextAlign.center),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          Transform.rotate(angle: -0.04,
+              child: StickerIcon(def.icon, size: 84)),
+          const SizedBox(height: 10),
+          Text(def.name, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: ink)),
+          const SizedBox(height: 6),
+          Text('${def.category} · ${def.unlock}',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: subInk, height: 1.5)),
+          const SizedBox(height: 8),
+          Text('已解锁 $unlockedAchievementCount / ${coupleTitleCatalog.length}',
+              style: TextStyle(color: pink, fontWeight: FontWeight.w900)),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dctx),
+              child: const Text('太棒了')),
+          TextButton(
+              onPressed: () {
+                Navigator.pop(dctx);
+                final c = navKey.currentContext;
+                if (c != null) push(c, const AchievementsPage());
+              },
+              child: const Text('看成就图鉴')),
+        ],
+      ),
+    );
+    _achievementDialogShowing = false;
+    scheduleAchievementCheck();
+  }
+  DateTime? themeTrialUntil; // 主题体验到期
+  DateTime? frameTrialUntil; // 相框体验到期
+  bool get themeTrialActive =>
+      themeTrialUntil != null && themeTrialUntil!.isAfter(DateTime.now());
+  bool get frameTrialActive =>
+      frameTrialUntil != null && frameTrialUntil!.isAfter(DateTime.now());
+  bool get canUseExclusiveTheme => isMember || themeTrialActive;
+  bool get canUseExclusiveFrame => isMember || frameTrialActive;
   int monthCardQuals = 0; // 历史字段, 保留兼容旧数据
   String memberPlan = ''; // ''=普通用户; month/quarter/year
   DateTime? memberUntil;
@@ -979,6 +1180,31 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         _grantMemberDays(3);
         msg = '抽中 Aimely Plus 3天，已开通，两个人一起生效';
         break;
+      case 11:
+        _grantMemberDays(7);
+        msg = '抽中 Aimely Plus 7天，已开通，两个人一起生效';
+        break;
+      case 4:
+        themeTrialUntil = DateTime.now().add(const Duration(days: 3));
+        msg = '抽中专属主题体验3天，去主题页选一个喜欢的吧';
+        break;
+      case 7:
+        frameTrialUntil = DateTime.now().add(const Duration(days: 3));
+        msg = '抽中专属相框体验3天，去相册看看效果吧';
+        break;
+      case 8:
+        doubleCards += 1;
+        msg = '抽中双倍积分卡，明天签到积分翻倍（现有 $doubleCards 张）';
+        break;
+      case 9:
+        coupleTitleLevel = (coupleTitleLevel + 1).clamp(1, coupleTitles.length);
+        coupleTitle = coupleTitles[coupleTitleLevel - 1];
+        msg = '抽中成就徽章「$coupleTitle Lv.$coupleTitleLevel」，去我的页成就图鉴看进度';
+        break;
+      case 10:
+        lotteryTickets += 1;
+        msg = '抽中抽奖次数1次，已到账（现有 $lotteryTickets 次）';
+        break;
       case 1:
         makeupCards += 1;
         msg = '抽中补签卡1张，已到账（现有 $makeupCards 张）';
@@ -991,13 +1217,8 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         points += 20;
         msg = '抽中积分20，已到账（现有 $points 积分）';
         break;
-      case 4:
-        points += 50;
-        msg = '抽中积分50，已到账（现有 $points 积分）';
-        break;
-      case 7:
-        points += 100;
-        msg = '抽中积分100，已到账（现有 $points 积分）';
+      case 3:
+        msg = '差一点点就中啦，好运正在路上，明天打卡攒够积分再来试试';
         break;
       default:
         msg = '差一点点就中啦，好运正在路上，明天打卡攒够积分再来试试';
@@ -1238,6 +1459,14 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       partnerConsent['录音播报'] = true;
     }
     unreadChat = p.getInt('unreadChat') ?? 0;
+    partnerReadUpToTs = p.getInt('partnerReadUpToTs') ?? 0;
+    partnerReadAt = p.getInt('partnerReadAt') ?? 0;
+    coupleTitle = p.getString('coupleTitle') ?? '';
+    coupleTitleLevel = p.getInt('coupleTitleLevel') ?? 0;
+    partnerCoupleTitle = p.getString('partnerCoupleTitle') ?? '';
+    equippedTitleId = p.getString('equippedTitleId') ?? '';
+    seenAchievements.addAll(p.getStringList('seenAchievements') ?? []);
+    _achievementsSeeded = p.getBool('achievementsSeeded') ?? false;
     _syncCursor = p.getInt('syncCursor') ?? 0;
     _syncCursorInit = p.getBool('syncCursorInit') ?? false;
     // 历史消息看不到自愈: 本地时间线为空但游标已推进时回退重拉近7天,
@@ -1279,6 +1508,13 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
           .whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
     } catch (_) {}
     loaded = true;
+    if (!_achievementsSeeded) {
+      // 升级迁移: 已解锁成就静默入图鉴, 不连环弹窗
+      seenAchievements.addAll(
+          coupleTitleCatalog.where(titleUnlocked).map((e) => e.id));
+      _achievementsSeeded = true;
+      save();
+    }
     refreshReminders();
     notifyListeners();
     _initAuth();
@@ -1374,6 +1610,14 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       await p.setBool('pc_$k', partnerConsent[k] ?? false);
     }
     await p.setInt('unreadChat', unreadChat);
+    await p.setInt('partnerReadUpToTs', partnerReadUpToTs);
+    await p.setInt('partnerReadAt', partnerReadAt);
+    await p.setString('coupleTitle', coupleTitle);
+    await p.setInt('coupleTitleLevel', coupleTitleLevel);
+    await p.setString('partnerCoupleTitle', partnerCoupleTitle);
+    await p.setString('equippedTitleId', equippedTitleId);
+    await p.setStringList('seenAchievements', seenAchievements.toList());
+    await p.setBool('achievementsSeeded', _achievementsSeeded);
     await p.setInt('syncCursor', _syncCursor);
     await p.setBool('syncCursorInit', _syncCursorInit);
     await p.setBool('syncRewindV1528', true);
@@ -1399,6 +1643,33 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
 
   /// 退出登录: 清掉本机全部账号/情侣数据, 换账号不串资料。
   /// 服务端资料(账号 metadata/积分/会员)不动, 重新登录自动恢复。
+  Future<String> deleteMyData() async {
+    final sb = _sb;
+    if (sb == null || sb.auth.currentUser == null) return '先登录再删除';
+    try {
+      await sb.rpc('delete_my_data');
+      partnerUsage = {}; partnerCalls = [];
+      for (final k in consentKeys) { toggles[k] = false; partnerConsent[k] = false; }
+      geofences.clear();
+      notifyListeners(); save();
+      return '共享数据已删除，敏感共享已全部关闭';
+    } catch (e) {
+      return _serverErr(e);
+    }
+  }
+
+  Future<String> deleteMyAccount() async {
+    final sb = _sb;
+    if (sb == null || sb.auth.currentUser == null) return '先登录再注销';
+    try {
+      await sb.rpc('delete_my_account');
+    } catch (e) {
+      return _serverErr(e);
+    }
+    await signOutAndClear();
+    return '账号已注销';
+  }
+
   Future<void> signOutAndClear() async {
     try { await _sb?.auth.signOut(); } catch (_) {}
     _accountSyncTimer?.cancel();
@@ -1422,6 +1693,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     _syncCursor = 0; _syncCursorInit = false; dbSyncOk = false;
     timeline.clear(); checked.clear();
     points = 0; makeupCards = 0; lotteryTickets = 0; monthCardQuals = 0;
+    doubleCards = 0; coupleTitle = ''; coupleTitleLevel = 0; equippedTitleId = ''; partnerCoupleTitle = ''; seenAchievements.clear(); partnerReadUpToTs = 0; partnerReadAt = 0; themeTrialUntil = null; frameTrialUntil = null;
     memberPlan = ''; memberUntil = null;
     myCheckins.clear(); partnerCheckins.clear();
     claimedMilestones.clear(); claimedTasks.clear();
@@ -1658,6 +1930,11 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     if (m.contains('POINTS_NOT_ENOUGH')) return '积分不够';
     if (m.contains('ACCOUNT_BANNED')) return '账号已被封禁，可在封禁页提交申诉';
     if (m.contains('NOT_LOGGED_IN')) return '先登录再操作';
+    if (m.contains('MEMBER_REQUIRED')) return '这是 Aimely Plus 专属，开通后两个人一起生效';
+    if (m.contains('CONSENT_REQUIRED')) return '双方都同意这个权限后才能用';
+    if (m.contains('LOTTERY_DAILY_LIMIT')) return '今天抽奖次数用完啦，明天再来';
+    if (m.contains('LOTTERY_EXCHANGE_DAILY_LIMIT')) return '今天用积分换抽奖次数已达上限，明天再换';
+    if (m.contains('ALREADY_DRAWN')) return '这次抽奖已处理，别重复点啦';
     return '服务暂时不可用，稍后再试';
   }
 
@@ -1674,6 +1951,24 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     setInt('points', points, (v) => points = v);
     setInt('makeupCards', makeupCards, (v) => makeupCards = v);
     setInt('lotteryTickets', lotteryTickets, (v) => lotteryTickets = v);
+    setInt('lotteryDrawsToday', lotteryDrawsToday, (v) => lotteryDrawsToday = v);
+    setInt('lotteryExchangesToday', lotteryExchangesToday,
+        (v) => lotteryExchangesToday = v);
+    if (data['lotteryInventory'] is Map) {
+      final inv = Map<String, dynamic>.from(data['lotteryInventory'] as Map);
+      final dc = (inv['doubleCards'] as num?)?.toInt() ?? 0;
+      if (dc != doubleCards) { doubleCards = dc; changed = true; }
+      final title = '${inv['title'] ?? ''}';
+      if (title != coupleTitle) { coupleTitle = title; changed = true; }
+      final tl = (inv['titleLevel'] as num?)?.toInt() ?? (title.isEmpty ? 0 : 1);
+      if (tl != coupleTitleLevel) { coupleTitleLevel = tl; changed = true; }
+      final eq = '${inv['equippedTitleId'] ?? ''}';
+      if (eq.isNotEmpty && eq != equippedTitleId) { equippedTitleId = eq; changed = true; }
+      final tt = DateTime.tryParse('${inv['themeTrialUntil'] ?? ''}');
+      if (tt != themeTrialUntil) { themeTrialUntil = tt; changed = true; }
+      final ft = DateTime.tryParse('${inv['frameTrialUntil'] ?? ''}');
+      if (ft != frameTrialUntil) { frameTrialUntil = ft; changed = true; }
+    }
     final plan = data['memberPlan'] as String?;
     final until = DateTime.tryParse('${data['memberUntil'] ?? ''}');
     if (data.containsKey('memberUntil') && until == null &&
@@ -1693,21 +1988,22 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     }
     // 会员权益真执行: 过期/无会员时专属主题与相框自动回收,
     // 不能靠本地残留继续用 (旧版只在选择时拦截, 过期后一直生效)
-    if (!isMember) {
+    if (!canUseExclusiveTheme) {
       if (themeName != '奶油粉') {
         themeName = '奶油粉';
         AimelyPalette.apply(
             accent: themeAccent, bg: appBg, official: true);
         changed = true;
       }
-      if (albumFrame != '无相框') {
-        albumFrame = '无相框';
-        changed = true;
-      }
+    }
+    if (!canUseExclusiveFrame && albumFrame != '无相框') {
+      albumFrame = '无相框';
+      changed = true;
     }
     if (changed) {
       notifyListeners();
       save();
+      scheduleAchievementCheck();
     }
     return changed;
   }
@@ -2200,10 +2496,12 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   void sendChat(String text) {
     final t = text.trim();
     if (t.isEmpty || !bound) return;
-    timeline.add(ChatItem(t, mine: true, time: _hhmm(DateTime.now())));
+    final ts = DateTime.now().millisecondsSinceEpoch;
+    final mid = 'chat-$ts-${timeline.length}';
+    timeline.add(ChatItem(t, mine: true, time: _hhmm(DateTime.now()), mid: mid, ts: ts));
     notifyListeners();
     save();
-    SyncService.I.publishChat(t);
+    SyncService.I.publishChat(t, mid: mid, ts: ts);
   }
 
   /// 身份/称呼变更后经情侣码同步给对方
@@ -2407,6 +2705,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
           'truthQ': truthMyQ, 'truthAnswerQ': truthTaQ,
           'truthAnswer': truthMyA,
           'device': consentEffective('手机状态') ? myDeviceState : const {},
+          'coupleTitle': '', // 成就不再佩戴同步
         };
     SyncService.I.onConn = (ok) {
       syncConnected = ok;
@@ -2597,6 +2896,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         }
         _applyMoodLine(m, displayName);
         _applyGameState(m, displayName);
+        if (m['coupleTitle'] is String) partnerCoupleTitle = m['coupleTitle'] as String;
         if (m['device'] is Map) {
           partnerDeviceState = Map<String, dynamic>.from(m['device'] as Map);
         }
@@ -2680,7 +2980,8 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
              (e.mid.isEmpty && e.text == t && e.time == ctime)));
         if (t.isNotEmpty && !shown) {
           _seenMid(cmid);
-          timeline.add(ChatItem(t, mine: false, time: ctime, mid: cmid));
+          timeline.add(ChatItem(t, mine: false, time: ctime, mid: cmid, ts: cts));
+          if (shellTab == 1) sendReadReceipt();
           save();
           try { _notifyChat(t); } catch (_) {}
         }
@@ -2930,8 +3231,11 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         partnerTypingAt = DateTime.now().millisecondsSinceEpoch;
         break;
       case 'read_receipt':
+        final upTo = (m['readUpToTs'] as num?)?.toInt() ?? 0;
+        if (upTo > partnerReadUpToTs) partnerReadUpToTs = upTo;
         partnerReadAt = (m['readAt'] as num?)?.toInt() ??
             DateTime.now().millisecondsSinceEpoch;
+        save();
         break;
       case 'bubble_state':
       case 'emoji_bomb':
@@ -3247,13 +3551,14 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       if (consentEffective('App使用统计')) {
         final usage = await DeviceBridge.usageStats(0);
         if (usage.isNotEmpty) {
-          SyncService.I.publish({'type': 'usage_stats', 'usage': usage});
+          SyncService.I.publishOwnOnly({'type': 'usage_stats', 'usage': usage});
         }
       }
       if (consentEffective('通话记录')) {
         final calls = await DeviceBridge.callLogs();
         if (calls.isNotEmpty) {
-          SyncService.I.publish({'type': 'call_log', 'calls': calls});
+          // 通话含完整号码: 只走自有服务器通道(服务端校验双方同意+Plus), 不经公开 MQTT
+          SyncService.I.publishOwnOnly({'type': 'call_log', 'calls': calls});
           final latest = calls.first;
           final at = (latest['at'] as num?)?.toInt() ?? 0;
           if (at > 0 && nowMs - at < 3600000) {
@@ -3278,6 +3583,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _checkGeofences({bool announceInitial = false}) {
+    if (!isMember) return; // 定位提醒 Aimely Plus 专属, 过期自动停用
     if (myLat == null || myLng == null) return;
     for (final g in geofences) {
       if (g['enabled'] == false) continue;
@@ -3321,6 +3627,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
 
   /// 添加定位提醒: 用缓存位置秒加, 服务端登记后台跑, 不等定位刷新
   String? addGeofenceHere(String name, double radius) {
+    if (!isMember) return '定位提醒是 Aimely Plus 专属，开通后两个人一起生效';
     if (myLat == null || myLng == null) return null;
     final place = <String, dynamic>{
       'id': 'g${DateTime.now().millisecondsSinceEpoch}',
@@ -3374,6 +3681,23 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> sendCommand(String command,
       {String text = '', String data = '', int durMs = 0}) async {
+    // 敏感命令先过会员+双方同意门, 不满足不发任何通道 (服务端再校验一遍)
+    final consentKey = switch (command) {
+      'lock' => '远程锁屏',
+      'screenshot' => '实时截屏',
+      'voice' => '录音播报',
+      _ => '',
+    };
+    if (consentKey.isNotEmpty && !consentEffective(consentKey)) {
+      final ctx = navKey.currentContext;
+      if (ctx != null) {
+        toast(ctx, isMember
+            ? '双方都同意「$consentKey」后才能用'
+            : '「$consentKey」是 Aimely Plus 专属，开通后两个人一起生效');
+        if (!isMember) push(ctx, const MemberPage());
+      }
+      return;
+    }
     SyncService.I.publishReliable({
       'type': 'command',
       'command': command,
@@ -3470,11 +3794,20 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     SyncService.I.publish({'type': 'typing'});
   }
 
+  /// 实时已读: 只在消息页真正看到对方消息时回执, 带已读到的消息 ts;
+  /// 对方据此判定最后一条我的消息已读/未读, 不再是固定装饰。
   void sendReadReceipt() {
     if (!bound) return;
+    var upTo = 0;
+    for (final e in timeline) {
+      if (!e.mine && !e.isReport && e.ts > upTo) upTo = e.ts;
+    }
+    if (upTo <= 0 || upTo <= _lastReadSentUpTo) return;
+    _lastReadSentUpTo = upTo;
     SyncService.I.publish({
       'type': 'read_receipt',
       'readAt': DateTime.now().millisecondsSinceEpoch,
+      'readUpToTs': upTo,
     });
   }
 
@@ -3705,7 +4038,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   /// 切主题: 立刻写全局调色板+通知重绘, 不用杀后台重进;
   /// 官方奶油粉免费, 任何时候都能切回。
   void setTheme(String name) {
-    if (name != '奶油粉' && !isMember) name = '奶油粉';
+    if (name != '奶油粉' && !canUseExclusiveTheme) name = '奶油粉';
     themeName = name;
     AimelyPalette.apply(accent: themeAccent, bg: appBg,
         official: name == '奶油粉');
@@ -3714,7 +4047,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void setAlbumFrame(String frame) {
-    if (frame != '无相框' && !isMember) frame = '无相框';
+    if (frame != '无相框' && !canUseExclusiveFrame) frame = '无相框';
     albumFrame = frame;
     notifyListeners();
     save();
@@ -3724,15 +4057,16 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
 class ChatItem {
   const ChatItem(this.text,
       {required this.mine, required this.time, this.isReport = false,
-      this.mid = ''});
+      this.mid = '', this.ts = 0});
   final String text;
   final bool mine;
   final String time;
   final bool isReport;
   final String mid;
+  final int ts; // 发送时刻(ms), 已读判定用; 旧消息为 0 不显示已读状态
   Map<String, dynamic> toJson() => {
         'text': text, 'mine': mine, 'time': time,
-        'isReport': isReport, 'mid': mid,
+        'isReport': isReport, 'mid': mid, 'ts': ts,
       };
   factory ChatItem.fromJson(Map<String, dynamic> j) => ChatItem(
         j['text'] as String? ?? '',
@@ -3740,6 +4074,7 @@ class ChatItem {
         time: j['time'] as String? ?? '',
         isReport: j['isReport'] == true,
         mid: j['mid'] as String? ?? '',
+        ts: (j['ts'] as num?)?.toInt() ?? 0,
       );
 }
 
@@ -3928,6 +4263,7 @@ class Shell extends StatefulWidget {
 
 class _ShellState extends State<Shell> with WidgetsBindingObserver {
   int tab = 0;
+  int _prevTab = 0;
   bool _loginSkipped = false; // 首次流程点了暂不登录, 本次先填资料逛逛
 
   @override
@@ -4024,16 +4360,22 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         child: AnimatedSwitcher(
           duration: const Duration(milliseconds: 320),
           switchInCurve: Curves.easeOutCubic,
-          transitionBuilder: (child, anim) => FadeTransition(
-            opacity: anim,
-            child: SlideTransition(
-              position: Tween(
-                begin: const Offset(0.04, 0),
-                end: Offset.zero,
-              ).animate(anim),
-              child: child,
-            ),
-          ),
+          transitionBuilder: (child, anim) {
+            final dir = tab >= _prevTab ? 1.0 : -1.0;
+            return FadeTransition(
+              opacity: anim,
+              child: SlideTransition(
+                position: Tween(
+                  begin: Offset(0.055 * dir, 0),
+                  end: Offset.zero,
+                ).animate(CurvedAnimation(parent: anim, curve: Curves.easeOutCubic)),
+                child: ScaleTransition(
+                  scale: Tween(begin: 0.985, end: 1.0).animate(anim),
+                  child: child,
+                ),
+              ),
+            );
+          },
           child: KeyedSubtree(key: ValueKey('$tab-${Store.I.themeName}'), child: pages[tab]),
         ),
         ),
@@ -4041,7 +4383,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       bottomNavigationBar: _CapsuleNav(
         index: tab,
         onTap: (i) => setState(() {
+          _prevTab = tab;
           tab = i;
+          HapticFeedback.selectionClick();
           Store.I.shellTab = i;
           if (i == 1 && Store.I.unreadChat > 0) {
             Store.I.unreadChat = 0;
@@ -4086,7 +4430,12 @@ class _CapsuleNav extends StatelessWidget {
           children: [
             for (var i = 0; i < items.length; i++)
               Expanded(
-                child: GestureDetector(
+                child: Semantics(
+                  button: true,
+                  selected: index == i,
+                  label: items[i].$2,
+                  child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
                   onTap: () => onTap(i),
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 220),
@@ -4168,6 +4517,7 @@ class _CapsuleNav extends StatelessWidget {
                       ],
                     ),
                   ),
+                  ),
                 ),
               ),
           ],
@@ -4179,7 +4529,16 @@ class _CapsuleNav extends StatelessWidget {
 
 // ---------- 通用小件 ----------
 
-Widget pageTitle(String title, [String? sub]) => Align(
+Widget pageTitle(String title, [String? sub]) => TweenAnimationBuilder<double>(
+  key: ValueKey('title-$title'),
+  tween: Tween(begin: 0, end: 1),
+  duration: const Duration(milliseconds: 420),
+  curve: Curves.easeOutCubic,
+  builder: (_, t, child) => Opacity(
+    opacity: t,
+    child: Transform.translate(offset: Offset(0, 10 * (1 - t)), child: child),
+  ),
+  child: Align(
   alignment: Alignment.centerLeft,
   child: Padding(
   padding: const EdgeInsets.fromLTRB(20, 14, 20, 6),
@@ -4198,7 +4557,7 @@ Widget pageTitle(String title, [String? sub]) => Align(
             ),
           ),
           const SizedBox(width: 8),
-          const StickerIcon('heart', size: 30, bare: true),
+          const StickerIcon('heart', size: 38, bare: true),
         ],
       ),
       if (sub != null)
@@ -4207,6 +4566,7 @@ Widget pageTitle(String title, [String? sub]) => Align(
           child: Text(sub, style: TextStyle(color: subInk, fontSize: 13)),
         ),
     ],
+  ),
   ),
   ),
 );
@@ -4219,12 +4579,23 @@ Widget iconTile(IconData icon, Color bg, Color fg, [double size = 44]) =>
     StickerIcon(stickerKindFor(icon), size: size + 14);
 
 void toast(BuildContext context, String msg) {
-  ScaffoldMessenger.of(context).showSnackBar(
+  final messenger = ScaffoldMessenger.of(context);
+  messenger.hideCurrentSnackBar();
+  messenger.showSnackBar(
     SnackBar(
-      content: Text(msg),
+      content: Row(children: [
+        const StickerIcon('heart', size: 24, bare: true),
+        const SizedBox(width: 10),
+        Expanded(child: Text(msg, style: const TextStyle(height: 1.4))),
+      ]),
       behavior: SnackBarBehavior.floating,
       backgroundColor: ink,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      margin: const EdgeInsets.fromLTRB(20, 0, 20, 96),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(22),
+          side: const BorderSide(color: Colors.white, width: 1.5)),
       duration: const Duration(seconds: 2),
     ),
   );
@@ -4299,7 +4670,8 @@ Future<void> callPartner(BuildContext context) async {
 void push(BuildContext context, Widget page) {
   Navigator.of(context).push(
     PageRouteBuilder(
-      transitionDuration: const Duration(milliseconds: 340),
+      transitionDuration: const Duration(milliseconds: 360),
+      reverseTransitionDuration: const Duration(milliseconds: 280),
       pageBuilder: (_, _, _) => ListenableBuilder(
         listenable: Store.I,
         // key 带主题名: 换主题时整页重挂吃新配色, 否则 const page
@@ -4307,12 +4679,18 @@ void push(BuildContext context, Widget page) {
         builder: (_, _) =>
             KeyedSubtree(key: ValueKey(Store.I.themeName), child: page),
       ),
-      transitionsBuilder: (_, anim, _, child) => SlideTransition(
-        position: Tween(
-          begin: const Offset(1, 0),
-          end: Offset.zero,
-        ).animate(CurvedAnimation(parent: anim, curve: Curves.easeOutCubic)),
-        child: child,
+      transitionsBuilder: (_, anim, _, child) => FadeTransition(
+        opacity: Tween(begin: 0.35, end: 1.0).animate(anim),
+        child: SlideTransition(
+          position: Tween(
+            begin: const Offset(0.14, 0),
+            end: Offset.zero,
+          ).animate(CurvedAnimation(parent: anim, curve: Curves.easeOutCubic)),
+          child: ScaleTransition(
+            scale: Tween(begin: 0.985, end: 1.0).animate(anim),
+            child: child,
+          ),
+        ),
       ),
     ),
   );
@@ -4332,12 +4710,23 @@ class SubPage extends StatelessWidget {
         elevation: 0,
         foregroundColor: ink,
         leading: Builder(
-          builder: (ctx) => GestureDetector(
-            onTap: () => Navigator.of(ctx).maybePop(),
-            child: const Center(
-              child: RotatedBox(
-                quarterTurns: 2,
-                child: StickerIcon('chevron', size: 30, bare: true),
+          builder: (ctx) => Semantics(
+            button: true,
+            label: '返回',
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                HapticFeedback.selectionClick();
+                Navigator.of(ctx).maybePop();
+              },
+              child: const SizedBox(
+                width: 48, height: 48,
+                child: Center(
+                  child: RotatedBox(
+                    quarterTurns: 2,
+                    child: StickerIcon('chevron', size: 30, bare: true),
+                  ),
+                ),
               ),
             ),
           ),
@@ -4352,8 +4741,15 @@ class SubPage extends StatelessWidget {
           ],
         ),
       ),
-      extendBodyBehindAppBar: false,
-      body: CuteBackground(child: SafeArea(child: child)),
+      extendBodyBehindAppBar: true,
+      body: CuteBackground(
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.only(top: kToolbarHeight),
+            child: child,
+          ),
+        ),
+      ),
     );
   }
 }
@@ -4680,7 +5076,7 @@ class HomePage extends StatelessWidget {
                                 name: s.bound && s.ta.isNotEmpty
                                     ? s.ta
                                     : '?',
-                                imageBytes: s.partnerAvatarBytes),
+                                imageBytes: s.partnerAvatarBytes, online: s.bound && s.partnerOnline),
                             const SizedBox(width: 12),
                             Expanded(
                               child: Column(
@@ -4907,6 +5303,11 @@ class ReportPage extends StatefulWidget {
 class _ReportPageState extends State<ReportPage> {
   final _ctrl = TextEditingController();
   final _scroll = ScrollController();
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => Store.I.sendReadReceipt());
+  }
 
   @override
   void dispose() {
@@ -4961,8 +5362,18 @@ class _ReportPageState extends State<ReportPage> {
     );
   }
 
-  Widget _bubble(ChatItem b) {
-    return Align(
+  Widget _bubble(ChatItem b, {bool showRead = false}) {
+    final s = Store.I;
+    final read = b.ts > 0 && s.partnerReadUpToTs >= b.ts;
+    final readLabel = !showRead || b.ts <= 0
+        ? ''
+        : read
+            ? 'Ta 已读 ${Store._hhmm(DateTime.fromMillisecondsSinceEpoch(s.partnerReadAt > 0 ? s.partnerReadAt : b.ts))}'
+            : (s.partnerOnline ? 'Ta 未读' : 'Ta 未读 · 对方不在线');
+    return Column(
+      crossAxisAlignment: b.mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+      children: [
+      Align(
       alignment: b.mine ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
         margin: const EdgeInsets.only(bottom: 10),
@@ -5012,6 +5423,15 @@ class _ReportPageState extends State<ReportPage> {
           ],
         ),
       ),
+      ),
+      if (readLabel.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(right: 6, bottom: 8),
+          child: Text(readLabel,
+              style: TextStyle(color: read ? pink : subInk, fontSize: 11,
+                  fontWeight: read ? FontWeight.w800 : FontWeight.normal)),
+        ),
+      ],
     );
   }
 
@@ -5022,6 +5442,8 @@ class _ReportPageState extends State<ReportPage> {
       builder: (context, _) {
         final s = Store.I;
         final items = s.timeline;
+        final lastMineTs = items.where((e) => e.mine && !e.isReport && e.ts > 0)
+            .fold<int>(0, (a, e) => e.ts > a ? e.ts : a);
         return Column(
           children: [
             pageTitle(
@@ -5039,8 +5461,12 @@ class _ReportPageState extends State<ReportPage> {
                       reverse: true,
                       padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
                       itemCount: items.length,
-                      itemBuilder: (context, i) =>
-                          _bubble(items[items.length - 1 - i]),
+                      itemBuilder: (context, i) {
+                        final item = items[items.length - 1 - i];
+                        return _bubble(item,
+                            showRead: item.mine && !item.isReport &&
+                                item.ts == lastMineTs && lastMineTs > 0);
+                      },
                     ),
             ),
             if (s.bound &&
@@ -5052,15 +5478,6 @@ class _ReportPageState extends State<ReportPage> {
                   alignment: Alignment.centerLeft,
                   child: Text('${s.displayTa} 正在输入…',
                       style: TextStyle(color: subInk, fontSize: 12)),
-                ),
-              ),
-            if (s.bound && s.partnerReadAt > 0)
-              Padding(
-                padding: const EdgeInsets.only(right: 20, bottom: 4),
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  child: Text('Ta 已读',
-                      style: TextStyle(color: subInk, fontSize: 11)),
                 ),
               ),
             Padding(
@@ -5149,8 +5566,8 @@ class DiscoverPage extends StatelessWidget {
                   defaultRoom: s.bound ? s.coupleCode : ''))),
           ('anniversary-$weekKey', '纪念日活动', '设置在一起的日子', 20,
               s.hasStartDay, () => push(context, const AnniversaryPage())),
-          ('lottery-day-$weekKey', '周五抽奖日', '每周五领取50积分免费抽一次', 50,
-              now.weekday == 5, () => push(context, const LotteryPage())),
+          ('lottery-day-$weekKey', '周五抽奖日', '每周五领取50积分，在本页下方转盘抽一次', 50,
+              now.weekday == 5, () {}),
         ];
         return ListView(
           padding: const EdgeInsets.only(bottom: 24),
@@ -5159,6 +5576,19 @@ class DiscoverPage extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Column(children: [
+                clayCard(color: yellowSoft,
+                  onTap: () => push(context, const AchievementsPage()),
+                  child: Row(children: [
+                    const StickerIcon('trophy', size: 52),
+                    const SizedBox(width: 12),
+                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('情侣成就', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
+                      Text('已解锁 ${s.unlockedAchievementCount} / ${coupleTitleCatalog.length}，看看还差哪些',
+                          style: TextStyle(color: subInk, fontSize: 12)),
+                    ])),
+                    const StickerIcon('chevron', size: 26, bare: true),
+                  ])),
+                const SizedBox(height: 14),
                 if (s.showAnnouncements.isNotEmpty) ...[
                   clayCard(color: yellowSoft, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Row(children: [StickerIcon('bell', size: 40), SizedBox(width: 8), Text('官方通知', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink))]),
@@ -6310,7 +6740,7 @@ class _BindPageState extends State<BindPage> {
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: pinkSoft, width: 2),
+                border: Border.all(color: ink.withValues(alpha: 0.55), width: 1.6),
               ),
               child: Text('长按解除绑定',
                   style: TextStyle(
@@ -6701,6 +7131,40 @@ class _BindPageState extends State<BindPage> {
 
 
 // ---------- 全跑通: App使用统计/通话记录 ----------
+
+/// 包名兜底对照 (旧版对方同步过来的包名也翻译成中文名, 不甩英文包名)
+const _knownAppNames = {
+  'com.tencent.mm': '微信', 'com.tencent.mobileqq': 'QQ',
+  'com.ss.android.ugc.aweme': '抖音', 'com.smile.gifmaker': '快手',
+  'com.xingin.xhs': '小红书', 'tv.danmaku.bili': '哔哩哔哩',
+  'com.taobao.taobao': '淘宝', 'com.jingdong.app.mall': '京东',
+  'com.xunmeng.pinduoduo': '拼多多', 'com.eg.android.AlipayGphone': '支付宝',
+  'com.autonavi.minimap': '高德地图', 'com.netease.cloudmusic': '网易云音乐',
+  'com.tencent.qqmusic': 'QQ音乐', 'com.sina.weibo': '微博',
+  'com.zhihu.android': '知乎', 'com.android.settings': '设置',
+  'com.miui.securitycenter': '手机管家', 'com.android.systemui': '系统界面',
+  'com.miui.home': '系统桌面', 'com.xiaofangkuai.couple_space': 'Aimely',
+};
+String _appDisplayName(Map<String, dynamic> a) {
+  final name = '${a['name'] ?? ''}';
+  final pkg = '${a['pkg'] ?? ''}';
+  if (name.isNotEmpty && name != pkg) return name;
+  return _knownAppNames[pkg] ?? _knownAppNames[name] ?? name;
+}
+String _fmtMinutes(num? v) {
+  final m = (v ?? 0).toDouble();
+  if (m < 1) return '不到1分钟';
+  if (m < 60) return '${m.toStringAsFixed(m == m.roundToDouble() ? 0 : 1)} 分钟';
+  final h = m ~/ 60;
+  final rest = (m - h * 60).round();
+  return rest == 0 ? '$h 小时' : '$h 小时 $rest 分钟';
+}
+String _fmtClock(int ms) {
+  if (ms <= 0) return '--:--';
+  final d = DateTime.fromMillisecondsSinceEpoch(ms);
+  return '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+}
+
 class UsageStatsPage extends StatelessWidget {
   const UsageStatsPage({super.key});
   @override
@@ -6719,18 +7183,58 @@ class UsageStatsPage extends StatelessWidget {
               .whereType<Map>()
               .map((e) => Map<String, dynamic>.from(e))
               .toList();
-          final maxMin = apps.fold<int>(
-              1, (a, e) => max(a, (e['minutes'] as num?)?.toInt() ?? 0));
+          final sessions = timeline.where((t) => t['start'] != null).toList();
+          final totalMin = (s.partnerUsage['totalMinutes'] as num?) ??
+              apps.fold<num>(0, (a, e) => a + ((e['minutes'] as num?) ?? 0));
+          final maxMin = apps.fold<double>(
+              1, (a, e) => max(a, ((e['minutes'] as num?) ?? 0).toDouble()));
+          final memberGate = !s.isMember;
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
               Text(
-                s.consentEffective('App使用统计')
-                    ? '${s.displayTa} 当日使用过的 App（真实同步）'
-                    : '双方在双人绑定页同意「App使用统计」并授权使用情况访问后同步',
+                memberGate
+                    ? 'App使用统计与通话记录是 Aimely Plus 专属，双方同意后同步真实数据。'
+                    : s.consentEffective('App使用统计')
+                        ? '${s.displayTa} 当日使用过的 App（真实同步）'
+                        : '双方在双人绑定页同意「App使用统计」并授权使用情况访问后同步',
                 style: TextStyle(color: subInk, height: 1.5),
               ),
+              if (memberGate) ...[
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: CuteButton(
+                    onPressed: () => push(context, const MemberPage()),
+                    icon: 'crown',
+                    child: const Text('开通 Aimely Plus，两个人一起生效'),
+                  ),
+                ),
+              ],
               const SizedBox(height: 12),
+              if (apps.isNotEmpty) ...[
+                Row(children: [
+                  Expanded(child: clayCard(
+                    color: pinkSoft,
+                    child: Column(children: [
+                      Text(_fmtMinutes(totalMin),
+                          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
+                      Text('今日总时长', style: TextStyle(color: subInk, fontSize: 12)),
+                    ]),
+                  )),
+                  const SizedBox(width: 10),
+                  Expanded(child: clayCard(
+                    color: yellowSoft,
+                    child: Column(children: [
+                      Text(_appDisplayName(apps.first),
+                          maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
+                      Text('用得最久', style: TextStyle(color: subInk, fontSize: 12)),
+                    ]),
+                  )),
+                ]),
+                const SizedBox(height: 12),
+              ],
               if (apps.isEmpty)
                 clayCard(child: const Text('还没有收到对方使用统计，等对方打开 App 同步'))
               else
@@ -6746,14 +7250,13 @@ class UsageStatsPage extends StatelessWidget {
                               Row(children: [
                                 Expanded(
                                     child: Text(
-                                        '${a['name']} 使用 ${a['count']} 次')),
-                                Text('${a['minutes']} 分钟',
+                                        '${_appDisplayName(a)} 使用 ${a['count']} 次')),
+                                Text(_fmtMinutes(a['minutes'] as num?),
                                     style: TextStyle(color: subInk)),
                               ]),
                               const SizedBox(height: 4),
                               LinearProgressIndicator(
-                                value: ((a['minutes'] as num?)?.toInt() ?? 0) /
-                                    maxMin,
+                                value: (((a['minutes'] as num?) ?? 0).toDouble()) / maxMin,
                                 minHeight: 8,
                                 borderRadius: BorderRadius.circular(99),
                               ),
@@ -6768,17 +7271,50 @@ class UsageStatsPage extends StatelessWidget {
                   style: TextStyle(
                       fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
               const SizedBox(height: 8),
-              if (timeline.isEmpty)
-                clayCard(child: const Text('暂无活动时间线'))
+              if (sessions.isEmpty)
+                clayCard(child: const Text('暂无活动时间线，对方更新到最新版后按打开时间逐条同步'))
               else
-                for (final t in timeline)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: clayCard(
-                      child: Text(
-                          '${t['hour']}:00  ${((t['apps'] as List? ?? []).whereType<Map>().map((e) => '${e['name']} ${e['minutes']}分钟').join(' · '))}'),
-                    ),
+                clayCard(
+                  child: Column(
+                    children: [
+                      for (var i = 0; i < sessions.length; i++) ...[
+                        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          SizedBox(
+                            width: 52,
+                            child: Text(_fmtClock((sessions[i]['start'] as num?)?.toInt() ?? 0),
+                                style: TextStyle(
+                                    color: subInk, fontWeight: FontWeight.w800)),
+                          ),
+                          Column(children: [
+                            Container(
+                              width: 12, height: 12,
+                              decoration: BoxDecoration(
+                                  color: pink, shape: BoxShape.circle,
+                                  border: Border.all(color: Colors.white, width: 2)),
+                            ),
+                            if (i < sessions.length - 1)
+                              Container(width: 2, height: 34, color: pinkSoft),
+                          ]),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(_appDisplayName(sessions[i]),
+                                    style: TextStyle(
+                                        fontWeight: FontWeight.w900, color: ink)),
+                                Text(
+                                    '${_fmtClock((sessions[i]['start'] as num?)?.toInt() ?? 0)}–${_fmtClock((sessions[i]['end'] as num?)?.toInt() ?? 0)} · ${_fmtMinutes(sessions[i]['minutes'] as num?)}',
+                                    style: TextStyle(color: subInk, fontSize: 12)),
+                                const SizedBox(height: 14),
+                              ],
+                            ),
+                          ),
+                        ]),
+                      ],
+                    ],
                   ),
+                ),
               const SizedBox(height: 14),
               Text('通话记录',
                   style: TextStyle(
@@ -6786,7 +7322,9 @@ class UsageStatsPage extends StatelessWidget {
               const SizedBox(height: 8),
               if (!s.consentEffective('通话记录'))
                 clayCard(
-                    child: const Text('双方同意「通话记录」并授权后同步，号码只显示后4位'))
+                    child: Text(memberGate
+                        ? '通话记录是 Aimely Plus 专属；开通并双方同意后同步，备注名+尾号显示，无备注全部号码'
+                        : '双方同意「通话记录」并授权后同步，备注名+尾号显示，无备注全部号码'))
               else if (s.partnerCalls.isEmpty)
                 clayCard(child: const Text('还没有收到对方通话记录'))
               else
@@ -6794,8 +7332,31 @@ class UsageStatsPage extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
                     child: clayCard(
-                      child: Text(
-                          '${c['type'] == 'outgoing' ? '去电' : c['type'] == 'missed' ? '未接' : '来电'} · ${c['number'] ?? (c['tail'] != null ? '尾号 ${c['tail']}' : '')} · ${c['duration'] ?? 0} 秒'),
+                      child: Row(children: [
+                        const StickerIcon('phone', size: 40, bare: true),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                [
+                                  if ('${c['name'] ?? ''}'.isNotEmpty) '${c['name']}',
+                                  '${c['number'] ?? (c['tail'] != null ? '尾号 ${c['tail']}' : '')}',
+                                ].join(' · '),
+                                style: TextStyle(
+                                    fontWeight: FontWeight.w900, color: ink),
+                              ),
+                              Text(
+                                '${c['type'] == 'outgoing' ? '去电' : c['type'] == 'missed' ? '未接' : c['type'] == 'rejected' ? '拒接' : '来电'}'
+                                '${(c['at'] as num?) != null && (c['at'] as num).toInt() > 0 ? ' · ${_fmtClock((c['at'] as num).toInt())}' : ''}'
+                                ' · ${c['duration'] ?? 0} 秒',
+                                style: TextStyle(color: subInk, fontSize: 12),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ]),
                     ),
                   ),
             ],
@@ -7571,6 +8132,7 @@ class _AccountPageState extends State<AccountPage> {
     _gender = Store.I.myGender;
   }
   bool _codeSent = false;
+  bool _agreedLegal = false; // 协议同意不默认勾选, 酷安审核与合规要求
   bool _busy = false;
   bool _showPass = false;
   int _cooldown = 0;
@@ -7630,7 +8192,49 @@ class _AccountPageState extends State<AccountPage> {
     }
   }
 
+  Future<bool> _ensureLegal() async {
+    if (_agreedLegal) return true;
+    final ok = await showGeneralDialog<bool>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: '协议提醒',
+      barrierColor: ink.withValues(alpha: 0.38),
+      transitionDuration: const Duration(milliseconds: 320),
+      transitionBuilder: (_, anim, _, child) => FadeTransition(
+        opacity: anim,
+        child: ScaleTransition(
+          scale: Tween(begin: 0.92, end: 1.0)
+              .animate(CurvedAnimation(parent: anim, curve: Curves.easeOutBack)),
+          child: child,
+        ),
+      ),
+      pageBuilder: (ctx, _, _) => AlertDialog(
+        title: Row(children: [
+          const StickerIcon('heart', size: 34, bare: true),
+          const SizedBox(width: 8),
+          Text('先同意一下', style: TextStyle(color: ink, fontWeight: FontWeight.w900)),
+        ]),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('继续前请阅读并同意《用户协议》和《隐私政策》。敏感共享功能会在开启时再单独征求双方同意。',
+              style: TextStyle(color: subInk, height: 1.6)),
+          const SizedBox(height: 8),
+          Wrap(spacing: 4, children: [
+            TextButton(onPressed: () => push(ctx, const LegalPage(title: '用户协议', body: aimelyUserAgreement)), child: const Text('查看用户协议')),
+            TextButton(onPressed: () => push(ctx, const LegalPage(title: '隐私政策', body: aimelyPrivacyPolicy)), child: const Text('查看隐私政策')),
+          ]),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('暂不')),
+          CuteButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('同意并继续')),
+        ],
+      ),
+    );
+    if (ok == true && mounted) setState(() => _agreedLegal = true);
+    return ok == true;
+  }
+
   Future<void> _sendCode() async {
+    if (!await _ensureLegal() || !mounted) return;
     final sb = _sb;
     if (sb == null) { toast(context, '账号服务没连上，检查网络'); return; }
     final email = _emailCtrl.text.trim();
@@ -7663,6 +8267,7 @@ class _AccountPageState extends State<AccountPage> {
   }
 
   Future<void> _verifyAndSetPassword() async {
+    if (!await _ensureLegal() || !mounted) return;
     final sb = _sb;
     if (sb == null) { toast(context, '账号服务没连上，检查网络'); return; }
     final email = _emailCtrl.text.trim();
@@ -7690,6 +8295,7 @@ class _AccountPageState extends State<AccountPage> {
   }
 
   Future<void> _login() async {
+    if (!await _ensureLegal() || !mounted) return;
     final sb = _sb;
     if (sb == null) { toast(context, '账号服务没连上，检查网络'); return; }
     final email = _emailCtrl.text.trim();
@@ -7968,7 +8574,48 @@ class _AccountPageState extends State<AccountPage> {
                           ),
                         ),
                       ),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 14),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Semantics(
+                            label: '同意用户协议和隐私政策',
+                            checked: _agreedLegal,
+                            child: AnimatedScale(
+                              scale: _agreedLegal ? 1.12 : 1,
+                              duration: const Duration(milliseconds: 260),
+                              curve: Curves.easeOutBack,
+                              child: Checkbox(
+                                value: _agreedLegal,
+                                onChanged: (v) {
+                                  HapticFeedback.selectionClick();
+                                  setState(() => _agreedLegal = v ?? false);
+                                },
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: Wrap(
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                const Text('我已阅读并同意'),
+                                TextButton(
+                                  onPressed: () => push(context, const LegalPage(
+                                      title: '用户协议', body: aimelyUserAgreement)),
+                                  child: const Text('《用户协议》'),
+                                ),
+                                const Text('和'),
+                                TextButton(
+                                  onPressed: () => push(context, const LegalPage(
+                                      title: '隐私政策', body: aimelyPrivacyPolicy)),
+                                  child: const Text('《隐私政策》'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
                       SizedBox(
                         width: double.infinity,
                         child: CuteButton(
@@ -8051,7 +8698,7 @@ class MinePage extends StatelessWidget {
                         const SizedBox(width: 6),
                         CuteAvatar(
                             name: s.bound && s.ta.isNotEmpty ? s.ta : '?',
-                            imageBytes: s.partnerAvatarBytes),
+                            imageBytes: s.partnerAvatarBytes, online: s.bound && s.partnerOnline),
                         const SizedBox(width: 14),
                         Expanded(
                           child: Column(
@@ -8070,8 +8717,9 @@ class MinePage extends StatelessWidget {
                               Text(
                                 s.bound
                                     ? '${s.showDays ? '在一起 ${s.days} 天 · ' : ''}情侣码 ${s.coupleCode}'
+                                        ''
                                     : '未绑定 · 去双人绑定另一半',
-                                style: TextStyle(color: subInk, fontSize: 12),
+                                style: TextStyle(color: subInk, fontSize: 12, height: 1.5),
                               ),
                             ],
                           ),
@@ -8084,6 +8732,13 @@ class MinePage extends StatelessWidget {
                   const SizedBox(height: 14),
                   CuteGroup(
                     children: [
+                      CuteListTile(
+                        leading: const StickerIcon('trophy', size: 52),
+                        title: const Text('情侣成就'),
+                        subtitle: Text('已解锁 ${s.unlockedAchievementCount} / ${coupleTitleCatalog.length} · 打卡、互动、抽奖、会员都能解锁'),
+                        trailing: const StickerIcon('chevron', size: 26, bare: true),
+                        onTap: () => push(context, const AchievementsPage()),
+                      ),
                       CuteListTile(
                         leading: const StickerIcon('key', size: 52),
                         title: const Text('账号与登录'),
@@ -8108,18 +8763,18 @@ class MinePage extends StatelessWidget {
                         onTap: () => push(context, const BenefitsPage()),
                       ),
                       CuteListTile(
-                        leading: const StickerIcon('wheel', size: 52),
-                        title: const Text('积分抽奖'),
-                        subtitle: Text('当前 ${s.points} 积分 · 50积分抽一次'),
-                        trailing: const StickerIcon('chevron', size: 26, bare: true),
-                        onTap: () => push(context, const LotteryPage()),
-                      ),
-                      CuteListTile(
                         leading: const StickerIcon('shield', size: 52),
                         title: const Text('授权中心'),
                         subtitle: const Text('定位 / WiFi / 步数 / 通知 / 后台保活'),
                         trailing: const StickerIcon('chevron', size: 26, bare: true),
                         onTap: () => push(context, const AuthPage()),
+                      ),
+                      CuteListTile(
+                        leading: const StickerIcon('shield', size: 52),
+                        title: const Text('隐私与权限'),
+                        subtitle: const Text('隐私政策、协议、共享开关、删除与注销'),
+                        trailing: const StickerIcon('chevron', size: 26, bare: true),
+                        onTap: () => push(context, const PrivacyPage()),
                       ),
                       CuteListTile(
                         leading: const StickerIcon('update', size: 52),
@@ -8754,18 +9409,155 @@ class _TodoPageState extends State<TodoPage> {
   }
 }
 
-// ---------- 积分抽奖(九宫格) ----------
 
-/// 奖品表: (名称, 概率%) 合计100
+
+/// 成就徽章: 奶油手账贴纸风(方案一), 白纸底+墨线+印章图标,
+/// 只在成就图鉴/解锁弹窗出现, 不挂首页消息名字旁。
+class AchievementMedal extends StatelessWidget {
+  const AchievementMedal(this.def, {super.key, this.unlocked = true});
+  final CoupleTitleDef def;
+  final bool unlocked;
+  @override
+  Widget build(BuildContext context) {
+    final c = unlocked ? def.color : subInk;
+    return Opacity(
+      opacity: unlocked ? 1 : 0.55,
+      child: Transform.rotate(angle: -0.015, child: Container(
+        padding: const EdgeInsets.fromLTRB(10, 9, 14, 9),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFFFCF4),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: ink.withValues(alpha: 0.75), width: 1.8),
+          boxShadow: [BoxShadow(color: c.withValues(alpha: 0.22),
+              blurRadius: 0, offset: const Offset(2.5, 2.5))],
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Container(width: 76, height: 76,
+            decoration: BoxDecoration(shape: BoxShape.circle,
+              color: c.withValues(alpha: 0.14),
+              border: Border.all(color: c, width: 1.8)),
+            alignment: Alignment.center,
+            child: StickerIcon(def.icon, size: 62, bare: true)),
+          const SizedBox(width: 8),
+          Column(crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min, children: [
+            Text(def.category, style: TextStyle(color: c, fontSize: 10,
+                height: 1.1, fontWeight: FontWeight.w900, letterSpacing: 1.1)),
+            Text(def.name, style: TextStyle(color: ink, fontSize: 19,
+                height: 1.2, fontWeight: FontWeight.w900)),
+          ]),
+          if (unlocked) ...[
+            const SizedBox(width: 6),
+            StickerIcon('star', size: 24, bare: true),
+          ],
+        ]),
+      )),
+    );
+  }
+}
+
+class AchievementsPage extends StatelessWidget {
+  const AchievementsPage({super.key});
+  @override
+  Widget build(BuildContext context) => SubPage(
+    title: '情侣成就',
+    child: ListenableBuilder(listenable: Store.I, builder: (context, _) {
+      final s = Store.I;
+      const cats = ['打卡','互动','抽奖限定','会员专属'];
+      final total = coupleTitleCatalog.length;
+      final done = s.unlockedAchievementCount;
+      return ListView(padding: const EdgeInsets.all(16), children: [
+        clayCard(color: yellowSoft, child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            const StickerIcon('trophy', size: 58),
+            const SizedBox(width: 12),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('已解锁 $done / $total',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: ink)),
+              Text(done == total ? '全部成就都集齐啦' : '还差 ${total - done} 个，慢慢一起完成',
+                  style: TextStyle(color: subInk, fontSize: 12)),
+            ])),
+          ]),
+          const SizedBox(height: 12),
+          CuteProgressBar(value: total == 0 ? 0 : done / total),
+        ])),
+        for (final cat in cats) ...[
+          const SizedBox(height: 20),
+          Row(children: [
+            Text(cat, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: ink)),
+            const SizedBox(width: 8),
+            Text('${coupleTitleCatalog.where((e) => e.category == cat && s.titleUnlocked(e)).length} / ${coupleTitleCatalog.where((e) => e.category == cat).length}',
+                style: TextStyle(color: subInk, fontSize: 12, fontWeight: FontWeight.w800)),
+          ]),
+          const SizedBox(height: 10),
+          for (final t in coupleTitleCatalog.where((e) => e.category == cat)) ...[
+            Builder(builder: (_) {
+              final pr = s.achievementProgress(t);
+              final unlocked = pr.$1 >= pr.$2;
+              final cur = pr.$1.clamp(0, pr.$2);
+              return clayCard(
+                color: unlocked ? null : cream,
+                padding: const EdgeInsets.all(14),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+                  // 大徽章: 76px 彩圈 + 62px 手绘贴纸图标, 每枚单独设计
+                  Opacity(opacity: unlocked ? 1 : 0.55, child: Container(
+                    width: 76, height: 76,
+                    decoration: BoxDecoration(shape: BoxShape.circle,
+                      color: t.color.withValues(alpha: 0.14),
+                      border: Border.all(color: t.color, width: 2.4),
+                      boxShadow: [BoxShadow(color: t.color.withValues(alpha: 0.25),
+                          blurRadius: 0, offset: const Offset(2.5, 2.5))]),
+                    alignment: Alignment.center,
+                    child: StickerIcon(t.icon, size: 62, bare: true),
+                  )),
+                  const SizedBox(width: 14),
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      Expanded(child: Text(t.category, style: TextStyle(color: t.color,
+                          fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 1.1))),
+                      Text(unlocked ? '已解锁' : '$cur / ${pr.$2}${pr.$3}',
+                          style: TextStyle(color: unlocked ? pink : subInk,
+                              fontSize: 13, fontWeight: FontWeight.w900)),
+                    ]),
+                    Text(t.name, style: TextStyle(color: ink, fontSize: 19,
+                        height: 1.25, fontWeight: FontWeight.w900)),
+                    const SizedBox(height: 7),
+                    CuteProgressBar(value: pr.$2 == 0 ? 0 : cur / pr.$2),
+                    const SizedBox(height: 6),
+                    Text(unlocked ? '完成：${t.unlock}' : '目标：${t.unlock}（还差 ${pr.$2 - cur}${pr.$3}）',
+                        style: TextStyle(color: subInk, fontSize: 12, height: 1.4)),
+                  ])),
+                ]),
+              );
+            }),
+            const SizedBox(height: 10),
+          ],
+        ],
+        Text('成就只在图鉴里收集展示，不会挂在首页、消息或名字旁边。会员专属成就在会员生效时解锁；抽奖限定成就靠转盘抽中徽章升级。',
+          style: TextStyle(color: subInk, fontSize: 12, height: 1.6)),
+      ]);
+    }));
+}
+
+// ---------- 积分抽奖(旋转转盘) ----------
+
+/// 奖品表: (名称, 概率%) 合计100, 与服务端 lottery_draw 一致。
+/// 积分期望 3.6 + 次数期望 0.9, 远低于 30 积分换次数成本, 不无限循环;
+/// 每日抽奖上限 10 次、换次数上限 5 次, 服务端判定与发奖。
 const lotteryPrizes = <(String, int)>[
-  ('Aimely Plus 1天', 5),
-  ('补签卡1张', 15),
-  ('积分20', 25),
-  ('差一点点', 20),
-  ('积分50', 15),
-  ('Aimely Plus 3天', 3),
-  ('补签卡2张', 7),
-  ('积分100', 10),
+  ('Aimely Plus 1天', 4),
+  ('补签卡1张', 12),
+  ('积分20', 18),
+  ('差一点点', 34),
+  ('主题体验3天', 6),
+  ('Aimely Plus 3天', 2),
+  ('补签卡2张', 4),
+  ('相框体验3天', 6),
+  ('双倍积分卡', 5),
+  ('成就徽章', 5),
+  ('抽奖次数1次', 3),
+  ('Aimely Plus 7天', 1),
 ];
 const lotteryCostPoints = 50;
 
@@ -8775,98 +9567,83 @@ class LotteryPage extends StatefulWidget {
   State<LotteryPage> createState() => _LotteryPageState();
 }
 
-class _LotteryPageState extends State<LotteryPage> {
-  int _highlight = -1;
+class _LotteryPageState extends State<LotteryPage>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  Animation<double>? _anim;
+  double _angle = 0; // 转盘累计角度(弧度), 服务端定奖后停到对应格
   bool _spinning = false;
   String _result = '';
+  int _lastTick = -1;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 4200))
+      ..addListener(() {
+        final a = _anim?.value ?? _angle;
+        final seg = (a / (2 * pi / lotteryPrizes.length)).floor();
+        if (_spinning && seg != _lastTick) {
+          _lastTick = seg;
+          HapticFeedback.selectionClick();
+        }
+        setState(() => _angle = a);
+      });
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
 
   Future<void> _spin() async {
     if (_spinning) return;
     final s = Store.I;
+    // 先向服务端抽奖定结果, 动画只负责停到那一格, 客户端改不了奖
     final prize = await s.lotteryServer();
+    if (!mounted) return;
     if (prize < 0) {
-      if (mounted) toast(context, s.lastServerMsg);
+      toast(context, s.lastServerMsg);
       return;
     }
+    final reduceMotion = MediaQuery.of(context).disableAnimations;
+    const seg = 2 * pi / 12;
+    // 第 i 格中心初始在正上方顺时针 i*30°, 转 -i*30° 后正对指针
+    final targetMod = (-prize * seg) % (2 * pi);
+    final currentMod = _angle % (2 * pi);
+    var delta = (targetMod - currentMod) % (2 * pi);
+    if (delta < 0.01) delta += 2 * pi;
+    final turns = reduceMotion ? 0 : 6 * 2 * pi;
+    _ctrl.duration = Duration(milliseconds: reduceMotion ? 700 : 4200);
+    _anim = Tween(begin: _angle, end: _angle + turns + delta).animate(
+        CurvedAnimation(parent: _ctrl, curve: Curves.easeOutQuint));
     setState(() {
       _spinning = true;
       _result = '';
+      _lastTick = -1;
     });
-    // 九宫格顺序: 0 1 2 / 7 中 3 / 6 5 4
-    const order = [0, 1, 2, 3, 4, 5, 6, 7];
-    final targetPos = order.indexOf(prize);
-    final totalSteps = 24 + targetPos;
-    for (var step = 0; step <= totalSteps; step++) {
-      if (!mounted) return;
-      setState(() => _highlight = order[step % 8]);
-      final t = step / totalSteps;
-      await Future<void>.delayed(
-          Duration(milliseconds: (60 + 320 * t * t).round()));
-    }
+    HapticFeedback.mediumImpact();
+    await _ctrl.forward(from: 0);
     if (!mounted) return;
-    final msg = prize == 3
-        ? '差一点点就中啦，好运正在路上，明天打卡攒够积分再来试试'
-        : '抽中 ${lotteryPrizes[prize].$1}，已到账';
+    HapticFeedback.heavyImpact();
     setState(() {
       _spinning = false;
-      _result = msg;
+      _result = prize == 3
+          ? '差一点点就中啦，好运正在路上，明天打卡攒够积分再来试试'
+          : '抽中 ${lotteryPrizes[prize].$1}，已到账';
     });
-  }
-
-  Widget _cell(int index) {
-    final active = _highlight == index;
-    final colors = [pinkSoft, yellowSoft, purpleSoft, greenSoft];
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 120),
-      decoration: BoxDecoration(
-        color: active ? Store.I.themeAccent : colors[index % colors.length],
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(
-            color: active ? Colors.white : Colors.white, width: 3),
-        boxShadow: active
-            ? [
-                BoxShadow(
-                    color: Store.I.themeAccent.withValues(alpha: 0.55),
-                    blurRadius: 22,
-                    offset: const Offset(0, 8))
-              ]
-            : [],
-      ),
-      alignment: Alignment.center,
-      padding: const EdgeInsets.all(6),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          StickerIcon(
-              const ['crown', 'ticket', 'coin', 'moodHappy', 'gift', 'star', 'ticket', 'trophy'][index],
-              size: 40,
-              bare: true),
-          const SizedBox(height: 4),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(lotteryPrizes[index].$1,
-                maxLines: 1,
-                softWrap: false,
-                style: TextStyle(
-                    fontWeight: FontWeight.w900,
-                    height: 1.3,
-                    color: active ? Colors.white : ink)),
-          ),
-        ],
-      ),
-    );
   }
 
   @override
   Widget build(BuildContext context) {
-    // 九宫格布局顺序
-    const layout = [0, 1, 2, 7, -1, 3, 6, 5, 4];
     return SubPage(
       title: '积分抽奖',
       child: ListenableBuilder(
         listenable: Store.I,
         builder: (context, _) {
           final s = Store.I;
+          final wheelSize = min(MediaQuery.of(context).size.width - 48, 340.0);
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
@@ -8875,76 +9652,134 @@ class _LotteryPageState extends State<LotteryPage> {
                 child: Column(
                   children: [
                     Text('当前 ${s.points} 积分 · 抽奖次数 ${s.lotteryTickets} 次',
-                        style: TextStyle(
-                            fontSize: 17,
-                            height: 1.3,
-                            fontWeight: FontWeight.w900,
-                            color: ink)),
+                        style: TextStyle(fontSize: 17, height: 1.3, fontWeight: FontWeight.w900, color: ink)),
                     const SizedBox(height: 6),
-                    Text(
-                        '每次抽奖消耗 $lotteryCostPoints 积分；有抽奖次数时优先使用。',
+                    Text('每次抽奖消耗 $lotteryCostPoints 积分；有抽奖次数时优先使用。今日已抽 ${s.lotteryDrawsToday}/10 次。',
                         textAlign: TextAlign.center,
-                        style: TextStyle(
-                            color: subInk, fontSize: 12, height: 1.5)),
+                        style: TextStyle(color: subInk, fontSize: 12, height: 1.5)),
+                    if (s.doubleCards > 0 || s.coupleTitle.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Text([
+                        if (s.coupleTitle.isNotEmpty) '成就徽章「${s.coupleTitle}」',
+                        if (s.doubleCards > 0) '双倍积分卡 ${s.doubleCards} 张',
+                      ].join(' · '),
+                          style: TextStyle(color: subInk, fontSize: 12, fontWeight: FontWeight.w800)),
+                    ],
                   ],
                 ),
               ),
-              const SizedBox(height: 16),
-              GridView.count(
-                crossAxisCount: 3,
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                mainAxisSpacing: 10,
-                crossAxisSpacing: 10,
-                children: [
-                  for (final i in layout)
-                    if (i < 0)
-                      GestureDetector(
-                        onTap: _spinning ? null : _spin,
-                        child: Container(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                                colors: [Store.I.themeAccent.withValues(alpha:0.55), Store.I.themeAccent]),
-                            borderRadius: BorderRadius.circular(24),
-                            border: Border.all(color: Colors.white, width: 3),
-                            boxShadow: [
-                              BoxShadow(
-                                  color: Store.I.themeAccent.withValues(alpha: 0.45),
-                                  blurRadius: 20,
-                                  offset: const Offset(0, 8))
-                            ],
+              const SizedBox(height: 22),
+              Center(
+                child: Semantics(
+                  label: _spinning ? '转盘转动中' : '积分抽奖转盘，共12个奖品',
+                  child: SizedBox(
+                    width: wheelSize,
+                    height: wheelSize + 18,
+                    child: Stack(
+                      alignment: Alignment.topCenter,
+                      children: [
+                        Positioned(
+                          top: 14,
+                          child: Transform.rotate(
+                            angle: _angle,
+                            child: SizedBox(
+                              width: wheelSize, height: wheelSize,
+                              child: Stack(children: [
+                                CustomPaint(size: Size(wheelSize, wheelSize),
+                                    painter: _WheelPainter()),
+                                // 每格手绘贴纸图标(白圆章), 与扇区一起转
+                                for (var i = 0; i < 12; i++)
+                                  Positioned(
+                                    left: wheelSize / 2 +
+                                        cos(-pi / 2 + i * 2 * pi / 12) * wheelSize * 0.385 - 27,
+                                    top: wheelSize / 2 +
+                                        sin(-pi / 2 + i * 2 * pi / 12) * wheelSize * 0.385 - 27,
+                                    child: Container(
+                                      width: 54, height: 54,
+                                      decoration: BoxDecoration(
+                                        color: Colors.white, shape: BoxShape.circle,
+                                        border: Border.all(color: ink.withValues(alpha: 0.55), width: 1.6),
+                                        boxShadow: [BoxShadow(color: ink.withValues(alpha: 0.12),
+                                            blurRadius: 6, offset: const Offset(0, 3))],
+                                      ),
+                                      alignment: Alignment.center,
+                                      child: StickerIcon(_WheelPainter._icons[i],
+                                          size: 44, bare: true),
+                                    ),
+                                  ),
+                              ]),
+                            ),
                           ),
-                          alignment: Alignment.center,
-                          child: Text(_spinning ? '抽奖中…' : '开始抽奖',
-                              style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 17,
-                                  height: 1.3,
-                                  fontWeight: FontWeight.w900)),
                         ),
-                      )
-                    else
-                      _cell(i),
-                ],
-              ),
-              if (_result.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                clayCard(
-                  color: yellowSoft,
-                  child: Text(_result,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                          fontSize: 16,
-                          height: 1.4,
-                          fontWeight: FontWeight.w900,
-                          color: ink)),
+                        // 指针: 手绘小爱心压在正上方, 微歪是贴纸签名
+                        Transform.rotate(
+                          angle: -0.08,
+                          child: Container(
+                            width: 58, height: 58,
+                            decoration: BoxDecoration(
+                              color: Colors.white, shape: BoxShape.circle,
+                              border: Border.all(color: pink, width: 3),
+                              boxShadow: [BoxShadow(color: pink.withValues(alpha: 0.4), blurRadius: 14, offset: const Offset(0, 6))],
+                            ),
+                            child: const Center(child: StickerIcon('heart', size: 30, bare: true)),
+                          ),
+                        ),
+                        Positioned(
+                          top: 14 + wheelSize / 2 - 42,
+                          child: GestureDetector(
+                            onTap: _spinning ? null : _spin,
+                            child: AnimatedScale(
+                              scale: _spinning ? 0.94 : 1,
+                              duration: const Duration(milliseconds: 260),
+                              curve: Curves.easeOutBack,
+                              child: Container(
+                                width: 84, height: 84,
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(colors: [cutePink2, pink]),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: Colors.white, width: 4),
+                                  boxShadow: [BoxShadow(color: pink.withValues(alpha: 0.45), blurRadius: 20, offset: const Offset(0, 9))],
+                                ),
+                                alignment: Alignment.center,
+                                child: Text(_spinning ? '转动中' : '开始\n抽奖',
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(color: Colors.white, fontSize: 16, height: 1.25, fontWeight: FontWeight.w900)),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-              ],
+              ),
+              const SizedBox(height: 14),
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 420),
+                transitionBuilder: (child, anim) => FadeTransition(
+                  opacity: anim,
+                  child: ScaleTransition(
+                    scale: Tween(begin: 0.92, end: 1.0).animate(
+                        CurvedAnimation(parent: anim, curve: Curves.easeOutBack)),
+                    child: child,
+                  ),
+                ),
+                child: _result.isEmpty
+                    ? const SizedBox(key: ValueKey('empty'), height: 4)
+                    : clayCard(
+                        key: ValueKey(_result),
+                        color: yellowSoft,
+                        child: Text(_result,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 16, height: 1.4, fontWeight: FontWeight.w900, color: ink)),
+                      ),
+              ),
               const SizedBox(height: 16),
               Text(
-                '规则：奖品为Aimely Plus 天数、补签卡或积分，抽中立即到账；Aimely Plus 天数两个人一起生效并同步给对方。'
-                '积分可通过每日双人打卡获得，30积分可先换抽奖次数（直接抽50积分一次）；已有抽奖次数时优先使用。'
-                '积分仅限 Aimely 内使用。',
+                '规则：奖品含 Aimely Plus 天数、补签卡、积分、主题/相框体验、双倍积分卡、成就徽章与抽奖次数，抽中立即到账；'
+                'Aimely Plus 天数两个人一起生效。概率：${lotteryPrizes.map((e) => '${e.$1} ${e.$2}%').join('、')}。'
+                '积分可通过每日双人打卡获得，30积分可先换抽奖次数（直接抽50积分一次，每日换次数上限5次、抽奖上限10次）；'
+                '已有抽奖次数时优先使用。积分仅限 Aimely 内使用，不可提现或转让。',
                 style: TextStyle(color: subInk, fontSize: 12, height: 1.6),
               ),
             ],
@@ -8954,6 +9789,256 @@ class _LotteryPageState extends State<LotteryPage> {
     );
   }
 }
+
+/// 方案一奶油手账转盘: 纸盘白底+墨线描边+低饱和四色+印章图标+水平文字
+class _WheelPainter extends CustomPainter {
+  static const _labels = ['Plus\n1天','补签卡\n×1','积分\n20','差一点','主题\n3天','Plus\n3天','补签卡\n×2','相框\n3天','双倍\n积分','成就\n徽章','次数\n×1','Plus\n7天'];
+  static const _icons = ['crown','ticket','coin','heart','photo','crown','ticket','photo','bolt','trophy','wheel','crown'];
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero); final r = size.width / 2;
+    const seg = 2 * pi / 12;
+    final fills = [Color(0xFFFFE9EF),Color(0xFFFFF4D8),Color(0xFFE7F3E4),Color(0xFFE3EEF9)];
+    // 柔影 + 白贴纸边 + 粉描边
+    canvas.drawCircle(center + const Offset(0,8), r-4, Paint()..color=pink.withValues(alpha:.22)..maskFilter=const MaskFilter.blur(BlurStyle.normal,16));
+    canvas.drawCircle(center, r-2, Paint()..color=Colors.white);
+    canvas.drawCircle(center, r-2, Paint()..color=ink.withValues(alpha:.78)..style=PaintingStyle.stroke..strokeWidth=2.4);
+    for (var i=0;i<12;i++) {
+      final start=-pi/2+i*seg-seg/2;
+      final rect=Rect.fromCircle(center:center,radius:r-10);
+      canvas.drawArc(rect,start,seg,true,Paint()..color=fills[i%4]);
+      canvas.drawArc(rect,start,seg,true,Paint()..color=Colors.white..style=PaintingStyle.stroke..strokeWidth=4);
+      // 小圆点钉, 只一圈, 干净
+      final mid=-pi/2+i*seg;
+      
+      // 文字沿半径, 大字少字
+      // 文字保持水平(方案一), 不用歪头看
+      final tp=TextPainter(text:TextSpan(text:_labels[i],style:TextStyle(color:ink,fontSize:13.5,height:1.12,fontWeight:FontWeight.w900,fontFamily:'ZCOOLKuaiLe')),textDirection:TextDirection.ltr,textAlign:TextAlign.center)..layout(maxWidth:58);
+      final pos=center+Offset(cos(mid)*r*0.52,sin(mid)*r*0.52);
+      tp.paint(canvas,Offset(pos.dx-tp.width/2,pos.dy-tp.height/2));
+    }
+    canvas.drawCircle(center,r*0.30,Paint()..color=const Color(0xFFFFF9F1));
+    canvas.drawCircle(center,r*0.30,Paint()..color=pinkSoft..style=PaintingStyle.stroke..strokeWidth=4);
+  }
+  @override bool shouldRepaint(covariant CustomPainter old)=>false;
+}
+
+// ---------- 隐私政策 / 用户协议 / 会员条款 / 隐私与权限 ----------
+
+const aimelyLegalVersion = '2026-12-21';
+
+const aimelyPrivacyPolicy = '''
+Aimely 隐私政策（版本 $aimelyLegalVersion）
+
+运营者：巴林左旗林东东城街道小方块信息技术工作室（个体工商户）。
+联系方式：官方 QQ 群 1109731425，或 App 内「联系客服」。
+
+一、我们收集什么
+1. 账号信息：邮箱、密码（加密存储，我们看不到明文）、昵称、身份、生日、城市、个性签名、头像。
+2. 双人空间内容：绑定关系、聊天与报备消息、签到、纪念日、日记、愿望、相册缩略图、游戏与心情记录。
+3. 经双方同意后才同步的信息：位置与轨迹、电量、步数、WiFi 名称、天气、手机打开/关闭与使用时长。
+4. Aimely Plus 敏感功能（双方同意且会员生效才同步）：App 使用统计（应用名、次数、时长、活动时间线）、通话记录（有备注显示备注名与尾号，无备注显示全部号码；仅双方同意且 Aimely Plus 生效时经自有服务器同步，任一方关闭立即停止）、定位提醒、远程锁屏、实时截屏、录音播报。
+5. 交易信息：会员套餐、到期时间、订单与退款记录。支付由支付宝/微信处理，我们不保存你的支付密码和完整银行卡号。
+6. 设备与日志：App 版本、崩溃与安全日志，用于排障和防刷。
+
+二、为什么收集
+只用于提供双人同步、会员权益、客服与安全风控。我们不出售个人信息，不把你的双人内容用于广告定向。
+
+三、敏感权限怎么开、怎么关
+定位、使用情况访问、通话记录、录音、录屏、设备管理员等系统权限，只在你第一次打开对应功能时申请；双人共享还要双方都在 App 内同意，任一方关闭开关立即失效，服务端也会拒绝继续同步。关闭后历史共享数据可在「我的 → 隐私与权限」删除。
+
+四、保存多久
+同步消息服务端保留不超过 7 天；功能事件保留不超过 30 天；账号资料在账号存续期间保存；交易记录按法律法规要求保存。注销账号后关联数据级联删除，依法须保留的交易记录除外。
+
+五、你的权利
+你可查看和修改资料、关闭任一共享开关、删除我的共享数据、注销账号。注销后积分、会员与绑定关系作废且不可恢复，请先处理未完成的退款。
+
+六、未成年人
+Aimely 面向成年人情侣用户。未满 18 周岁请在监护人同意和指导下使用，不要开启敏感共享功能。
+
+七、政策更新
+政策变更会在 App 内提示，重大变更需重新同意后继续使用。继续使用即视为接受更新后的政策。
+''';
+
+const aimelyUserAgreement = '''
+Aimely 用户协议（版本 $aimelyLegalVersion）
+
+1. Aimely 是双人自愿共享的情侣空间。所有共享功能必须双方知情同意，禁止未经对方同意偷偷安装、开启或查看对方信息；因此产生的纠纷由使用者自行承担。
+2. 基础功能免费；App 使用统计、通话记录、定位提醒、远程锁屏、实时截屏、录音播报、近 7 天轨迹等为 Aimely Plus 权益。
+3. 积分仅限 Aimely 内使用，不可提现、转让或兑换现金。抽奖概率在抽奖页公示，每日抽奖与兑换有上限，作弊刷分可被回收并封禁。
+4. 禁止利用本服务骚扰、跟踪、诈骗或从事违法活动；我们可对违规账号限制或封禁，并保留申诉入口。
+5. 服务按现状提供，网络、系统权限与手机厂商后台策略可能影响同步及时性；重要事项请勿只依赖本 App 提醒。
+6. 协议变更会在 App 内提示；不同意变更可停止使用并注销账号。
+''';
+
+const aimelyMemberTerms = '''
+Aimely Plus 会员服务条款（版本 $aimelyLegalVersion）
+
+1. 套餐：Aimely 初心月 ¥12/30 天、Aimely 心动季 ¥30/90 天、Aimely 四季 ¥98/365 天。一人开通，绑定的两个人一起生效；续费从现有到期日顺延叠加。无自动续费，不会偷偷扣款。
+2. 权益：App 使用统计、通话记录、定位提醒、远程锁屏、实时截屏、录音播报、近 7 天轨迹回放、专属主题与相框、签到积分双倍、补签免费。敏感功能仍需双方同意，会员到期后自动停用，基础聊天、签到与基础定位不受影响。
+3. 退款：付了没到账或重复支付，联系客服核对后补对应天数；想退款按剩余天数比例退（应退 = 实付 × 剩余天数 ÷ 套餐总天数），退款后剩余天数同步回收。申请到「我的 → 联系客服」回复转人工，提供注册邮箱和订单号/付款截图。
+4. 积分兑换与抽奖开通的会员天数与付费会员权益相同，积分本身不可退现金。
+''';
+
+class LegalPage extends StatelessWidget {
+  const LegalPage({super.key, required this.title, required this.body});
+  final String title;
+  final String body;
+  @override
+  Widget build(BuildContext context) => SubPage(
+        title: title,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            clayCard(
+              child: SelectableText(body.trim(),
+                  style: TextStyle(color: ink, height: 1.7, fontSize: 14)),
+            ),
+          ],
+        ),
+      );
+}
+
+class PrivacyPage extends StatelessWidget {
+  const PrivacyPage({super.key});
+
+  Future<void> _confirm(BuildContext context, String title, String body,
+      Future<void> Function() action) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('取消')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('确认')),
+        ],
+      ),
+    );
+    if (ok == true) await action();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SubPage(
+      title: '隐私与权限',
+      child: ListenableBuilder(
+        listenable: Store.I,
+        builder: (context, _) {
+          final s = Store.I;
+          Widget row(String title, String sub, VoidCallback onTap) => Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: clayCard(
+                  onTap: onTap,
+                  child: Row(children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(title,
+                              style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w900,
+                                  color: ink)),
+                          const SizedBox(height: 3),
+                          Text(sub,
+                              style: TextStyle(
+                                  color: subInk, fontSize: 12, height: 1.4)),
+                        ],
+                      ),
+                    ),
+                    const StickerIcon('chevron', size: 26, bare: true),
+                  ]),
+                ),
+              );
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              clayCard(
+                color: greenSoft,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('双人共享同意状态',
+                        style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w900,
+                            color: ink)),
+                    const SizedBox(height: 6),
+                    Text('敏感功能需双方同意且 Aimely Plus 生效；任一方关闭立即失效。',
+                        style: TextStyle(color: subInk, fontSize: 12, height: 1.5)),
+                    const SizedBox(height: 10),
+                    for (final k in Store.consentKeys)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Row(children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                    s.consentNeedsMember(k) ? '$k · Plus' : k,
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w800)),
+                                Text(Store.consentDesc[k] ?? '',
+                                    style: TextStyle(
+                                        color: subInk, fontSize: 11)),
+                              ],
+                            ),
+                          ),
+                          Text(s.consentLabel(k),
+                              style: TextStyle(color: subInk, fontSize: 11)),
+                          Switch(
+                            value: s.toggles[k] ?? false,
+                            onChanged: (v) => s.setConsent(k, v),
+                          ),
+                        ]),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              row('隐私政策', '收集什么、为什么收集、保存多久、怎么删除',
+                  () => push(context, const LegalPage(
+                      title: '隐私政策', body: aimelyPrivacyPolicy))),
+              row('用户协议', '双方自愿共享、积分与抽奖规则、违规处理',
+                  () => push(context, const LegalPage(
+                      title: '用户协议', body: aimelyUserAgreement))),
+              row('会员服务条款', '套餐价格、权益、到期停用与退款规则',
+                  () => push(context, const LegalPage(
+                      title: '会员服务条款', body: aimelyMemberTerms))),
+              row('系统授权中心', '定位 / 使用情况 / 通话记录 / 通知 / 后台保活',
+                  () => push(context, const AuthPage())),
+              const SizedBox(height: 6),
+              row('删除我的共享数据', '删同步消息、功能事件、围栏、同意与签到，账号保留',
+                  () => _confirm(context, '删除我的共享数据',
+                      '将删除服务端保存的你的同步消息、功能事件、定位提醒、同意状态与签到记录，账号和会员保留。此操作不可恢复，确认删除吗？',
+                      () async {
+                    final msg = await s.deleteMyData();
+                    if (context.mounted) toast(context, msg);
+                  })),
+              row('注销账号', '删除账号与关联数据，积分会员作废不可恢复',
+                  () => _confirm(context, '注销账号',
+                      '注销后账号、绑定、积分与会员全部作废且不可恢复。未完成的退款请先联系客服处理。确认注销吗？',
+                      () async {
+                    final msg = await s.deleteMyAccount();
+                    if (context.mounted) toast(context, msg);
+                  })),
+              const SizedBox(height: 8),
+              Text('协议版本 $aimelyLegalVersion · 运营者：巴林左旗林东东城街道小方块信息技术工作室',
+                  style: TextStyle(color: subInk, fontSize: 12, height: 1.5)),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
 
 // ---------- 关于与开源许可(简洁版) ----------
 
@@ -9243,7 +10328,7 @@ class CheckinPage extends StatelessWidget {
                   Expanded(child: Column(children: [
                     CuteAvatar(
                         name: s.bound && s.ta.isNotEmpty ? s.ta : '?',
-                        imageBytes: s.partnerAvatarBytes),
+                        imageBytes: s.partnerAvatarBytes, online: s.bound && s.partnerOnline),
                     const SizedBox(height: 6),
                     Text(!s.bound ? '未绑定' : (s.partnerCheckedToday ? 'Ta已签到' : 'Ta未签到'),
                         style: TextStyle(fontWeight: FontWeight.w800, color: ink)),
@@ -9297,7 +10382,7 @@ class CheckinPage extends StatelessWidget {
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
                           color: bg, shape: BoxShape.circle,
-                          border: Border.all(color: pinkSoft, width: 2),
+                          border: Border.all(color: ink.withValues(alpha: 0.55), width: 1.6),
                         ),
                         child: Text('$d',
                             style: TextStyle(
@@ -9350,11 +10435,8 @@ class CheckinPage extends StatelessWidget {
               Text('积分来源：每日签到 +5（Aimely Plus +10），双方齐签 +10（Aimely Plus +20），里程碑 7/30/100/365 天分别 +70/+150/+300/+520，每365天一轮循环发放。积分仅限 Aimely 内使用。',
                   style: TextStyle(color: subInk, fontSize: 12, height: 1.6)),
               const SizedBox(height: 12),
-              SizedBox(width: double.infinity, child: CuteButton(
-                onPressed: () => push(context, const LotteryPage()),
-                icon: 'wheel',
-                child: const Text('去积分抽奖（50积分/次）'),
-              )),
+              Text('抽奖入口只在「活动中心」一处，换好次数去那里转转盘。',
+                  style: TextStyle(color: subInk, fontSize: 12)),
             ])),
             const SizedBox(height: 14),
             Text(
@@ -9701,6 +10783,10 @@ class _MemberPageState extends State<MemberPage> {
                 ('双人打卡积分', '签到+5 · 齐签+10', '双倍：签到+10 · 齐签+20'),
                 ('断签补签', '补签卡或50积分', '免费补签'),
                 ('定位轨迹', '今日轨迹点', '近7天轨迹回放'),
+                ('定位提醒', '不可用', '到达/离开提醒（双方同意）'),
+                ('App使用统计', '不可用', '应用名/次数/时长/活动时间线'),
+                ('通话记录', '不可用', '备注+尾号，无备注全部号码'),
+                ('远程守护', '不可用', '远程锁屏 · 实时截屏 · 录音播报'),
                 ('情侣相册', '双人可见', '双人可见 · 专属贴纸相框'),
                 ('一起看片', '同步播放 · 弹幕互动', '同步播放 · 弹幕互动'),
                 ('专属主题', '默认奶油粉', '心动专属主题与贴纸'),
@@ -9716,7 +10802,7 @@ class _MemberPageState extends State<MemberPage> {
                         style: TextStyle(color: pink, fontSize: 12, fontWeight: FontWeight.w800))),
                   ]),
                 ),
-              Text('Aimely Plus 两个人一起生效，一人开通、双人享受。',
+              Text('敏感功能还要双方都同意，任一方关闭立即失效。Aimely Plus 两个人一起生效，一人开通、双人享受。',
                   style: TextStyle(color: subInk, fontSize: 12)),
             ])),
             const SizedBox(height: 14),
@@ -10481,12 +11567,12 @@ class BenefitsPage extends StatelessWidget {
               Text('专属主题',
                   style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
               const SizedBox(height: 4),
-              Text(s.isMember ? 'Aimely Plus 已解锁全部主题' : '奶油粉免费，其余主题 Aimely Plus 专属',
+              Text(s.isMember ? 'Aimely Plus 已解锁全部主题' : s.themeTrialActive ? '主题体验生效中，全部主题可用' : '奶油粉免费，其余主题 Aimely Plus 专属',
                   style: TextStyle(color: subInk, fontSize: 12)),
               const SizedBox(height: 12),
               chipGrid([
                 for (final t in Store.themeNames)
-                  chip(t, s.themeName == t, t != '奶油粉' && !s.isMember, () {
+                  chip(t, s.themeName == t, t != '奶油粉' && !s.canUseExclusiveTheme, () {
                     s.setTheme(t);
                     toast(context, '主题已切换为$t');
                   }),
@@ -10504,12 +11590,12 @@ class BenefitsPage extends StatelessWidget {
               Text('专属相册贴纸相框',
                   style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink)),
               const SizedBox(height: 4),
-              Text(s.isMember ? '选好后情侣相册照片自动带上' : '贴纸相框为 Aimely Plus 专属',
+              Text(s.isMember ? '选好后情侣相册照片自动带上' : s.frameTrialActive ? '相框体验生效中，选好后照片自动带上' : '贴纸相框为 Aimely Plus 专属',
                   style: TextStyle(color: subInk, fontSize: 12)),
               const SizedBox(height: 12),
               chipGrid([
                 for (final f in ['无相框', '爱心贴纸', '星星贴纸', '彩虹相框'])
-                  chip(f, s.albumFrame == f, f != '无相框' && !s.isMember, () {
+                  chip(f, s.albumFrame == f, f != '无相框' && !s.canUseExclusiveFrame, () {
                     s.setAlbumFrame(f);
                     toast(context, '相框已切换为$f');
                   }),

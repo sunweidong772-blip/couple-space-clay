@@ -3,6 +3,7 @@
 import 'dart:math';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 // 全局主题调色板: Store 切换主题时写入, 全 App 组件读这里 (不再写死粉色)
 // 辅助色(黄/紫/绿/蓝)按主题色相整体旋转: 换主题时卡片/贴纸/气泡
@@ -18,7 +19,7 @@ class AimelyPalette {
   static Color accentSoft = const Color(0xFFFFE3EC);
   static Color bg = const Color(0xFFFFF6F8);
   static Color ink = const Color(0xFF5B4350);
-  static Color sub = const Color(0xFF966E82);
+  static Color sub = const Color(0xFF7E5268); // 加深保正文对比度
   static double _hueDelta = 0; // 相对默认奶油粉(色相约343°)的旋转角
   static void apply({required Color accent, required Color bg, bool official = false}) {
     AimelyPalette.official = official;
@@ -28,7 +29,7 @@ class AimelyPalette {
       accentLight = const Color(0xFFFF8FAB);
       accentSoft = const Color(0xFFFFE3EC);
       ink = const Color(0xFF5B4350);
-      sub = const Color(0xFF966E82);
+      sub = const Color(0xFF7E5268);
       _hueDelta = 0;
       return;
     }
@@ -141,14 +142,24 @@ class _DecoPainter extends CustomPainter {
 }
 
 /// 大圆角卡片: 白底/柔色渐变 + 白描边 + 粉色柔影
-class CuteCard extends StatelessWidget {
+class CuteCard extends StatefulWidget {
   const CuteCard({super.key, required this.child, this.color, this.onTap, this.padding});
   final Widget child;
   final Color? color;
   final VoidCallback? onTap;
   final EdgeInsetsGeometry? padding;
   @override
+  State<CuteCard> createState() => _CuteCardState();
+}
+
+class _CuteCardState extends State<CuteCard> {
+  bool _down = false;
+  @override
   Widget build(BuildContext context) {
+    final color = widget.color;
+    final onTap = widget.onTap;
+    final padding = widget.padding;
+    final child = widget.child;
     // 官方主题: 白卡就是白卡、彩卡原色(原始定版); 其他主题只轻染一层
     final base = AimelyPalette.official
         ? (color ?? Colors.white)
@@ -174,14 +185,22 @@ class CuteCard extends StatelessWidget {
       child: child,
     );
     if (onTap == null) return w;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        splashColor: cutePinkSoft.withValues(alpha: 0.55),
-        highlightColor: cutePinkSoft.withValues(alpha: 0.35),
-        borderRadius: BorderRadius.circular(32),
-        child: w,
+    return AnimatedScale(
+      scale: _down ? 0.985 : 1,
+      duration: Duration(milliseconds: _down ? 80 : 300),
+      curve: _down ? Curves.easeOut : Curves.easeOutBack,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          onTapDown: (_) => setState(() => _down = true),
+          onTapUp: (_) => setState(() => _down = false),
+          onTapCancel: () => setState(() => _down = false),
+          splashColor: cutePinkSoft.withValues(alpha: 0.55),
+          highlightColor: cutePinkSoft.withValues(alpha: 0.35),
+          borderRadius: BorderRadius.circular(32),
+          child: w,
+        ),
       ),
     );
   }
@@ -319,7 +338,7 @@ class CuteSwitch extends StatelessWidget {
         toggled: value,
         child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () => onChanged(!value),
+        onTap: () { HapticFeedback.selectionClick(); onChanged(!value); },
         child: SizedBox(
           width: 64,
           height: 44,
@@ -447,11 +466,12 @@ class _RingPainter extends CustomPainter {
 
 /// 粉色渐变头像 + 在线绿点
 class CuteAvatar extends StatelessWidget {
-  const CuteAvatar({super.key, required this.name, this.size = 50, this.blue = false, this.imageBytes});
+  const CuteAvatar({super.key, required this.name, this.size = 50, this.blue = false, this.imageBytes, this.online = true});
   final String name;
   final double size;
   final bool blue;
   final Uint8List? imageBytes; // 自定义头像(缩略图字节), 有则优先显示
+  final bool online; // 在线绿点/离线灰点, 对方头像按真实在线状态传
   @override
   Widget build(BuildContext context) => Stack(
         clipBehavior: Clip.none,
@@ -494,7 +514,7 @@ class CuteAvatar extends StatelessWidget {
               width: 13,
               height: 13,
               decoration: BoxDecoration(
-                  color: const Color(0xFF5FD68B),
+                  color: online ? const Color(0xFF5FD68B) : const Color(0xFFB9B9B9),
                   shape: BoxShape.circle,
                   border: Border.all(color: Colors.white, width: 2.5)),
             ),
@@ -550,7 +570,8 @@ class CuteListTile extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(24),
-          child: Padding(
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 56),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
             child: Row(
               children: [

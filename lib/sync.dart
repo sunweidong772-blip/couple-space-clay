@@ -464,12 +464,14 @@ class SyncService {
   /// 聊天/权限请求等必须送达的消息: 保留消息离线补投, 带唯一 id 防重复
   void publishReliable(Map<String, dynamic> msg) {
     if (!active) return;
-    final id = '$myId-${DateTime.now().millisecondsSinceEpoch}-${_seq++}';
+    final id = (msg['mid'] as String?)?.isNotEmpty == true
+        ? msg['mid'] as String
+        : '$myId-${DateTime.now().millisecondsSinceEpoch}-${_seq++}';
     final full = {
       ...msg,
       'from': myId,
       'name': me,
-      'ts': DateTime.now().millisecondsSinceEpoch,
+      'ts': (msg['ts'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch,
       'mid': id,
     };
     _pendingAck[id] =
@@ -487,8 +489,9 @@ class SyncService {
 
   void publishReport(String text) => publish({'type': 'report', 'text': text});
 
-  void publishChat(String text) =>
-      publishReliable({'type': 'chat', 'text': text});
+  void publishChat(String text, {String mid = '', int ts = 0}) =>
+      publishReliable({'type': 'chat', 'text': text,
+        if (mid.isNotEmpty) 'mid': mid, if (ts > 0) 'ts': ts});
 
   void publishCheckin(String date) =>
       publishReliable({'type': 'checkin', 'date': date});
