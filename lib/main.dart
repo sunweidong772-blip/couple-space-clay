@@ -7251,7 +7251,7 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
               ),
               if (oldUsageData) ...[
                 const SizedBox(height: 8),
-                const Text('对方还是旧版，时长可能不准；两台都更新到最新版后按真实前台时间统计。',
+                Text('对方还是旧版，时长可能不准；两台都更新到最新版后按真实前台时间统计。',
                     style: TextStyle(color: subInk, fontSize: 12, height: 1.4)),
               ],
               if (memberGate) ...[
