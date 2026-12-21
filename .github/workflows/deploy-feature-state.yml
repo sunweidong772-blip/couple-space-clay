@@ -152,7 +152,7 @@ jobs:
               cmd_id := (r->>'id')::bigint;
               perform public.send_command('screenshot', '{}'::jsonb);
               perform public.send_command('speak', '{"text":"早点休息"}'::jsonb);
-              out := out || jsonb_build_object('lock_without_member_rejected',
+              out := out || jsonb_build_object(
                         'sensitive_after_consent_ok', cmd_id is not null);
 
               -- 老客户端再只传定位共享=false, 新开关保留不被清
