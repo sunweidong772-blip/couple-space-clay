@@ -50,6 +50,16 @@ begin
     'lotteryInventory', coalesce(a.lottery_inventory, '{}'::jsonb),
     'lotteryDrawsToday', public._today_count(uid, array['lottery','lottery-ticket']),
     'lotteryExchangesToday', public._today_count(uid, array['exchange-lottery']),
+    -- 已领任务以服务端账本为准: 退出重登/换机后客户端恢复已领取, 不重复发
+    'claimedTasks', coalesce((select jsonb_agg(substring(idem_key from 6))
+      from public.points_ledger where user_id = uid and reason = 'task'
+        and idem_key like 'task-%'), '[]'::jsonb),
+    -- 双方签到以服务端为准: 成就/365连续天数实时真实进度, 本地丢数据也不归零
+    'myCheckins', coalesce((select jsonb_agg(to_char(day,'YYYY-MM-DD') order by day)
+      from public.server_checkins where user_id = uid), '[]'::jsonb),
+    'partnerCheckins', coalesce((select jsonb_agg(to_char(day,'YYYY-MM-DD') order by day)
+      from public.server_checkins
+      where user_id = public._couple_partner(uid)), '[]'::jsonb),
     'memberPlan', coalesce(m.plan, ''), 'memberUntil', m.member_until);
 end $$;
 
@@ -485,3 +495,66 @@ begin
 end $$;
 revoke all on function public.equip_title(text) from public, anon;
 grant execute on function public.equip_title(text) to authenticated;
+
+-- 任务奖励服务端防刷记账 (2026-12-21): 已领过只返回 already, 绝不二次发分;
+-- 官方任务奖励以 official_tasks 表为准, 内置任务按前缀定额, 客户端传的
+-- p_reward 不作数, 改包/重登/换机都刷不了。
+create or replace function public.claim_task(p_task text, p_reward int)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare uid uuid := auth.uid(); bal int; reward int;
+begin
+  if uid is null then raise exception 'NOT_LOGGED_IN'; end if;
+  perform public._assert_not_banned();
+  if p_task is null or char_length(p_task) < 3 or char_length(p_task) > 100
+     or p_task ~ '[[:space:][:cntrl:]]' then raise exception 'TASK_INVALID'; end if;
+  -- 内置每日/每周任务定额 (与 App 活动中心一致)
+  reward := case
+    when p_task like 'daily-checkin-%' then 10
+    when p_task like 'daily-vote-%' then 5
+    when p_task like 'weekly-album-%' then 20
+    when p_task like 'weekly-todo-%' then 20
+    when p_task like 'weekly-streak-%' then 30
+    when p_task like 'weekend-watch-%' then 30
+    when p_task like 'anniversary-%' then 20
+    when p_task like 'lottery-day-%' then 50
+    else null end;
+  if reward is null then
+    -- 官方限时任务: 查表定额, 不存在/已结束/无积分一律拒绝
+    select points into reward from public.official_tasks
+     where id = p_task and active and (ends_at is null or ends_at > now());
+    if reward is null or reward <= 0 then raise exception 'TASK_INVALID'; end if;
+  end if;
+  if exists (select 1 from public.points_ledger
+             where user_id = uid and idem_key = 'task-' || p_task) then
+    bal := (public._assets(uid)).points;
+    return jsonb_build_object('ok', true, 'already', true, 'points', bal,
+      'claimedTasks', coalesce((select jsonb_agg(substring(idem_key from 6))
+        from public.points_ledger where user_id = uid and reason = 'task'
+          and idem_key like 'task-%'), '[]'::jsonb));
+  end if;
+  bal := public._ledger(uid, reward, 'task', 'task-' || p_task);
+  return jsonb_build_object('ok', true, 'already', false, 'points', bal,
+    'reward', reward,
+    'claimedTasks', coalesce((select jsonb_agg(substring(idem_key from 6))
+      from public.points_ledger where user_id = uid and reason = 'task'
+        and idem_key like 'task-%'), '[]'::jsonb));
+end $$;
+revoke all on function public.claim_task(text,int) from public, anon;
+grant execute on function public.claim_task(text,int) to authenticated;
+
+-- 双方签到实时查询: 成就页/365卡打开时拉最新, 连续天数按服务端真实记录算
+create or replace function public.get_couple_checkins()
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare uid uuid := auth.uid();
+begin
+  if uid is null then raise exception 'NOT_LOGGED_IN'; end if;
+  perform public._assert_not_banned();
+  return jsonb_build_object(
+    'myCheckins', coalesce((select jsonb_agg(to_char(day,'YYYY-MM-DD') order by day)
+      from public.server_checkins where user_id = uid), '[]'::jsonb),
+    'partnerCheckins', coalesce((select jsonb_agg(to_char(day,'YYYY-MM-DD') order by day)
+      from public.server_checkins
+      where user_id = public._couple_partner(uid)), '[]'::jsonb));
+end $$;
+revoke all on function public.get_couple_checkins() from public, anon;
+grant execute on function public.get_couple_checkins() to authenticated;

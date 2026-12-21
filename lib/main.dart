@@ -1144,14 +1144,6 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners(); save(); publishJar();
   }
 
-  String claimTask(String id, int reward) {
-    if (claimedTasks.contains(id)) return '已经领取啦';
-    claimedTasks.add(id);
-    points += reward;
-    notifyListeners(); save();
-    return '领取成功 +$reward 积分';
-  }
-
   // ---- 头像 / 情侣相册 / 100件小事 ----
   String myAvatarB64 = ''; // 我的头像缩略图(jpeg base64), 同步给对方
   String partnerAvatarB64 = ''; // 对方头像缩略图
@@ -2021,6 +2013,25 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     setInt('lotteryDrawsToday', lotteryDrawsToday, (v) => lotteryDrawsToday = v);
     setInt('lotteryExchangesToday', lotteryExchangesToday,
         (v) => lotteryExchangesToday = v);
+    // 已领任务/双方签到以服务端为准合并: 退出重登、换机后恢复,
+    // 任务不重复领, 成就与365连续天数不归零
+    if (data['claimedTasks'] is List) {
+      final before = claimedTasks.length;
+      claimedTasks.addAll(
+          (data['claimedTasks'] as List).map((e) => e.toString()));
+      if (claimedTasks.length != before) changed = true;
+    }
+    if (data['myCheckins'] is List) {
+      final before = myCheckins.length;
+      myCheckins.addAll((data['myCheckins'] as List).map((e) => e.toString()));
+      if (myCheckins.length != before) changed = true;
+    }
+    if (data['partnerCheckins'] is List) {
+      final before = partnerCheckins.length;
+      partnerCheckins.addAll(
+          (data['partnerCheckins'] as List).map((e) => e.toString()));
+      if (partnerCheckins.length != before) changed = true;
+    }
     if (data['lotteryInventory'] is Map) {
       final inv = Map<String, dynamic>.from(data['lotteryInventory'] as Map);
       final dc = (inv['doubleCards'] as num?)?.toInt() ?? 0;
@@ -2275,7 +2286,38 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   /// 从服务端拉对方打卡 (对方签了但 MQTT 没送到时兜底, 每分钟随资产同步)
   Future<void> syncPartnerCheckins() async {
     final sb = _sb;
-    if (sb == null || sb.auth.currentUser == null || !bound) return;
+    if (sb == null || sb.auth.currentUser == null) return;
+    try {
+      // 双方签到一起拉: 自己换机/重登后本地为空也不再连续0天
+      final data = await sb.rpc('get_couple_checkins');
+      if (data is Map) {
+        var changed = false;
+        if (data['myCheckins'] is List) {
+          final before = myCheckins.length;
+          myCheckins.addAll(
+              (data['myCheckins'] as List).map((e) => e.toString()));
+          if (myCheckins.length != before) changed = true;
+        }
+        if (data['partnerCheckins'] is List) {
+          final before = Set<String>.of(partnerCheckins);
+          partnerCheckins.addAll(
+              (data['partnerCheckins'] as List).map((e) => e.toString()));
+          if (partnerCheckins.length != before.length) {
+            _notePartnerCheckins(before);
+            changed = true;
+          }
+        }
+        if (changed) {
+          _settleCheckinRewards();
+          notifyListeners();
+          save();
+          scheduleAchievementCheck();
+        }
+        return;
+      }
+    } catch (_) {}
+    // 旧服务端兜底: 只拉对方
+    if (!bound) return;
     try {
       final data = await sb.rpc('get_partner_checkins');
       if (data is List) {
@@ -2362,7 +2404,11 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       _applyAssets(data);
       notifyListeners();
       save();
-      return '领取成功 +$reward 积分';
+      // 服务端账本已领过: 不二次发分, 如实提示
+      if (data is Map && data['already'] == true) return '已经领取啦';
+      final got = (data is Map && data['reward'] is num)
+          ? (data['reward'] as num).toInt() : reward;
+      return '领取成功 +$got 积分';
     } catch (e) {
       return _serverErr(e);
     }
@@ -4539,6 +4585,11 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           if (i == 1 && Store.I.unreadChat > 0) {
             Store.I.unreadChat = 0;
             Store.I.save();
+          }
+          if (i == 2) {
+            // 进活动中心实时拉服务端: 365连续/任务已领/积分都是最新
+            Store.I.syncPartnerCheckins();
+            Store.I.syncServerAssets(force: true);
           }
         }),
       ),
@@ -9712,8 +9763,21 @@ class AchievementMedal extends StatelessWidget {
   }
 }
 
-class AchievementsPage extends StatelessWidget {
+class AchievementsPage extends StatefulWidget {
   const AchievementsPage({super.key});
+  @override
+  State<AchievementsPage> createState() => _AchievementsPageState();
+}
+class _AchievementsPageState extends State<AchievementsPage> {
+  @override
+  void initState() {
+    super.initState();
+    // 打开成就页实时拉服务端: 双方签到/已领任务/会员徽章都是最新真实进度
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Store.I.syncPartnerCheckins();
+      Store.I.syncServerAssets(force: true);
+    });
+  }
   @override
   Widget build(BuildContext context) => SubPage(
     title: '情侣成就',
