@@ -10566,7 +10566,8 @@ class _CheckinHomeCard extends StatelessWidget {
           ]),
         ),
         CuteButton(
-          onPressed: () {
+          // 已签到禁用: 状态以服务端同步的 myCheckins 为准, 不再可点
+          onPressed: s.checkedToday ? null : () {
             if (!s.bound) { push(context, const BindPage()); return; }
             s.checkInServer().then((m) { if (context.mounted) toast(context, m); });
           },
@@ -10617,8 +10618,21 @@ class _MemberHomeCard extends StatelessWidget {
   }
 }
 
-class CheckinPage extends StatelessWidget {
+class CheckinPage extends StatefulWidget {
   const CheckinPage({super.key});
+  @override
+  State<CheckinPage> createState() => _CheckinPageState();
+}
+class _CheckinPageState extends State<CheckinPage> {
+  @override
+  void initState() {
+    super.initState();
+    // 打开打卡页实时拉服务端双方签到, 按钮已签到状态与连续天数同步最新
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Store.I.syncPartnerCheckins();
+      Store.I.syncServerAssets(force: true);
+    });
+  }
   @override
   Widget build(BuildContext context) {
     return SubPage(
@@ -10669,7 +10683,7 @@ class CheckinPage extends StatelessWidget {
                 SizedBox(
                   width: double.infinity,
                   child: CuteButton(
-                    onPressed: () {
+                    onPressed: s.checkedToday ? null : () {
                       if (!s.bound) { push(context, const BindPage()); return; }
                       s.checkInServer().then((m) { if (context.mounted) toast(context, m); });
                     },
