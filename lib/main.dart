@@ -371,6 +371,8 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   int _lastOpenReportAt = 0; // 打开 App 报备节流, 防反复开关刷屏
   int _lastScreenReportAt = 0; // 亮/熄/解锁报备节流: 5分钟内只报一条, 防刷屏
   int _lastCallReportAt = 0; // 通话记录只报最新一条一次
+  int _lastAppOpenCheckAt = 0; // 打开App报备检查节流(1分钟查一次使用统计)
+  int _lastAppOpenStart = 0; // 已报备的最新应用会话开始时刻, 防重复报同一打开
   String _lastWifiReport = ''; // WiFi名读不到时不重复报同一网络
   bool _syncPolling = false;
   Timer? _syncPollTimer;
@@ -455,7 +457,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     '定位共享': '位置、距离、轨迹与定位提醒',
     '自动报备': '打开 App、WiFi、电量、步数、天气',
     '手机状态': '打开/关闭手机、使用时长、休眠与夜深提醒',
-    'App使用统计': '当日用过的 App、次数、时长与活动时间线',
+    'App使用统计': '当日用过的 App、次数、时长、活动时间线与打开了什么 App 的报备',
     '通话记录': '去电/来电记录（有备注显示备注名+尾号，无备注显示全部号码；双方同意+Plus才同步）',
     '远程锁屏': '对方可一键锁定你的手机屏幕',
     '实时截屏': '对方可截取你当前手机屏幕',
@@ -478,11 +480,21 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   /// 游戏/心情/真心话进消息时间线: 同一内容只加一次。
   /// 旧版心跳状态先把变化吃掉, 事件再到时判无变化不加时间线,
   /// 对方消息页什么都看不到, 也不知道同步没同步。
-  bool addTimelineOnce(String key, String text, {bool mine = false}) {
+  bool addTimelineOnce(String key, String text, {bool mine = false, int ts = 0}) {
+    // 以时间线本身为准去重: 去重键单独落盘, save 中途被杀/并发覆盖时
+    // 键丢了但消息在, 三通道(checkin/checkin_state/心跳/服务端拉取)
+    // 会各加一条同文案。消息带 mid=key 后同 JSON 落盘, 不再对不上。
+    if (timeline.any((e) => e.mid == key)) {
+      timelineKeys.add(key);
+      return false;
+    }
     if (!timelineKeys.add(key)) return false;
     if (timelineKeys.length > 400) timelineKeys.remove(timelineKeys.first);
+    final at = ts > 0 ? ts : DateTime.now().millisecondsSinceEpoch;
     timeline.add(ChatItem(text,
-        mine: mine, time: _hhmm(DateTime.now()), isReport: true));
+        mine: mine,
+        time: _hhmm(DateTime.fromMillisecondsSinceEpoch(at)),
+        isReport: true, mid: key, ts: at));
     if (!mine && shellTab != 1) unreadChat++;
     save();
     return true;
@@ -498,7 +510,6 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       final text = d == todayKey ? '$name 已签到打卡' : '$name 补签了昨天';
       if (addTimelineOnce('rcheckin|$d', text)) {
         _notifyIfBackground(text);
-        if (shellTab != 1) unreadChat++;
       }
     }
   }
@@ -699,7 +710,11 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     // 同意状态必须送达: 丢了对方就一直等同意, 步数/电量/WiFi/天气全不显示
     SyncService.I.publishReliable({
       'type': 'consent_state',
-      'consent': {for (final k in consentKeys) k: toggles[k] ?? false},
+      'consent': {
+        for (final k in consentKeys) k: toggles[k] ?? false,
+        // 旧版对方只认「语音播报」, 镜像一份免得它一直等同意
+        '语音播报': toggles['录音播报'] ?? false,
+      },
     });
   }
 
@@ -713,7 +728,10 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       final data = (push || _consentLocalSet)
           ? await sb.rpc('set_my_consent', params: {
               'p_consent': {
-                for (final k in consentKeys) k: toggles[k] ?? false
+                for (final k in consentKeys) k: toggles[k] ?? false,
+                // 服务端旧白名单只认「语音播报」会丢弃「录音播报」,
+                // 两键同值一起传, 新旧服务端都存得下
+                '语音播报': toggles['录音播报'] ?? false,
               }
             })
           : await sb.rpc('get_couple_consent');
@@ -721,8 +739,10 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       // 重装/新手机本机没设过: 恢复服务器上我的同意
       if (!_consentLocalSet && data['mine'] is Map) {
         var changed = false;
+        final mineMap = Map<dynamic, dynamic>.from(data['mine'] as Map);
+        mineMap['录音播报'] ??= mineMap['语音播报'];
         for (final k in consentKeys) {
-          final v = (data['mine'] as Map)[k];
+          final v = mineMap[k];
           if (v is bool && (toggles[k] ?? false) != v) {
             toggles[k] = v;
             changed = true;
@@ -1343,6 +1363,17 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
               .map((e) => ChatItem.fromJson(e as Map<String, dynamic>)));
       }
     } catch (_) {}
+    // 存量去重: 旧版签到等报备没带 mid, 三通道各加一条同文案同时间
+    // (如同一分钟三条「已签到打卡」)。同文案+同时间的报备只留第一条;
+    // 带 mid 的按 mid 去重。聊天消息不动。
+    {
+      final seenReport = <String>{};
+      timeline.removeWhere((e) {
+        if (!e.isReport) return false;
+        final k = e.mid.isNotEmpty ? 'mid|${e.mid}' : 'txt|${e.time}|${e.text}';
+        return !seenReport.add(k);
+      });
+    }
     myCode = p.getString('myCode') ?? '';
     myCodeAt = p.getInt('myCodeAt') ?? 0;
     if (myCode.isEmpty) {
@@ -1483,6 +1514,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     myWifi = ''; // 网络状态不持久化, 旧 WiFi 名不许冒充实时
     p.remove('myWifi');
     _lastOpenReportAt = p.getInt('lastOpenReportAt') ?? 0;
+    _lastAppOpenStart = p.getInt('lastAppOpenStart') ?? 0;
     if (!_syncRewindDone && _syncCursor > 0) {
       // v1.5.25 首次拉取把事件类(聊天)跳过却推进游标, 对方离线/
       // 升级期间发的聊天永久漏收。回退一段重拉, seenMids 去重。
@@ -1492,6 +1524,14 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     seenMids.addAll(p.getStringList('seenMids') ?? []);
     if (timeline.isNotEmpty) {
       timelineKeys.addAll(p.getStringList('timelineKeys') ?? []);
+      // 时间线里已有的报备 mid 回填去重键; 旧版签到消息没 mid,
+      // 今天已显示过「已签到打卡」就种下今日键, 重启不再补第二条
+      timelineKeys.addAll(
+          timeline.where((e) => e.mid.isNotEmpty).map((e) => e.mid));
+      if (partnerCheckedToday &&
+          timeline.any((e) => e.isReport && e.text.endsWith('已签到打卡'))) {
+        timelineKeys.add('rcheckin|$todayKey');
+      }
     }
     declinedConsent.addAll(p.getStringList('declinedConsent') ?? []);
     // 后台守护默认开 (已绑定时): 旧版默认关, 关 App 就收不到推送。
@@ -1626,6 +1666,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     await p.setBool('syncRewindV1528', true);
     await p.remove('myWifi');
     await p.setInt('lastOpenReportAt', _lastOpenReportAt);
+    await p.setInt('lastAppOpenStart', _lastAppOpenStart);
     await p.setStringList('seenMids', seenMids.toList());
     await p.setStringList('timelineKeys', timelineKeys.toList());
     await p.setStringList('declinedConsent', declinedConsent.toList());
@@ -1651,9 +1692,32 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     if (sb == null || sb.auth.currentUser == null) return '先登录再删除';
     try {
       await sb.rpc('delete_my_data');
+      // 服务端删了, 本机共享副本也必须清掉, 否则界面还看得到、
+      // 下次同步还会把日记/愿望/相册清单重新发给对方, 等于没删。
+      // 账号资料、绑定、积分、会员保留。
       partnerUsage = {}; partnerCalls = [];
       for (final k in consentKeys) { toggles[k] = false; partnerConsent[k] = false; }
       geofences.clear();
+      timeline.clear(); diary.clear(); wishes.clear();
+      myCheckins.clear(); partnerCheckins.clear(); checked.clear();
+      myTrack.clear(); partnerTrack.clear();
+      todoDone.clear(); todoDeleted.clear(); todoCustom.clear();
+      jarSaved = 0; jarDays.clear();
+      partnerWifi = ''; partnerNetwork = ''; partnerBattery = null;
+      partnerCharging = false; partnerLat = null; partnerLng = null;
+      partnerSteps = null; partnerWeather = ''; partnerOnline = false;
+      partnerMood = ''; partnerMoodDay = '';
+      partnerDailyLine = ''; partnerLineDay = '';
+      todayDish = null; myVote = ''; myVoteDay = '';
+      partnerVote = ''; partnerVoteDay = '';
+      quizMyQ = ''; quizMyA = ''; quizTaQ = ''; quizTaA = '';
+      truthMyQ = ''; truthTaQ = ''; truthTaA = ''; truthMyA = '';
+      partnerReadUpToTs = 0; partnerReadAt = 0;
+      for (final p in album.toList()) {
+        try { await deletePhotoBytes(p.id); } catch (_) {}
+      }
+      album.clear(); deletedPhotoIds.clear();
+      await _saveAlbum();
       notifyListeners(); save();
       return '共享数据已删除，敏感共享已全部关闭';
     } catch (e) {
@@ -2967,7 +3031,8 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
           if (!dup) {
             _seenMid(rmid);
             timeline.add(ChatItem(t,
-                mine: false, time: rtime, isReport: true, mid: rmid));
+                mine: false, time: rtime, isReport: true, mid: rmid,
+                ts: rts > 0 ? rts : DateTime.now().millisecondsSinceEpoch));
             save();
             try { _notifyIfBackground(t); } catch (_) {}
           }
@@ -3005,7 +3070,6 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
           final text = msg ?? '$displayName 已签到打卡';
           if (addTimelineOnce('rcheckin|$d', text)) {
             _notifyIfBackground('$displayName 已签到打卡');
-            if (shellTab != 1) unreadChat++;
           } else if (!before.contains(d)) {
             _notifyIfBackground('$displayName 已签到打卡');
           }
@@ -3185,8 +3249,46 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       case 'device_event':
         final t = m['text'] as String? ?? '';
         if (t.isNotEmpty) {
-          addTimelineOnce('dev|${m['mid']}', t);
+          addTimelineOnce('dev|${m['mid']}', t,
+              ts: (m['ts'] as num?)?.toInt() ?? 0);
           _notifyIfBackground(t);
+        }
+        break;
+      case 'app_open':
+        // 对方打开了什么App进消息报备; 10分钟内连续切应用合并成一条
+        // 更新同一条(防刷屏), 不逐个刷。按消息mid去重, 三通道只算一次。
+        final appName = (m['app'] as String? ?? '').trim();
+        final ats = (m['at'] as num?)?.toInt() ?? 0;
+        final amid = 'appopenmsg|${m['mid']}';
+        if (appName.isNotEmpty && !timelineKeys.contains(amid)) {
+          timelineKeys.add(amid);
+          final at = ats > 0 ? ats : DateTime.now().millisecondsSinceEpoch;
+          final idx = timeline.lastIndexWhere((e) =>
+              e.isReport && e.mid.startsWith('appopen|') &&
+              at - e.ts >= 0 && at - e.ts < 10 * 60 * 1000);
+          if (idx >= 0) {
+            final old = timeline[idx];
+            // 旧文案「X 打开了微信」或「X 打开了微信、抖音（已合并2个应用）」
+            final base = old.text.split('（已合并').first;
+            final apps = base.contains(' 打开了')
+                ? base.split(' 打开了').last.split('、')
+                : <String>[];
+            if (!apps.contains(appName)) apps.add(appName);
+            timeline[idx] = ChatItem(
+                '$displayName 打开了${apps.join('、')}'
+                '${apps.length > 1 ? '（已合并${apps.length}个应用）' : ''}',
+                mine: false,
+                time: _hhmm(DateTime.fromMillisecondsSinceEpoch(at)),
+                isReport: true, mid: old.mid, ts: at);
+          } else {
+            timeline.add(ChatItem('$displayName 打开了$appName',
+                mine: false,
+                time: _hhmm(DateTime.fromMillisecondsSinceEpoch(at)),
+                isReport: true, mid: 'appopen|$at', ts: at));
+            if (shellTab != 1) unreadChat++;
+          }
+          _notifyIfBackground('$displayName 打开了$appName');
+          save();
         }
         break;
       case 'usage_stats':
@@ -3570,6 +3672,42 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
           SyncService.I.publish(
               {'type': 'device_event', 'text': '夜深了，$displayMe 还没睡'});
         }
+      }
+    }
+    // 打开App报备: 双方同意App使用统计(+Plus)才报; 每分钟查一次
+    // 使用统计会话, 只报最近5分钟内新打开的最新一个应用(切一串只报
+    // 最后那个, 接收端再按10分钟合并), 自己/桌面/系统组件不报。
+    if (consentEffective('App使用统计') &&
+        nowMs - _lastAppOpenCheckAt > 60000) {
+      _lastAppOpenCheckAt = nowMs;
+      final usage = await DeviceBridge.usageStats(0);
+      final sessions = (usage['timeline'] as List? ?? [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .where((e) {
+            final start = (e['start'] as num?)?.toInt() ?? 0;
+            final pkg = e['pkg'] as String? ?? '';
+            final name = (e['name'] as String? ?? '').trim();
+            return start > _lastAppOpenStart &&
+                nowMs - start < 5 * 60 * 1000 &&
+                pkg != 'com.xiaofangkuai.couple_space' &&
+                !pkg.contains('launcher') &&
+                !pkg.startsWith('com.android.systemui') &&
+                name.isNotEmpty && name != '其他应用';
+          })
+          .toList()
+        ..sort((a, b) => ((b['start'] as num?) ?? 0)
+            .compareTo((a['start'] as num?) ?? 0));
+      if (sessions.isNotEmpty) {
+        final latest = sessions.first;
+        _lastAppOpenStart = (latest['start'] as num).toInt();
+        // 应用名属敏感使用数据: 只走自有服务器通道, 服务端校验双方同意+Plus
+        SyncService.I.publishOwnOnly({
+          'type': 'app_open',
+          'app': (latest['name'] as String).trim(),
+          'at': _lastAppOpenStart,
+        });
+        save();
       }
     }
     // App使用统计/通话记录: 每小时同步一次, 不刷屏
@@ -5430,19 +5568,50 @@ class _ReportPageState extends State<ReportPage> {
         final s = Store.I;
         // 显示层合并: 历史已刷屏的亮/熄/解锁报备连续出现时只留最后一条
         // 并标注合并条数, 旧数据不用删也不再刷屏。
-        final rawItems = s.timeline;
+        // 按真实时间排序: 旧版按收到顺序排, 回退重拉/积压补投的旧消息
+        // 插在最后, 时间看起来乱跳。新消息带ts; 旧消息只有HH:mm,
+        // 按今天推算、晚于当前时刻算昨天, 稳定排序同刻保持原序。
+        int effTs(ChatItem e) {
+          if (e.ts > 0) return e.ts;
+          final parts = e.time.split(':');
+          if (parts.length != 2) return 0;
+          final h = int.tryParse(parts[0]) ?? 0;
+          final min = int.tryParse(parts[1]) ?? 0;
+          final now = DateTime.now();
+          var t = DateTime(now.year, now.month, now.day, h, min);
+          if (t.isAfter(now.add(const Duration(minutes: 5)))) {
+            t = t.subtract(const Duration(days: 1));
+          }
+          return t.millisecondsSinceEpoch;
+        }
+        final indexed = s.timeline.asMap().entries.toList()
+          ..sort((a, b) {
+            final c = effTs(a.value).compareTo(effTs(b.value));
+            return c != 0 ? c : a.key.compareTo(b.key);
+          });
+        final rawItems = indexed.map((e) => e.value).toList();
         final items = <ChatItem>[];
-        bool isScreenReport(ChatItem e) => e.isReport &&
-            (e.text.contains('打开了手机') || e.text.contains('关闭了手机') ||
-             e.text.contains('解锁了手机'));
+        // 合并分组: 手机状态一类、打开App一类, 两类不混并免得互相吞掉
+        String mergeKind(ChatItem e) {
+          if (!e.isReport) return '';
+          if (e.mid.startsWith('appopen|')) return 'app';
+          if (e.text.contains('打开了手机') ||
+              e.text.contains('关闭了手机') ||
+              e.text.contains('解锁了手机')) return 'screen';
+          return '';
+        }
         var i0 = 0;
         while (i0 < rawItems.length) {
-          if (isScreenReport(rawItems[i0])) {
+          if (mergeKind(rawItems[i0]).isNotEmpty) {
             var j = i0;
-            while (j + 1 < rawItems.length && isScreenReport(rawItems[j + 1])) { j++; }
+            while (j + 1 < rawItems.length &&
+                mergeKind(rawItems[j + 1]) == mergeKind(rawItems[i0])) { j++; }
             final last = rawItems[j];
             items.add(j > i0
-                ? ChatItem('${last.text}（已合并 ${j - i0} 条手机状态）',
+                ? ChatItem(
+                    last.mid.startsWith('appopen|')
+                        ? last.text
+                        : '${last.text}（已合并 ${j - i0} 条手机状态）',
                     mine: last.mine, time: last.time, isReport: true,
                     mid: last.mid, ts: last.ts)
                 : last);
@@ -7537,6 +7706,13 @@ class RemoteGuardPage extends StatefulWidget {
 }
 
 class _RemoteGuardPageState extends State<RemoteGuardPage> {
+  @override
+  void initState() {
+    super.initState();
+    // 进页先拉服务端最新同意状态, 对方刚同意不用等每分钟同步
+    Store.I.syncConsentServer();
+  }
+
   bool _recording = false;
   bool _pressing = false;
   int _recordSecs = 0;
@@ -7545,8 +7721,13 @@ class _RemoteGuardPageState extends State<RemoteGuardPage> {
   Future<void> _startRecord() async {
     final s = Store.I;
     if (!s.consentEffective('录音播报')) {
-      toast(context, '双方先在双人绑定页同意「录音播报」');
-      return;
+      // 先刷新服务端同意状态再判一次, 免得对方刚同意本机还没同步就误报
+      await s.syncConsentServer();
+      if (!mounted) return;
+      if (!s.consentEffective('录音播报')) {
+        toast(context, '录音播报未生效：${s.consentLabel('录音播报')}');
+        return;
+      }
     }
     final st = await Permission.microphone.request();
     if (!st.isGranted) {
@@ -7607,7 +7788,15 @@ class _RemoteGuardPageState extends State<RemoteGuardPage> {
       child: clayCard(
         onTap: ok
             ? onTap
-            : () => toast(context, '双方先在双人绑定页同意「$consentKey」'),
+            : () async {
+                await s.syncConsentServer();
+                if (context.mounted) {
+                  toast(context,
+                      s.consentEffective(consentKey)
+                          ? '同意状态已刷新，再点一次'
+                          : '$consentKey未生效：${s.consentLabel(consentKey)}');
+                }
+              },
         child: Row(children: [
           Expanded(
             child: Column(
@@ -8609,7 +8798,6 @@ class _AccountPageState extends State<AccountPage> {
                       ),
                       const SizedBox(height: 14),
                       Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Semantics(
                             label: '同意用户协议和隐私政策',
@@ -8620,6 +8808,9 @@ class _AccountPageState extends State<AccountPage> {
                               curve: Curves.easeOutBack,
                               child: Checkbox(
                                 value: _agreedLegal,
+                                visualDensity: VisualDensity.compact,
+                                materialTapTargetSize:
+                                    MaterialTapTargetSize.shrinkWrap,
                                 onChanged: (v) {
                                   HapticFeedback.selectionClick();
                                   setState(() => _agreedLegal = v ?? false);
@@ -8627,23 +8818,54 @@ class _AccountPageState extends State<AccountPage> {
                               ),
                             ),
                           ),
+                          const SizedBox(width: 4),
+                          // 同意条款必须一行: 不用 Wrap/TextButton(默认内边距会把
+                          // 《隐私政策》挤到第二行), 窄屏整体等比缩小也不折行。
                           Expanded(
-                            child: Wrap(
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                const Text('我已阅读并同意'),
-                                TextButton(
-                                  onPressed: () => push(context, const LegalPage(
-                                      title: '用户协议', body: aimelyUserAgreement)),
-                                  child: const Text('《用户协议》'),
-                                ),
-                                const Text('和'),
-                                TextButton(
-                                  onPressed: () => push(context, const LegalPage(
-                                      title: '隐私政策', body: aimelyPrivacyPolicy)),
-                                  child: const Text('《隐私政策》'),
-                                ),
-                              ],
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Text('我已阅读并同意',
+                                      maxLines: 1,
+                                      style: TextStyle(fontSize: 13)),
+                                  GestureDetector(
+                                    onTap: () => push(context, const LegalPage(
+                                        title: '用户协议',
+                                        body: aimelyUserAgreement)),
+                                    child: const Padding(
+                                      padding:
+                                          EdgeInsets.symmetric(vertical: 8),
+                                      child: Text('《用户协议》',
+                                          maxLines: 1,
+                                          style: TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w800,
+                                              color: Color(0xFFC24B6B))),
+                                    ),
+                                  ),
+                                  const Text('和',
+                                      maxLines: 1,
+                                      style: TextStyle(fontSize: 13)),
+                                  GestureDetector(
+                                    onTap: () => push(context, const LegalPage(
+                                        title: '隐私政策',
+                                        body: aimelyPrivacyPolicy)),
+                                    child: const Padding(
+                                      padding:
+                                          EdgeInsets.symmetric(vertical: 8),
+                                      child: Text('《隐私政策》',
+                                          maxLines: 1,
+                                          style: TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w800,
+                                              color: Color(0xFFC24B6B))),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ],

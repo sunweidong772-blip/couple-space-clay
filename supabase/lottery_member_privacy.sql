@@ -319,7 +319,7 @@ begin
     'created_at', r.created_at, 'updated_at', r.updated_at);
 end $$;
 
--- 同步通道敏感类型门控: usage_stats/call_log/screen_shot 需双方同意 + Plus;
+-- 同步通道敏感类型门控: usage_stats/app_open/call_log/screen_shot 需双方同意 + Plus;
 -- 不满足直接返回 false 不落库, 改客户端也拿不到/发不出敏感数据。
 create or replace function public.send_couple_message(
   p_mid text, p_type text, p_payload jsonb)
@@ -342,6 +342,7 @@ begin
   if partner is null then return false; end if;
   consent_key := case p_type
                    when 'usage_stats' then 'App使用统计'
+                   when 'app_open' then 'App使用统计'
                    when 'call_log' then '通话记录'
                    when 'screen_shot' then '实时截屏'
                    else null end;
@@ -394,13 +395,59 @@ begin
   return jsonb_build_object('ok', true);
 end $$;
 
--- 注销账号: 删 auth 用户, 关联表级联清理; 会员/积分随账号作废不可恢复
+-- 注销账号: 真删 auth 用户 + 全部关联数据; 会员/积分随账号作废不可恢复。
+-- 级联表(profiles/pair_codes/user_assets/points_ledger/server_checkins/
+-- couple_consents/同步消息/功能事件/命令/围栏/account_bans/ban_appeals/
+-- direct_member_grants/update_reminder_log)随 auth.users 删除自动清理;
+-- pair_codes.bound_user_id 置空, 对方自动解绑。
+-- 下面处理没有级联、会卡住注销或留下个人信息的残留:
+--   profiles.invited_by / redeem_codes.used_by 无级联, 不置空注销直接报外键错;
+--   couple_members/member_email_outbox 按情侣码存, 不删会员还挂在码上;
+--   交易/退款/工单依法保留, 但邮箱与联系方式匿名化。
 create or replace function public.delete_my_account()
 returns jsonb language plpgsql security definer set search_path = public as $$
-declare uid uuid := auth.uid();
+declare uid uuid := auth.uid(); uemail text; codes text[];
 begin
   if uid is null then raise exception 'NOT_LOGGED_IN'; end if;
+  select email into uemail from auth.users where id = uid;
+  select array_agg(code) into codes from public.pair_codes
+   where user_id = uid or bound_user_id = uid;
   perform public.delete_my_data();
+  update public.profiles set invited_by = null where invited_by = uid;
+  if to_regclass('public.redeem_codes') is not null then
+    execute 'update public.redeem_codes set used_by = null where used_by = $1'
+      using uid;
+  end if;
+  if codes is not null then
+    delete from public.couple_members where couple_code = any(codes);
+    if to_regclass('public.member_email_outbox') is not null then
+      execute 'delete from public.member_email_outbox where couple_code = any($1)'
+        using codes;
+    end if;
+    if to_regclass('public.pay_orders') is not null then
+      -- 订单依法保留对账, 只抹掉与情侣码的关联
+      execute 'update public.pay_orders set couple_code = '''' where couple_code = any($1)'
+        using codes;
+    end if;
+    if to_regclass('public.refund_records') is not null then
+      execute 'update public.refund_records set couple_code = null where couple_code = any($1)'
+        using codes;
+    end if;
+  end if;
+  if uemail is not null and uemail <> '' then
+    if to_regclass('public.refund_records') is not null then
+      execute 'update public.refund_records set email = null where email = $1'
+        using uemail;
+    end if;
+    if to_regclass('public.support_tickets') is not null then
+      execute 'update public.support_tickets set contact = '''', nickname = '''' where contact = $1'
+        using uemail;
+    end if;
+    if to_regclass('public.support_sessions') is not null then
+      execute 'update public.support_sessions set contact = '''', nickname = ''访客'' where contact = $1'
+        using uemail;
+    end if;
+  end if;
   delete from auth.users where id = uid;
   return jsonb_build_object('ok', true);
 end $$;
