@@ -9766,13 +9766,14 @@ class _LotteryPageState extends State<LotteryPage>
                 ),
                 child: _result.isEmpty
                     ? const SizedBox(key: ValueKey('empty'), height: 4)
-                    : clayCard(
+                    : KeyedSubtree(
                         key: ValueKey(_result),
+                        child: clayCard(
                         color: yellowSoft,
                         child: Text(_result,
                             textAlign: TextAlign.center,
                             style: TextStyle(fontSize: 16, height: 1.4, fontWeight: FontWeight.w900, color: ink)),
-                      ),
+                      )),
               ),
               const SizedBox(height: 16),
               Text(
