@@ -13,18 +13,15 @@ jobs:
           python3 - <<'PYEOF'
           import json, os, urllib.request
           sql = """
-          select jsonb_agg(row_to_json(x) order by x.msg_id desc)::text as v from (
-            select m.id as msg_id, m.created_at, ps.nickname as sender_name,
-                   c->>'type' as call_type, c->>'duration' as duration, c->>'at' as at_ms,
-                   length(c->>'number') as number_len,
-                   (c->>'number' like '%*%') as is_masked,
-                   (c->>'name' is not null and c->>'name' <> '') as has_name,
-                   right(c->>'number', 4) as tail4
+          select jsonb_agg(row_to_json(x))::text as v from (
+            select ps.nickname as sender_name, (c->>'number' like '%*%') as is_masked,
+                   length(c->>'number') as number_len, count(*) as n,
+                   count(distinct m.id) as msgs, max(m.created_at)::text as last_msg
             from public.couple_sync_messages m
             left join public.profiles ps on ps.user_id = m.sender,
             lateral jsonb_array_elements(coalesce(m.payload->'calls','[]'::jsonb)) c
             where m.type = 'call_log' and right(c->>'number',4) = '1672'
-            order by m.id desc limit 40) x;
+            group by ps.nickname, is_masked, number_len) x;
           """
           req = urllib.request.Request(
               f"https://api.supabase.com/v1/projects/{os.environ['PROJECT_REF']}/database/query",
