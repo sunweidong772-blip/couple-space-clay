@@ -149,7 +149,7 @@ jobs:
           dep='implementation("com.alipay.sdk:alipaysdk-android:+@aar")'
           # 腾讯 QQ SDK 运行时依赖 OkHttp, 插件未声明, R8 缺类: app 层补上
           if 'okhttp' not in s:
-              s=s.replace('dependencies {','dependencies {\n    implementation("com.squareup.okhttp3:okhttp:4.12.0")',1)
+              s+='\ndependencies {\n    implementation("com.squareup.okhttp3:okhttp:4.12.0")\n}\n'
           if 'alipaysdk' not in s:
               if 'dependencies {' in s:
                   s=s.replace('dependencies {','dependencies {\n    '+dep,1)
