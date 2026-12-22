@@ -1,0 +1,44 @@
+name: Diag qq bindings (masked)
+on:
+  workflow_dispatch:
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: jduouhfpbcocthcgrvhd
+    steps:
+      - name: Query qq_bindings masked
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, urllib.request, urllib.error
+          queries = {
+            "bindings": """select count(*) as n, left(md5(openid),8) as openid_hash,
+              u.email like '%@qq.aimely.local' as is_qq_synthetic,
+              regexp_replace(u.email, '(.).*@', '\\1***@') as email_masked,
+              b.created_at, u.created_at as user_created_at, u.last_sign_in_at
+              from public.qq_bindings b join auth.users u on u.id=b.user_id
+              group by 2,3,4,5,6,7 order by b.created_at""",
+            "constraints": """select conname, pg_get_constraintdef(oid) as def
+              from pg_constraint where conrelid='public.qq_bindings'::regclass""",
+            "columns": """select column_name, data_type, is_nullable, column_default
+              from information_schema.columns where table_schema='public' and table_name='qq_bindings'""",
+            "recent_users": """select regexp_replace(email,'(.).*@','\\1***@') as email_masked,
+              email like '%@qq.aimely.local' as is_qq_synthetic, created_at, last_sign_in_at
+              from auth.users order by created_at desc limit 10""",
+            "rls": """select relrowsecurity, relforcerowsecurity from pg_class where oid='public.qq_bindings'::regclass""",
+            "grants": """select grantee, privilege_type from information_schema.role_table_grants
+              where table_schema='public' and table_name='qq_bindings' order by 1,2""",
+          }
+          for name, q in queries.items():
+              req = urllib.request.Request(
+                  f"https://api.supabase.com/v1/projects/{os.environ['PROJECT_REF']}/database/query",
+                  data=json.dumps({'query': q}).encode(),
+                  headers={'Authorization': f"Bearer {os.environ['SUPABASE_ACCESS_TOKEN']}",
+                           'Content-Type': 'application/json'}, method='POST')
+              try:
+                  with urllib.request.urlopen(req, timeout=60) as r:
+                      print(name, r.read().decode()[:4000])
+              except urllib.error.HTTPError as e:
+                  print(name, 'HTTP', e.code, e.read().decode()[:2000])
+          PYEOF
