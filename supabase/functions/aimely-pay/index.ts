@@ -125,6 +125,7 @@ async function checkCoupleCode(env, code) {
 }
 
 // 幂等开通：SQL 里行锁 + 只开通一次（见 supabase/pay_orders.sql）
+function fireMemberEmail(env){fetch(env.SUPABASE_URL+'/functions/v1/member-email',{method:'POST',headers:{Authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY,'Content-Type':'application/json'},body:'{}'}).catch(()=>{});}
 async function markPaid(env, orderNo, transactionId) {
   const r = await sbRpc(env, 'pay_mark_paid',
     { p_order_no: orderNo, p_transaction_id: transactionId || '' });
@@ -295,7 +296,7 @@ async function handleVpayQuery(env,body){
      ||(o.left_fee!==undefined&&paidFen!==undefined?Math.max(0,Number(paidFen)-Number(o.left_fee)):0);
    if(order.status==='paid'&&refundFen>0){
      const r=await sbRpc(env,'auto_refund_revoke',{p_order_no:orderNo,p_refund_fen:refundFen,p_channel:'wechat_vpay'});
-     if(r&&r.ok)order={...order,status:'refunded',member_until:r.memberUntilAfter||order.member_until};
+     if(r&&r.ok){order={...order,status:'refunded',member_until:r.memberUntilAfter||order.member_until};if(!r.alreadyHandled)fireMemberEmail(env);}
    }else if(order.status!=='paid'&&(o.status===2||o.status===3||o.status===4||o.order_status===2||o.trade_state==='SUCCESS'||o.paid===true)&&paidFen!==undefined&&Number(paidFen)===order.price_fen){
      const r=await markPaid(env,orderNo,o.wx_order_id||o.transaction_id||'');
      if(r&&r.ok)order={...order,status:'paid',member_until:r.memberUntil};
@@ -332,7 +333,7 @@ async function handleVpayNotify(env,req){
    if(ono&&refundFen>0&&retOk){
      const rows=await sb(env,'/rest/v1/pay_orders?order_no=eq.'+encodeURIComponent(ono)+'&select=price_fen,openid,status&limit=1');
      if(rows&&rows.length&&rows[0].status==='paid'&&(!ev.OpenId||ev.OpenId===rows[0].openid)&&refundFen<=rows[0].price_fen){
-       await sbRpc(env,'auto_refund_revoke',{p_order_no:ono,p_refund_fen:refundFen,p_channel:'wechat_vpay'});
+       const rr=await sbRpc(env,'auto_refund_revoke',{p_order_no:ono,p_refund_fen:refundFen,p_channel:'wechat_vpay'});if(rr&&rr.ok&&!rr.alreadyHandled)fireMemberEmail(env);
      }
    }
   }

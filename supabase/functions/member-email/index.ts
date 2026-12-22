@@ -71,6 +71,25 @@ ${lines.slice(2).map((l) => `<p style="line-height:1.8;margin:0 0 14px;">${l}</p
   return { subject, text, html };
 }
 
+// 退订邮件文案东东定版(2026-12-22), 勿改措辞
+function refundMailContent(plan: string, amountFen: number, days: number) {
+  const planName = (PLAN_NAME[plan] ?? "Aimely Plus").replace(/^Aimely\s+/, "");
+  const yuan = (amountFen / 100).toFixed(2).replace(/\.?0+$/, "") || "0";
+  const subject = "Aimely Plus 退订成功，权益已回收";
+  const body = `你已成功退订 Aimely Plus（${planName}），退款（${yuan}）元已原路退回，请注意查收。系统已回收相应会员天数（${days}）天和对应权益。感谢您的选择！`;
+  const text = body;
+  const html = `<!doctype html>
+<html lang="zh-CN">
+<body style="margin:0;padding:24px;background:#FFF6F8;font-family:-apple-system,'PingFang SC','Microsoft YaHei',sans-serif;color:#4A2B3A;">
+<div style="max-width:520px;margin:0 auto;background:#FFFFFF;border:3px solid #4A2B3A;border-radius:28px;padding:32px 28px;">
+<div style="font-size:30px;font-weight:900;letter-spacing:1px;">Aimely <span style="color:#FF6B9D;">💌</span></div>
+<p style="line-height:1.9;margin:18px 0 0;">${body}</p>
+</div>
+</body>
+</html>`;
+  return { subject, text, html };
+}
+
 // ---------- RFC 2047 encoded-word（同 welcome-email） ----------
 function encodeHeaderText(text: string): string {
   if (/^[\x20-\x7E]*$/.test(text)) return text;
@@ -323,6 +342,39 @@ Deno.serve(async (req: Request) => {
         .from("member_email_outbox")
         .update({ sent_at: null, last_error: String(e).slice(0, 200) })
         .eq("id", row.id);
+    }
+  }
+
+  // 1b) 退订邮件 (refund_records 触发器入队, 双方邮箱)
+  {
+    let rq = admin
+      .from("refund_email_outbox")
+      .select("id, couple_code, plan, amount_fen, days_revoked, attempts")
+      .is("sent_at", null)
+      .lt("attempts", 5)
+      .order("created_at", { ascending: true })
+      .limit(20);
+    if (scopeCodes) rq = rq.in("couple_code", scopeCodes);
+    if (targetCode && scopeCodes === null) rq = rq.eq("couple_code", targetCode);
+    const { data: rrows, error: rerr } = await rq;
+    if (rerr) { failed++; errors.push("refund outbox: " + rerr.message); }
+    for (const row of rrows ?? []) {
+      const { data: claimed } = await admin
+        .from("refund_email_outbox")
+        .update({ sent_at: new Date().toISOString(), attempts: (row.attempts as number) + 1 })
+        .eq("id", row.id).is("sent_at", null).select("id").maybeSingle();
+      if (!claimed) continue;
+      try {
+        const { data: recips, error: recipErr } = await admin.rpc("member_recipients", { p_code: row.couple_code });
+        const emails: string[] = Array.isArray(recips) ? recips : [];
+        if (!emails.length) throw new Error("no recipient: " + (recipErr?.message ?? JSON.stringify(recips)));
+        const content = refundMailContent(row.plan as string, row.amount_fen as number, row.days_revoked as number);
+        for (const to of [...new Set(emails)]) { await sendMail({ ...smtp, to, ...content }); sent++; }
+      } catch (e) {
+        failed++; errors.push(String(e).slice(0, 200));
+        await admin.from("refund_email_outbox")
+          .update({ sent_at: null, last_error: String(e).slice(0, 200) }).eq("id", row.id);
+      }
     }
   }
 

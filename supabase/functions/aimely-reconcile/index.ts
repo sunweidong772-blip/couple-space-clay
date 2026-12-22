@@ -110,6 +110,7 @@ async function handler(req){
       }
     }
   }catch(e){out.errors.push(String(e.message||e).slice(0,120));}
+  try{await fetch(env.SUPABASE_URL+'/functions/v1/member-email',{method:'POST',headers:{Authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY,'Content-Type':'application/json'},body:'{}'});}catch(_){}
   return json({ok:true,...out});
 }
 if(typeof Deno!=='undefined'&&Deno.serve)Deno.serve(handler);

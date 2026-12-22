@@ -18,7 +18,7 @@ jobs:
         run: |
           python3 - <<'PYEOF'
           import json, os, urllib.request
-          sql = open('supabase/member_email.sql').read()
+          sql = open('supabase/member_email.sql').read() + '\n' + open('supabase/refund_email.sql').read()
           req = urllib.request.Request(
               "https://api.supabase.com/v1/projects/jduouhfpbcocthcgrvhd/database/query",
               data=json.dumps({'query': sql}).encode(),
