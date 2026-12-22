@@ -28,7 +28,7 @@ begin
   days := round(extract(epoch from (new.member_until - base)) / 86400)::int;
   if days < 1 then return new; end if;
   insert into public.member_email_outbox(couple_code, plan, days_added, member_until)
-  values (new.couple_code, new.plan, days, new.member_until);
+  values (new.couple_code, case when days = 1 then 'trial' else new.plan end, days, new.member_until);
   return new;
 end $$;
 

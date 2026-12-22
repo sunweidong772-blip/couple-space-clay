@@ -282,7 +282,7 @@ async function handleVpayQuery(env,body){
  const rows=await sb(env,'/rest/v1/pay_orders?order_no=eq.'+encodeURIComponent(orderNo)+'&select=order_no,openid,plan,price_fen,status,member_until&limit=1');
  if(!rows||!rows.length)return fail('订单不存在');
  let order=rows[0];
- if(order.status!=='paid'&&vpayConfigured(env)){
+ if(order.status!=='refunded'&&vpayConfigured(env)){
   try{
    const token=await accessToken(env);
    const postBody=JSON.stringify({openid:order.openid,env:0,out_trade_no:orderNo});
@@ -291,13 +291,18 @@ async function handleVpayQuery(env,body){
    const t=await res.json().catch(()=>({}));
    const o=t.order||t.data||t;
    const paidFen=o.paid_fee??o.actual_price??o.goods_price;
-   if((o.status===2||o.order_status===2||o.trade_state==='SUCCESS'||o.paid===true)&&paidFen!==undefined&&Number(paidFen)===order.price_fen){
+   const refundFen=Number(o.refund_fee||0)||((o.status===5||o.status===8||o.order_status===5||o.order_status===8)?order.price_fen:0)
+     ||(o.left_fee!==undefined&&paidFen!==undefined?Math.max(0,Number(paidFen)-Number(o.left_fee)):0);
+   if(order.status==='paid'&&refundFen>0){
+     const r=await sbRpc(env,'auto_refund_revoke',{p_order_no:orderNo,p_refund_fen:refundFen,p_channel:'wechat_vpay'});
+     if(r&&r.ok)order={...order,status:'refunded',member_until:r.memberUntilAfter||order.member_until};
+   }else if(order.status!=='paid'&&(o.status===2||o.status===3||o.status===4||o.order_status===2||o.trade_state==='SUCCESS'||o.paid===true)&&paidFen!==undefined&&Number(paidFen)===order.price_fen){
      const r=await markPaid(env,orderNo,o.wx_order_id||o.transaction_id||'');
      if(r&&r.ok)order={...order,status:'paid',member_until:r.memberUntil};
    }
   }catch(_){}
  }
- return json({ok:true,paid:order.status==='paid',memberUntil:fmtDate(order.member_until)});
+ return json({ok:true,paid:order.status==='paid',refunded:order.status==='refunded',memberUntil:fmtDate(order.member_until)});
 }
 // 发货推送:消息推送配置指向本地址,Token验签(可选WX_MSG_TOKEN),JSON/XML双格式
 async function handleVpayNotify(env,req){
@@ -317,9 +322,20 @@ async function handleVpayNotify(env,req){
  const text=await req.text();let ev={};
  try{ev=JSON.parse(text);}catch(_){
    const get=tag=>{const m=text.match(new RegExp('<'+tag+'>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?</'+tag+'>'));return m?m[1]:'';};
-   ev={Event:get('Event'),OpenId:get('OpenId'),OutTradeNo:get('OutTradeNo'),GoodsInfo:{ProductId:get('ProductId'),ActualPrice:Number(get('ActualPrice')||0),Attach:get('Attach')},WeChatPayInfo:{MchOrderNo:get('MchOrderNo'),TransactionId:get('TransactionId')}};
+   ev={Event:get('Event'),OpenId:get('OpenId'),OutTradeNo:get('OutTradeNo'),MchOrderId:get('MchOrderId'),RefundFee:Number(get('RefundFee')||0),RetCode:Number(get('RetCode')||0),GoodsInfo:{ProductId:get('ProductId'),ActualPrice:Number(get('ActualPrice')||0),Attach:get('Attach')},WeChatPayInfo:{MchOrderNo:get('MchOrderNo'),TransactionId:get('TransactionId')}};
  }
  try{
+  if(ev.Event==='xpay_refund_notify'){
+   const ono=ev.MchOrderId||ev.OutTradeNo||ev.mch_order_id||ev.out_trade_no;
+   const refundFen=Number(ev.RefundFee??ev.refund_fee??0);
+   const retOk=ev.RetCode===undefined||ev.RetCode===null||Number(ev.RetCode)===0;
+   if(ono&&refundFen>0&&retOk){
+     const rows=await sb(env,'/rest/v1/pay_orders?order_no=eq.'+encodeURIComponent(ono)+'&select=price_fen,openid,status&limit=1');
+     if(rows&&rows.length&&rows[0].status==='paid'&&(!ev.OpenId||ev.OpenId===rows[0].openid)&&refundFen<=rows[0].price_fen){
+       await sbRpc(env,'auto_refund_revoke',{p_order_no:ono,p_refund_fen:refundFen,p_channel:'wechat_vpay'});
+     }
+   }
+  }
   if(ev.Event==='xpay_goods_deliver_notify'&&ev.OutTradeNo){
    const rows=await sb(env,'/rest/v1/pay_orders?order_no=eq.'+encodeURIComponent(ev.OutTradeNo)+'&select=price_fen,openid,plan&limit=1');
    const actual=ev.GoodsInfo&&(ev.GoodsInfo.ActualPrice??ev.GoodsInfo.actual_price);

@@ -1,7 +1,7 @@
 // Aimely 自动对账: 回调漏了自动查单补天数, 渠道退款核实后自动回收天数。
 // 由 GitHub Actions 每 10 分钟带 service_role 调用; 用户不用找客服、不用手动补。
 //  pending 订单 -> 向支付宝/微信查单, 已支付且金额对 -> pay_mark_paid 幂等发放
-//  paid 支付宝订单 -> 查单发现 refund_amount>0 -> auto_refund_revoke 按比例回收
+//  paid 支付宝/XV虚拟支付订单 -> 查单发现退款 -> auto_refund_revoke 按比例回收
 const json=(o,s=200)=>new Response(JSON.stringify(o),{status:s,headers:{'Content-Type':'application/json'}});
 const nonce=()=>[...crypto.getRandomValues(new Uint8Array(16))].map(b=>b.toString(16).padStart(2,'0')).join('');
 function pemDer(pem){const b64=String(pem).replace(/\\n/g,'\n').replace(/-----BEGIN [^-]+-----/,'').replace(/-----END [^-]+-----/,'').replace(/\s/g,'');return Uint8Array.from(atob(b64),c=>c.charCodeAt(0));}
@@ -27,6 +27,19 @@ async function wxQuery(env,orderNo){
   const sig=await rsaSign(env.WX_PAY_PRIVATE_KEY,['GET',path,ts,n,''].join('\n')+'\n');
   const res=await fetch('https://api.mch.weixin.qq.com'+path,{headers:{Authorization:`WECHATPAY2-SHA256-RSA2048 mchid="${env.WX_PAY_MCH_ID}",nonce_str="${n}",signature="${sig}",timestamp="${ts}",serial_no="${env.WX_PAY_CERT_SERIAL}"`,Accept:'application/json'}});
   return await res.json().catch(()=>({}));
+}
+const hmacHex=async(key,msg)=>{const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(key),{name:'HMAC',hash:'SHA-256'},false,['sign']);const sig=await crypto.subtle.sign('HMAC',k,new TextEncoder().encode(msg));return [...new Uint8Array(sig)].map(b=>b.toString(16).padStart(2,'0')).join('');};
+async function vpayQuery(env,order){
+  const appId=env.WX_PAY_APP_ID||'wxdeba6931130eaed3';
+  const tu='https://api.weixin.qq.com/cgi-bin/token?grant_type=client_credential&appid='+encodeURIComponent(appId)+'&secret='+encodeURIComponent(env.WX_APP_SECRET);
+  const token=((await (await fetch(tu)).json().catch(()=>({}))).access_token)||'';
+  if(!token)throw new Error('wx token fail');
+  const body=JSON.stringify({openid:order.openid,env:0,out_trade_no:order.order_no});
+  const paySig=await hmacHex(env.WX_VPAY_APP_KEY,'/xpay/query_order&'+body);
+  const res=await fetch('https://api.weixin.qq.com/xpay/query_order?access_token='+encodeURIComponent(token)+'&pay_sig='+paySig,{method:'POST',headers:{'Content-Type':'application/json'},body});
+  const t=await res.json().catch(()=>({}));
+  if(t.errcode)throw new Error('xpay '+t.errcode+' '+(t.errmsg||''));
+  return t.order||t.data||t;
 }
 async function handler(req){
   const env=(typeof Deno!=='undefined'&&Deno.env)?Deno.env.toObject():{};
@@ -54,7 +67,14 @@ async function handler(req){
             if(r&&r.ok&&!r.alreadyPaid)out.granted.push(o.order_no);
           }
         }
-        // XV 虚拟支付: 发货推送+小程序查单已覆盖, 审核未过暂无订单
+        else if(o.order_no.startsWith('XV')&&env.WX_APP_SECRET&&env.WX_VPAY_APP_KEY){
+          const rows=await sb(env,'/rest/v1/pay_orders?order_no=eq.'+encodeURIComponent(o.order_no)+'&select=order_no,openid,price_fen&limit=1');
+          const t=await vpayQuery(env,rows[0]);
+          if([2,3,4].includes(t.status)&&Number(t.paid_fee)===o.price_fen){
+            const r=await markPaid(env,o.order_no,t.wx_order_id||'');
+            if(r&&r.ok&&!r.alreadyPaid)out.granted.push(o.order_no);
+          }
+        }
       }catch(e){out.errors.push(o.order_no+':'+String(e.message||e).slice(0,80));}
     }
     // 已支付支付宝订单退款核实 -> 自动回收(近30天)
@@ -68,6 +88,23 @@ async function handler(req){
           if(refundFen>0){
             const r=await rpc(env,'auto_refund_revoke',{p_order_no:o.order_no,p_refund_fen:refundFen,p_channel:'alipay'});
             if(r&&r.ok&&!r.alreadyHandled)out.revoked.push({orderNo:o.order_no,daysRevoked:r.daysRevoked});
+          }
+        }catch(e){out.errors.push(o.order_no+':'+String(e.message||e).slice(0,80));}
+      }
+    }
+    // 已支付 XV 虚拟支付订单退款核实 -> 自动回收(近30天; 后台手动退款无推送时靠这里)
+    if(env.WX_APP_SECRET&&env.WX_VPAY_APP_KEY){
+      const since30=new Date(Date.now()-30*864e5).toISOString();
+      const paid=await sb(env,`/rest/v1/pay_orders?status=eq.paid&order_no=like.XV*&created_at=gte.${since30}&select=order_no,openid,price_fen&order=created_at.asc&limit=50`);
+      for(const o of paid||[]){out.checked++;
+        try{
+          const t=await vpayQuery(env,o);
+          let refundFen=Number(t.refund_fee||0);
+          if(!refundFen&&(t.status===5||t.status===8))refundFen=o.price_fen;
+          if(!refundFen&&t.left_fee!==undefined&&t.paid_fee!==undefined)refundFen=Math.max(0,Number(t.paid_fee)-Number(t.left_fee));
+          if(refundFen>0){
+            const r=await rpc(env,'auto_refund_revoke',{p_order_no:o.order_no,p_refund_fen:refundFen,p_channel:'wechat_vpay'});
+            if(r&&r.ok&&!r.alreadyHandled)out.revoked.push({orderNo:o.order_no,daysRevoked:r.daysRevoked,wxStatus:t.status});
           }
         }catch(e){out.errors.push(o.order_no+':'+String(e.message||e).slice(0,80));}
       }

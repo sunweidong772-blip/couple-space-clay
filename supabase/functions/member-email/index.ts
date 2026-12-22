@@ -27,6 +27,7 @@ const PLAN_NAME: Record<string, string> = {
   month: "Aimely 初心月",
   quarter: "Aimely 心动季",
   year: "Aimely 四季",
+  trial: "Aimely 体验1天",
 };
 
 function fmtDate(iso: string): string {
@@ -35,7 +36,8 @@ function fmtDate(iso: string): string {
 }
 
 function mailContent(plan: string, days: number, until: string | null) {
-  const name = PLAN_NAME[plan] ?? "Aimely Plus";
+  // 体验档开通时 couple_members.plan 保留原最高档(如四季), 入队 plan 会误报; 1天到账一律体验1天
+  const name = days === 1 ? PLAN_NAME.trial : (PLAN_NAME[plan] ?? "Aimely Plus");
   const subject = until
     ? "💌 Aimely Plus 已到账，你们两个人都生效啦"
     : "💌 Aimely Plus 已送达，绑定另一半后生效";
