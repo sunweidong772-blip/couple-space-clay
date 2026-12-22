@@ -300,6 +300,88 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   // 邮箱账号 (Supabase Auth); 情侣码/身份/称呼存账号 metadata 跟账号走
   String accountEmail = '';
   bool get loggedIn => accountEmail.isNotEmpty;
+  // QQ 绑定状态: null=还没查到, true=已绑, false=未绑 (服务端 qq-login status)
+  bool? qqBound;
+  // 本次登录后同意状态是否已与服务端同步过: 没同步前不弹权限请求,
+  // 避免本地开关被退出清空、服务端其实已同意时误弹「请求开启」
+  bool _consentServerSynced = false;
+  // 已处理提醒的账号维度持久化 (已拒绝权限/已看成就/已处理消息):
+  // 退出登录清本机资料时保留 uiSeen_<userId>, 同账号重登不重复弹
+  String _uiSeenAccountId = '';
+  bool _achievementSeedPending = false;
+  bool _uiSeenLoaded = false;
+
+  Future<void> _persistUiSeen() async {
+    final uid = _sb?.auth.currentUser?.id ?? _uiSeenAccountId;
+    if (uid.isEmpty) return;
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.setString('uiSeen_$uid', jsonEncode({
+        'declined': declinedConsent.toList(),
+        'seenAchievements': seenAchievements.toList(),
+        'achievementsSeeded': _achievementsSeeded,
+        'seenMids': seenMids.toList().reversed.take(300).toList().reversed.toList(),
+      }));
+    } catch (_) {}
+  }
+
+  Future<void> _loadUiSeenFor(String uid) async {
+    if (uid.isEmpty) return;
+    if (uid == _uiSeenAccountId) {
+      _uiSeenLoaded = true;
+      _maybeShowPendingConsentRequests();
+      return;
+    }
+    _uiSeenAccountId = uid;
+    try {
+      final p = await SharedPreferences.getInstance();
+      final raw = p.getString('uiSeen_$uid');
+      if (raw != null) {
+        final m = jsonDecode(raw) as Map;
+        declinedConsent
+          ..clear()
+          ..addAll((m['declined'] as List? ?? []).map((e) => '$e'));
+        seenAchievements
+          ..clear()
+          ..addAll((m['seenAchievements'] as List? ?? []).map((e) => '$e'));
+        seenMids
+          ..clear()
+          ..addAll((m['seenMids'] as List? ?? []).map((e) => '$e'));
+        _achievementsSeeded = m['achievementsSeeded'] == true;
+        _achievementSeedPending = !_achievementsSeeded;
+      } else {
+        // 本机第一次见这个账号: 已解锁成就等服务端资产同步后静默种子,
+        // 不把历史成就当新解锁连环弹
+        declinedConsent.clear();
+        seenAchievements.clear();
+        _achievementsSeeded = false;
+        _achievementSeedPending = true;
+      }
+    } catch (_) {}
+    _uiSeenLoaded = true;
+    _maybeShowPendingConsentRequests();
+  }
+
+  /// 查当前账号 QQ 绑定状态 (只回是否绑定, openid 不下发)
+  Future<void> refreshQqBound() async {
+    final sb = _sb;
+    if (sb == null || sb.auth.currentUser == null) return;
+    try {
+      final res = await sb.functions.invoke('qq-login', body: {'mode': 'status'});
+      final data = res.data;
+      if (data is Map && data['ok'] == true && data['bound'] is bool) {
+        if (qqBound != data['bound']) {
+          qqBound = data['bound'] as bool;
+          notifyListeners();
+        }
+      }
+    } catch (_) {}
+  }
+
+  void markQqBound() {
+    qqBound = true;
+    notifyListeners();
+  }
   // 账号封禁 (后台封禁后服务端拒绝, App 显示封禁页+申诉; 本地缓存防离线绕过)
   bool accountBanned = false;
   String banReason = '';
@@ -737,6 +819,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
             })
           : await sb.rpc('get_couple_consent');
       if (data is! Map) return;
+      _consentServerSynced = true;
       // 重装/新手机本机没设过: 恢复服务器上我的同意
       if (!_consentLocalSet && data['mine'] is Map) {
         var changed = false;
@@ -768,6 +851,8 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         SyncService.I.publishStatus();
         notifyListeners();
       }
+      // 服务端状态齐了再处理待弹的权限请求 (真待同意才弹)
+      _maybeShowPendingConsentRequests();
     } catch (_) {
       // SQL 未部署/网络失败静默, MQTT 同意通道仍兜底
     }
@@ -788,17 +873,21 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         }
       }
       save();
-      // 对方已同意、我还没同意 -> 弹同意/拒绝。旧版只靠 consent_request
-      // 一次性消息弹窗, 消息丢了对方永远看不到请求; 现在状态同步
-      // (hello/心跳都带 consent) 也能触发, 打开 App 就能看到。
-      if (bound) {
-        for (final k in consentKeys) {
-          if ((partnerConsent[k] ?? false) &&
-              !(toggles[k] ?? false) &&
-              !declinedConsent.contains(k)) {
-            _showConsentRequest(displayTa, k);
-          }
-        }
+      _maybeShowPendingConsentRequests();
+    }
+  }
+
+  /// 对方已同意、我还没同意、我也没拒绝过 -> 弹同意/拒绝。
+  /// 必须等本次登录后与服务端同步过同意状态再弹: 退出登录会清本地
+  /// 开关, 服务端其实已同意时抢先弹就是误报 (东东真机反馈)。
+  /// 新请求在同步完成后仍会弹; 任一方关闭立即失效逻辑不变。
+  void _maybeShowPendingConsentRequests() {
+    if (!bound || !_consentServerSynced || !_uiSeenLoaded) return;
+    for (final k in consentKeys) {
+      if ((partnerConsent[k] ?? false) &&
+          !(toggles[k] ?? false) &&
+          !declinedConsent.contains(k)) {
+        _showConsentRequest(displayTa, k);
       }
     }
   }
@@ -1667,6 +1756,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     await p.setStringList('deletedGeofenceIds', deletedGeofenceIds.toList());
     await p.setString('partnerUsage', jsonEncode(partnerUsage));
     await p.setString('partnerCalls', jsonEncode(partnerCalls));
+    _persistUiSeen();
     _syncToAccount();
   }
 
@@ -1731,7 +1821,16 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> signOutAndClear() async {
+    await _persistUiSeen();
     try { await _sb?.auth.signOut(); } catch (_) {}
+    qqBound = null;
+    _consentServerSynced = false;
+    _uiSeenAccountId = '';
+    _uiSeenLoaded = false;
+    declinedConsent.clear();
+    seenMids.clear();
+    _achievementsSeeded = false;
+    _achievementSeedPending = false;
     _accountSyncTimer?.cancel();
     SyncService.I.stop();
     accountEmail = ''; _welcomeEmailSentFor = '';
@@ -1767,7 +1866,16 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     for (final k in toggles.keys.toList()) { toggles[k] = false; }
     for (final k in consentKeys) { partnerConsent[k] = false; }
     final p = await SharedPreferences.getInstance();
+    // 已处理提醒按账号保留 (uiSeen_*), 同账号重登不重复弹权限/成就;
+    // 其余本机资料全清, 换账号不串
+    final keepUiSeen = <String, String>{
+      for (final k in p.getKeys().where((k) => k.startsWith('uiSeen_')))
+        k: p.getString(k) ?? '',
+    };
     await p.clear();
+    for (final e in keepUiSeen.entries) {
+      await p.setString(e.key, e.value);
+    }
     await p.setString('myCode', myCode);
     await p.setInt('myCodeAt', myCodeAt);
     notifyListeners();
@@ -1846,6 +1954,11 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       accountEmail = newEmail;
       _loadAlbum();
       if (data.session != null) {
+        _consentServerSynced = false;
+        _uiSeenLoaded = false;
+        _loadUiSeenFor(data.session!.user.id);
+        refreshQqBound();
+        syncConsentServer();
         _restoreFromAccount(data.session!.user);
         checkAccountStatus();
         checkBindingStatus();
@@ -1864,6 +1977,9 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     final u = sb.auth.currentUser;
     if (u != null) {
       // 已登录会话恢复: 只恢复资料, 不发欢迎邮件
+      _loadUiSeenFor(u.id);
+      refreshQqBound();
+      syncConsentServer();
       _restoreFromAccount(u);
       checkAccountStatus();
       checkBindingStatus();
@@ -2077,6 +2193,15 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     }
     if (!canUseExclusiveFrame && albumFrame != '无相框') {
       albumFrame = '无相框';
+      changed = true;
+    }
+    if (_achievementSeedPending) {
+      // 本机第一次见这个账号且服务端资产已到: 历史已解锁成就静默种子,
+      // 之后真新解锁才弹 (退出重登/换机不连环弹旧成就)
+      seenAchievements.addAll(
+          coupleTitleCatalog.where(titleUnlocked).map((e) => e.id));
+      _achievementsSeeded = true;
+      _achievementSeedPending = false;
       changed = true;
     }
     if (changed) {
@@ -3267,6 +3392,10 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
           partnerConsent[key] = true;
           if (toggles[key] ?? false) {
             publishConsentState();
+          } else if (!_consentServerSynced || !_uiSeenLoaded) {
+            // 刚重登本地开关还没从服务端恢复: 先同步, 同步后统一判待弹,
+            // 避免已同意的权限被保留消息重复弹
+            syncConsentServer();
           } else {
             declinedConsent.remove(key);
             _notifyIfBackground('$displayName 请求开启「$key」');
@@ -8623,6 +8752,7 @@ class _AccountPageState extends State<AccountPage> {
         return;
       }
       if (bind) {
+        Store.I.markQqBound();
         toast(context, '${data['message'] ?? 'QQ 绑定成功'}');
         return;
       }
@@ -8824,12 +8954,20 @@ class _AccountPageState extends State<AccountPage> {
                         ),
                         const SizedBox(height: 10),
                       ],
-                      CuteButton(
-                        secondary: true,
-                        onPressed: _busy ? null : () => _qqAuth(bind: true),
-                        icon: 'chat',
-                        child: const Text('绑定 QQ（以后一键登录）'),
-                      ),
+                      if (s.qqBound == true)
+                        const CuteButton(
+                          secondary: true,
+                          onPressed: null,
+                          icon: 'check',
+                          child: Text('QQ 已绑定'),
+                        )
+                      else
+                        CuteButton(
+                          secondary: true,
+                          onPressed: _busy ? null : () => _qqAuth(bind: true),
+                          icon: 'chat',
+                          child: const Text('绑定 QQ（以后一键登录）'),
+                        ),
                       const SizedBox(height: 10),
                       CuteButton(
                         secondary: true,

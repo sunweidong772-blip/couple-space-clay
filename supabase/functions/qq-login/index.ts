@@ -4,7 +4,8 @@
 //    校验返回 client_id == 本应用 AppID 且 openid 一致 (不信任客户端自报);
 // 2) mode=bind: 必须带已登录用户 JWT, 把 QQ 绑到当前账号
 //    (qq_bindings.openid/user_id 双唯一, 冲突明确报错, 防一人两号);
-// 3) mode=login: 已绑定 -> 给绑定账号发一次性登录令牌 (magiclink hashed_token,
+// 3) mode=status: 带 JWT 查当前账号是否已绑 QQ (只回 bound, 不回 openid);
+// 4) mode=login: 已绑定 -> 给绑定账号发一次性登录令牌 (magiclink hashed_token,
 //    客户端 verifyOTP 换 session); 未绑定 -> 自动建号 (合成邮箱, 不发邮件)
 //    并绑定后同样发令牌。会员/积分/配对都在原账号上, 绑定不丢。
 // APP Key 不参与本校验路径 (me 接口只需 access_token), 不进代码/日志;
@@ -71,7 +72,38 @@ Deno.serve(async (req: Request) => {
   }
   const openid = (body.openid ?? "").trim();
   const accessToken = (body.accessToken ?? "").trim();
-  const mode = body.mode === "bind" ? "bind" : "login";
+  const mode = body.mode === "bind"
+    ? "bind"
+    : body.mode === "status"
+    ? "status"
+    : "login";
+  // status 模式不需要 QQ 授权信息, 只验登录 JWT 查绑定表
+  if (mode === "status") {
+    const authHeader = req.headers.get("Authorization") ?? "";
+    if (!authHeader.startsWith("Bearer ")) {
+      return json({ ok: false, message: "请先登录" }, 401);
+    }
+    const userClient = createClient(supabaseUrl, anonKey, {
+      global: { headers: { Authorization: authHeader } },
+    });
+    const { data: userData, error: userError } =
+      await userClient.auth.getUser();
+    const user = userData?.user;
+    if (userError || !user) {
+      return json({ ok: false, message: "登录已过期，请重新登录" }, 401);
+    }
+    const admin = createClient(supabaseUrl, serviceRoleKey);
+    const { data: binding, error: bindingError } = await admin
+      .from("qq_bindings")
+      .select("user_id")
+      .eq("user_id", user.id)
+      .maybeSingle();
+    if (bindingError) {
+      console.error("qq status lookup failed", bindingError.code);
+      return json({ ok: false, message: "绑定状态查询失败" }, 500);
+    }
+    return json({ ok: true, bound: !!binding });
+  }
   if (!openid || !accessToken) {
     return json({ ok: false, message: "QQ 授权信息不完整" }, 400);
   }
