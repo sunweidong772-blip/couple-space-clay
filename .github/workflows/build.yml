@@ -81,6 +81,14 @@ jobs:
           # tencent_kit 的腾讯 SDK jar 仍引用 android.support.v4.app.Fragment, 开 Jetifier 转 AndroidX
           grep -q enableJetifier android/gradle.properties || echo 'android.enableJetifier=true' >> android/gradle.properties
           cat android/gradle.properties
+          # tencent_kit compileSdk 31 与 androidx.fragment 1.7.1 要求 34+ 冲突: 全子项目抬到 36
+          cat >> android/build.gradle.kts <<'KTS'
+          subprojects {
+              afterEvaluate {
+                  extensions.findByType(com.android.build.gradle.BaseExtension::class.java)?.compileSdkVersion(36)
+              }
+          }
+          KTS
           mkdir -p android/app/src/main/kotlin/com/xiaofangkuai/couple_space
           cp android-src/*.kt android/app/src/main/kotlin/com/xiaofangkuai/couple_space/
           ls android/app/src/main/kotlin/com/xiaofangkuai/couple_space/
@@ -139,6 +147,9 @@ jobs:
           if 'abiFilters' not in s and 'defaultConfig {' in s:
               s=s.replace('defaultConfig {','defaultConfig {\n        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }',1)
           dep='implementation("com.alipay.sdk:alipaysdk-android:+@aar")'
+          # 腾讯 QQ SDK 运行时依赖 OkHttp, 插件未声明, R8 缺类: app 层补上
+          if 'okhttp' not in s:
+              s=s.replace('dependencies {','dependencies {\n    implementation("com.squareup.okhttp3:okhttp:4.12.0")',1)
           if 'alipaysdk' not in s:
               if 'dependencies {' in s:
                   s=s.replace('dependencies {','dependencies {\n    '+dep,1)
