@@ -38,6 +38,7 @@ import 'keep_alive.dart';
 import 'watch.dart';
 import 'customer_service.dart';
 import 'device_bridge.dart';
+import 'qq_login.dart';
 
 final navKey = GlobalKey<NavigatorState>();
 
@@ -8594,6 +8595,58 @@ class _AccountPageState extends State<AccountPage> {
     }
   }
 
+  // QQ 一键登录 / 绑定: 先同意协议 -> 拉起 QQ 授权 -> 服务端验真伪。
+  // login: 服务端回一次性令牌换 session; bind: 绑到当前登录账号。
+  Future<void> _qqAuth({required bool bind}) async {
+    if (!await _ensureLegal() || !mounted) return;
+    final sb = _sb;
+    if (sb == null) { toast(context, '账号服务没连上，检查网络'); return; }
+    if (!await qqInstalled()) {
+      if (mounted) toast(context, '没检测到 QQ，请先安装并登录 QQ，或用邮箱登录');
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final auth = await qqAuthorize();
+      if (!mounted) return;
+      if (!auth.ok) { toast(context, auth.error); return; }
+      final res = await sb.functions.invoke('qq-login', body: {
+        'openid': auth.openid,
+        'accessToken': auth.accessToken,
+        'mode': bind ? 'bind' : 'login',
+      });
+      if (!mounted) return;
+      final data = res.data;
+      if (data is! Map || data['ok'] != true) {
+        final msg = data is Map ? '${data['message'] ?? ''}' : '';
+        toast(context, msg.isEmpty ? 'QQ 登录失败，稍后再试' : msg);
+        return;
+      }
+      if (bind) {
+        toast(context, '${data['message'] ?? 'QQ 绑定成功'}');
+        return;
+      }
+      final tokenHash = '${data['tokenHash'] ?? ''}';
+      if (tokenHash.isEmpty) { toast(context, 'QQ 登录失败，稍后再试'); return; }
+      await sb.auth.verifyOTP(tokenHash: tokenHash, type: OtpType.magiclink);
+      if (!mounted) return;
+      toast(context, '${data['message'] ?? 'QQ 登录成功'}');
+      if (widget.firstFlow && Navigator.of(context).canPop()) {
+        Navigator.of(context).pop();
+      }
+    } on FunctionException catch (e) {
+      if (mounted) {
+        final d = e.details;
+        final msg = d is Map ? '${d['message'] ?? ''}' : '';
+        toast(context, msg.isEmpty ? 'QQ 登录失败，稍后再试' : msg);
+      }
+    } catch (_) {
+      if (mounted) toast(context, 'QQ 登录失败，检查网络再试');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return SubPage(
@@ -8744,7 +8797,9 @@ class _AccountPageState extends State<AccountPage> {
                     children: [
                       const StickerIcon('key', size: 72),
                       const SizedBox(height: 8),
-                      Text(s.accountEmail,
+                      Text(s.accountEmail.endsWith('@qq.aimely.local')
+                              ? 'QQ 登录账号'
+                              : s.accountEmail,
                           style: TextStyle(
                               fontSize: 18,
                               fontWeight: FontWeight.w900,
@@ -8769,6 +8824,13 @@ class _AccountPageState extends State<AccountPage> {
                         ),
                         const SizedBox(height: 10),
                       ],
+                      CuteButton(
+                        secondary: true,
+                        onPressed: _busy ? null : () => _qqAuth(bind: true),
+                        icon: 'chat',
+                        child: const Text('绑定 QQ（以后一键登录）'),
+                      ),
+                      const SizedBox(height: 10),
                       CuteButton(
                         secondary: true,
                         onPressed: () async {
@@ -8949,6 +9011,29 @@ class _AccountPageState extends State<AccountPage> {
                                 style: TextStyle(color: subInk)),
                           ),
                         ),
+                      const SizedBox(height: 6),
+                      Row(children: [
+                        Expanded(child: Divider(color: subInk.withValues(alpha: 0.35))),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          child: Text('或', style: TextStyle(color: subInk, fontSize: 12)),
+                        ),
+                        Expanded(child: Divider(color: subInk.withValues(alpha: 0.35))),
+                      ]),
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        width: double.infinity,
+                        child: CuteButton(
+                          secondary: true,
+                          onPressed: _busy ? null : () => _qqAuth(bind: false),
+                          icon: 'chat',
+                          child: const Text('QQ 一键登录'),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text('新用户 QQ 首登自动建号；老用户先邮箱登录，再在账号页绑定 QQ，会员和打卡不丢。',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: subInk, fontSize: 12, height: 1.5)),
                       if (widget.firstFlow) ...[
                         const SizedBox(height: 10),
                         Center(
@@ -10155,7 +10240,7 @@ Aimely 隐私政策（版本 $aimelyLegalVersion）
 联系方式：官方 QQ 群 1109731425，或 App 内「联系客服」。
 
 一、我们收集什么
-1. 账号信息：邮箱、密码（加密存储，我们看不到明文）、昵称、身份、生日、城市、个性签名、头像。
+1. 账号信息：邮箱、密码（加密存储，我们看不到明文）、昵称、身份、生日、城市、个性签名、头像。使用 QQ 登录时，我们经腾讯 QQ 互联取得你的 QQ 账号标识（openid）用于登录与账号绑定，不读取你的 QQ 好友、聊天记录。
 2. 双人空间内容：绑定关系、聊天与报备消息、签到、纪念日、日记、愿望、相册缩略图、游戏与心情记录。
 3. 经双方同意后才同步的信息：位置与轨迹、电量、步数、WiFi 名称、天气、手机打开/关闭与使用时长。
 4. Aimely Plus 敏感功能（双方同意且会员生效才同步）：App 使用统计（应用名、次数、时长、活动时间线）、通话记录（有备注显示备注名与尾号，无备注显示全部号码；仅双方同意且 Aimely Plus 生效时经自有服务器同步，任一方关闭立即停止）、定位提醒、远程锁屏、实时截屏、录音播报。

@@ -1,0 +1,33 @@
+name: Deploy qq-login function + bindings table
+on:
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: jduouhfpbcocthcgrvhd
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply qq_login.sql
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, urllib.request, urllib.error
+          req = urllib.request.Request(
+              f"https://api.supabase.com/v1/projects/{os.environ['PROJECT_REF']}/database/query",
+              data=json.dumps({'query': open('supabase/qq_login.sql').read()}).encode(),
+              headers={'Authorization': f"Bearer {os.environ['SUPABASE_ACCESS_TOKEN']}",
+                       'Content-Type': 'application/json'}, method='POST')
+          try:
+              with urllib.request.urlopen(req, timeout=60) as r:
+                  print(r.read().decode()[:500])
+          except urllib.error.HTTPError as e:
+              print('HTTP', e.code, e.read().decode()[:2000]); raise
+          print('applied qq_login.sql')
+          PYEOF
+      - name: Deploy qq-login Edge Function
+        run: |
+          curl -fsSL https://supabase.com/install.sh 2>/dev/null | sh 2>/dev/null || true
+          which supabase || npm i -g supabase >/dev/null 2>&1 || true
+          supabase secrets set --yes --project-ref "$PROJECT_REF" QQ_APP_ID=1906777899
+          supabase functions deploy qq-login --yes --no-verify-jwt --project-ref "$PROJECT_REF"

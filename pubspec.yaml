@@ -1,7 +1,7 @@
 name: couple_space
 description: "情侣空间 — 公开使用的双人空间：定位轨迹、自动报备、点菜、心动日常、纪念日、一起看片同步。全局手绘贴纸风 UI。"
 publish_to: "none"
-version: 1.5.72+82
+version: 1.5.73+83
 
 environment:
   sdk: ^3.13.0
@@ -30,6 +30,11 @@ dependencies:
   pedometer: ^4.2.0
   open_filex: ^4.5.0
   webview_flutter: ^4.10.0
+  tencent_kit: ^6.2.0
+
+# QQ互联 (Aimely 移动应用, 审核已通过): 插件构建时读 app_id 写 Manifest
+tencent_kit:
+  app_id: 1906777899
 
 flutter:
   uses-material-design: true
