@@ -34,7 +34,7 @@ async function vpayQuery(env,order){
   const tu='https://api.weixin.qq.com/cgi-bin/token?grant_type=client_credential&appid='+encodeURIComponent(appId)+'&secret='+encodeURIComponent(env.WX_APP_SECRET);
   const token=((await (await fetch(tu)).json().catch(()=>({}))).access_token)||'';
   if(!token)throw new Error('wx token fail');
-  const body=JSON.stringify({openid:order.openid,env:0,out_trade_no:order.order_no});
+  const body=JSON.stringify({openid:order.openid,env:0,order_id:order.order_no});
   const paySig=await hmacHex(env.WX_VPAY_APP_KEY,'/xpay/query_order&'+body);
   const res=await fetch('https://api.weixin.qq.com/xpay/query_order?access_token='+encodeURIComponent(token)+'&pay_sig='+paySig,{method:'POST',headers:{'Content-Type':'application/json'},body});
   const t=await res.json().catch(()=>({}));

@@ -285,7 +285,7 @@ async function handleVpayQuery(env,body){
  if(order.status!=='refunded'&&vpayConfigured(env)){
   try{
    const token=await accessToken(env);
-   const postBody=JSON.stringify({openid:order.openid,env:0,out_trade_no:orderNo});
+   const postBody=JSON.stringify({openid:order.openid,env:0,order_id:orderNo});
    const paySig=await hmacHex(env.WX_VPAY_APP_KEY,'/xpay/query_order&'+postBody);
    const res=await fetch('https://api.weixin.qq.com/xpay/query_order?access_token='+encodeURIComponent(token)+'&pay_sig='+paySig,{method:'POST',headers:{'Content-Type':'application/json'},body:postBody});
    const t=await res.json().catch(()=>({}));
