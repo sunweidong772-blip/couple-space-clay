@@ -11,3 +11,8 @@ create table if not exists public.qq_bindings (
 alter table public.qq_bindings enable row level security;
 
 revoke all on public.qq_bindings from anon, authenticated;
+
+-- 2026-12-22 修复: 经管理 API 以 postgres 建表时 service_role 只有
+-- REFERENCES/TRIGGER/TRUNCATE 默认权限, 无 SELECT/INSERT, Edge Function
+-- 绑定写入被拒 (42501) 却被误报为绑定冲突。显式授权 service_role。
+grant select, insert, update, delete on public.qq_bindings to service_role;

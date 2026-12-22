@@ -115,21 +115,67 @@ Deno.serve(async (req: Request) => {
     if (userError || !user) {
       return json({ ok: false, message: "登录已过期，请重新登录" }, 401);
     }
-    const { data: byOpenid } = await admin
+    const { data: byOpenid, error: byOpenidError } = await admin
       .from("qq_bindings")
       .select("user_id")
       .eq("openid", openid)
       .maybeSingle();
-    if (byOpenid) {
-      return byOpenid.user_id === user.id
-        ? json({ ok: true, message: "这个 QQ 已经绑在你的账号上了" })
-        : json({ ok: false, message: "这个 QQ 已绑定其他 Aimely 账号" }, 409);
+    if (byOpenidError) {
+      console.error("qq bind lookup failed", byOpenidError.code);
+      return json({ ok: false, message: "绑定服务异常，请稍后再试" }, 500);
     }
-    const { data: byUser } = await admin
+    if (byOpenid) {
+      if (byOpenid.user_id === user.id) {
+        return json({ ok: true, message: "这个 QQ 已经绑在你的账号上了" });
+      }
+      // 对方是 QQ 首登自动建的空号 (合成邮箱、无配对、无会员发放) 时,
+      // 把绑定迁移到当前老账号并删空号, 解决先点一键登录占位绑不上老号。
+      const { data: other } = await admin.auth.admin.getUserById(
+        byOpenid.user_id as string,
+      );
+      const otherEmail = other?.user?.email ?? "";
+      if (otherEmail.endsWith("@qq.aimely.local")) {
+        const { data: couple } = await admin
+          .from("couple_members")
+          .select("user_id")
+          .eq("user_id", byOpenid.user_id)
+          .maybeSingle();
+        const { data: grant } = await admin
+          .from("direct_member_grants")
+          .select("user_id")
+          .eq("user_id", byOpenid.user_id)
+          .maybeSingle();
+        if (!couple && !grant) {
+          const { error: moveError } = await admin
+            .from("qq_bindings")
+            .update({ user_id: user.id })
+            .eq("openid", openid);
+          if (!moveError) {
+            await admin.auth.admin.deleteUser(byOpenid.user_id as string)
+              .catch(() => {});
+            return json({
+              ok: true,
+              message: "QQ 已从临时账号迁移绑定到你的账号，以后可一键登录",
+            });
+          }
+          console.error("qq bind migrate failed", moveError.code);
+        }
+      }
+      return json({
+        ok: false,
+        message:
+          "这个 QQ 已绑定另一个 Aimely 账号。请先退出，用 QQ 一键登录进那个账号，或联系客服解绑后再绑",
+      }, 409);
+    }
+    const { data: byUser, error: byUserError } = await admin
       .from("qq_bindings")
       .select("openid")
       .eq("user_id", user.id)
       .maybeSingle();
+    if (byUserError) {
+      console.error("qq bind lookup failed", byUserError.code);
+      return json({ ok: false, message: "绑定服务异常，请稍后再试" }, 500);
+    }
     if (byUser) {
       return json({ ok: false, message: "你的账号已绑定另一个 QQ" }, 409);
     }
@@ -137,9 +183,14 @@ Deno.serve(async (req: Request) => {
       .from("qq_bindings")
       .insert({ openid, user_id: user.id });
     if (insertError) {
-      // 并发下唯一约束兜底
       console.error("qq bind insert failed", insertError.code);
-      return json({ ok: false, message: "绑定冲突，这个 QQ 可能已绑其他账号" }, 409);
+      // 只有唯一约束冲突才是真冲突, 其余 (如表权限) 如实报服务异常
+      return insertError.code === "23505"
+        ? json({
+          ok: false,
+          message: "这个 QQ 已绑定其他 Aimely 账号，或你的账号已绑定另一个 QQ",
+        }, 409)
+        : json({ ok: false, message: "绑定服务异常，请稍后再试" }, 500);
     }
     return json({ ok: true, message: "QQ 绑定成功，以后可一键登录" });
   }
@@ -147,11 +198,15 @@ Deno.serve(async (req: Request) => {
   // 3) 登录模式: 查绑定, 没有就自动建号
   let userId = "";
   let isNew = false;
-  const { data: binding } = await admin
+  const { data: binding, error: bindingError } = await admin
     .from("qq_bindings")
     .select("user_id")
     .eq("openid", openid)
     .maybeSingle();
+  if (bindingError) {
+    console.error("qq login lookup failed", bindingError.code);
+    return json({ ok: false, message: "QQ 登录服务异常，请稍后再试" }, 500);
+  }
   if (binding) {
     userId = binding.user_id as string;
   } else {
@@ -180,15 +235,20 @@ Deno.serve(async (req: Request) => {
       .from("qq_bindings")
       .insert({ openid, user_id: userId });
     if (insertError) {
-      // 并发首登: 另一个请求已绑定, 删掉刚建的空号, 改登已有账号
+      console.error("qq login bind insert failed", insertError.code);
+      // 只有唯一约束冲突才是并发首登: 删刚建空号改登已有账号;
+      // 其余错误 (如表权限) 删空号后如实报服务异常, 不误报冲突。
       await admin.auth.admin.deleteUser(userId).catch(() => {});
+      if (insertError.code !== "23505") {
+        return json({ ok: false, message: "QQ 登录服务异常，请稍后再试" }, 500);
+      }
       const { data: again } = await admin
         .from("qq_bindings")
         .select("user_id")
         .eq("openid", openid)
         .maybeSingle();
       if (!again) {
-        return json({ ok: false, message: "QQ 登录冲突，稍后再试" }, 409);
+        return json({ ok: false, message: "QQ 登录服务异常，请稍后再试" }, 500);
       }
       userId = again.user_id as string;
     } else {
