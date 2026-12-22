@@ -1,0 +1,50 @@
+name: submit-miniprogram-audit
+on:
+  workflow_dispatch:
+jobs:
+  submit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Submit audit via WeChat API
+        env:
+          WX_APP_SECRET: ${{ secrets.WX_APP_SECRET }}
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request, urllib.parse, os, sys
+          APPID="wxdeba6931130eaed3"
+          secret=os.environ["WX_APP_SECRET"]
+          def req(url, data=None):
+              r=urllib.request.Request(url, data=json.dumps(data).encode() if data is not None else None,
+                  headers={"Content-Type":"application/json"})
+              with urllib.request.urlopen(r, timeout=30) as resp:
+                  return json.loads(resp.read().decode())
+          tok=req(f"https://api.weixin.qq.com/cgi-bin/token?grant_type=client_credential&appid={APPID}&secret={urllib.parse.quote(secret)}")
+          print("token errcode:", tok.get("errcode"), tok.get("errmsg",""))
+          at=tok.get("access_token")
+          if not at:
+              print("NO_ACCESS_TOKEN", tok); sys.exit(1)
+          cat=req(f"https://api.weixin.qq.com/wxa/get_category?access_token={at}")
+          print("get_category:", json.dumps(cat, ensure_ascii=False)[:2000])
+          page=req(f"https://api.weixin.qq.com/wxa/get_page?access_token={at}")
+          print("get_page:", json.dumps(page, ensure_ascii=False)[:1000])
+          cats=cat.get("category_list") or []
+          pages=page.get("page_list") or ["pages/order/order"]
+          if not cats:
+              print("NO_CATEGORY"); sys.exit(2)
+          c=cats[0]
+          item={"address": pages[0], "tag": "会员开通 虚拟支付",
+                "first_class": c.get("first_class",""), "second_class": c.get("second_class",""),
+                "first_id": c.get("first_id",0), "second_id": c.get("second_id",0),
+                "title": "Aimely Plus 会员开通"}
+          if c.get("third_class"):
+              item["third_class"]=c["third_class"]; item["third_id"]=c.get("third_id",0)
+          body={"item_list":[item],
+                "version_desc":"Aimely Plus 会员开通小程序：选择套餐（体验1天/初心月/心动季/四季），通过微信虚拟支付付款，会员同步到 Aimely App 双人空间。本版新增体验1天档，会员权益说明与 App 同步。",
+                "feedback_info":"本小程序为 Aimely App 的会员开通入口：用户填写情侣码选择套餐后用微信虚拟支付付款，会员自动同步到 App。无需登录账号，审核可直接打开首页查看套餐与权益说明；支付需真实付款，体验档为0.01元。",
+                "preview_info":{"video_id_list":[],"pic_id_list":[]}}
+          res=req(f"https://api.weixin.qq.com/wxa/submit_audit?access_token={at}", body)
+          print("submit_audit:", json.dumps(res, ensure_ascii=False))
+          if res.get("errcode") not in (0, None):
+              sys.exit(3)
+          print("AUDIT_SUBMITTED auditid=", res.get("auditid"))
+          PY
