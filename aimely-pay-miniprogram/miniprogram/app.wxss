@@ -1,0 +1,118 @@
+/* Aimely 收款小程序 —— 与 App 会员页同一套样式，数值照抄 App 源码：
+   lib/sticker.dart（CuteBackground/CuteCard/CuteButton/CuteTag/StickerIcon）
+   lib/main.dart MemberPage（紫柔色皇冠卡→白色权益卡→三列套餐→黄柔色卡→胶囊按钮）
+   App 里 1 逻辑像素 = 小程序 2rpx。不要自创深色卡头/硬阴影/票根/旋转。 */
+page{
+  background:linear-gradient(180deg,#FFF3F6 0%,#FFF9F1 55%,#FFF6FB 100%);
+  color:#5B4350;
+  font-family:"ZCOOLKuaiLe",-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+}
+.shell{position:relative;min-height:100vh;box-sizing:border-box;padding:32rpx;overflow:hidden}
+/* CuteBackground 装饰：柔光色块 + 云朵 + 小爱心（_DecoPainter） */
+.blob{position:absolute;border-radius:50%;opacity:.5}
+.blob-pink{width:440rpx;height:440rpx;background:#FFD9E6;top:-150rpx;right:-160rpx}
+.blob-yellow{width:340rpx;height:340rpx;background:#FFECC9;top:38%;left:-190rpx}
+.blob-purple{width:300rpx;height:300rpx;background:#E4DCFF;bottom:-60rpx;right:-130rpx}
+.cloud{position:absolute;width:172rpx;height:52rpx;background:rgba(255,255,255,.85);border-radius:999rpx}
+.cloud::before{content:"";position:absolute;width:76rpx;height:76rpx;border-radius:50%;background:rgba(255,255,255,.85);left:28rpx;top:-40rpx}
+.cloud::after{content:"";position:absolute;width:56rpx;height:56rpx;border-radius:50%;background:rgba(255,255,255,.85);right:28rpx;top:-28rpx}
+.cloud-a{top:96rpx;right:44rpx}
+.cloud-b{top:52%;left:16rpx;transform:scale(.75);opacity:.6}
+.deco-heart{position:absolute;width:26rpx;height:26rpx;transform:rotate(45deg);border-radius:6rpx;opacity:.55}
+.deco-heart::before,.deco-heart::after{content:"";position:absolute;width:26rpx;height:26rpx;border-radius:50%;background:inherit}
+.deco-heart::before{left:-13rpx;top:0}
+.deco-heart::after{left:0;top:-13rpx}
+.dh-pink{background:#FF8FAB;top:250rpx;right:52rpx}
+.dh-yellow{background:#FFCF6B;top:370rpx;left:40rpx;width:20rpx;height:20rpx}
+.dh-yellow::before,.dh-yellow::after{width:20rpx;height:20rpx}
+.dh-yellow::before{left:-10rpx}.dh-yellow::after{top:-10rpx}
+/* CuteCard：大圆角 32 + 白描边 2 + 粉色柔影 blur30 offset13 alpha.20，底色向白渐变 */
+.card{
+  position:relative;border:4rpx solid #FFFFFF;border-radius:64rpx;
+  padding:36rpx;margin-bottom:28rpx;
+  background:linear-gradient(135deg,#FFFFFF,#FFFFFF);
+  box-shadow:0 26rpx 60rpx rgba(255,125,156,.20);
+}
+.card-purple{background:linear-gradient(135deg,#E9E4FF,#F3EFFF)}
+.card-yellow{background:linear-gradient(135deg,#FFF0C9,#FFF7E0)}
+.card-pink{background:linear-gradient(135deg,#FFE3EC,#FFF0F5)}
+.card-title{font-size:32rpx;font-weight:900;color:#5B4350}
+.card-sub{color:#B08D9C;font-size:24rpx;line-height:1.6}
+/* 会员页头卡：皇冠贴纸 + 标题 19 + 副文（clayCard purpleSoft + StickerIcon crown 62） */
+.head-row{display:flex;align-items:center}
+.sticker{
+  width:124rpx;height:124rpx;flex:none;background:#FFFFFF;
+  border-radius:58% 42% 55% 45% / 48% 56% 44% 52%;
+  box-shadow:0 10rpx 0 rgba(91,67,80,.10),0 20rpx 36rpx rgba(255,125,156,.28);
+  display:flex;align-items:center;justify-content:center;transform:rotate(-2deg);
+}
+.sticker .ic{width:84%;height:84%;background-size:contain;background-repeat:no-repeat;background-position:center}
+.ic-crown{background-image:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0OCA0OCI+PHBvbHlnb24gcG9pbnRzPSI4LDM2IDcsMTYgMTcsMjUgMjQsMTEgMzEsMjUgNDEsMTYgNDAsMzYiIGZpbGw9IiNGRkNGNkIiIHN0cm9rZT0iIzVCNDM1MCIgc3Ryb2tlLXdpZHRoPSIyLjYiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48cmVjdCB4PSI4IiB5PSIzNiIgd2lkdGg9IjMyIiBoZWlnaHQ9IjYiIHJ4PSIzIiBmaWxsPSIjRkY4RkFCIiBzdHJva2U9IiM1QjQzNTAiIHN0cm9rZS13aWR0aD0iMi42Ii8+PHBhdGggZD0iTTI0IDMyLjAzNiBDMTcuNyAyOC43MjQgMTkuNjggMjQuNjk0NCAyMS45NiAyNS4wMjU2IEMyMy4yOCAyNS4yNDY0IDIzLjgyIDI2LjI0IDI0IDI2LjkwMjQgQzI0LjE4IDI2LjI0IDI0LjcyIDI1LjI0NjQgMjYuMDQgMjUuMDI1NiBDMjguMzIgMjQuNjk0NCAzMC4zIDI4LjcyNCAyNCAzMi4wMzYgWiIgZmlsbD0iI0ZGN0Q5QyIgc3Ryb2tlPSIjNUI0MzUwIiBzdHJva2Utd2lkdGg9IjIuNiIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjxjaXJjbGUgY3g9IjciIGN5PSIxMyIgcj0iMy40IiBmaWxsPSIjN0NDN0ZGIiBzdHJva2U9IiM1QjQzNTAiIHN0cm9rZS13aWR0aD0iMi42Ii8+PGNpcmNsZSBjeD0iMjQiIGN5PSI4IiByPSIzLjYiIGZpbGw9IiNGRjhGQUIiIHN0cm9rZT0iIzVCNDM1MCIgc3Ryb2tlLXdpZHRoPSIyLjYiLz48Y2lyY2xlIGN4PSI0MSIgY3k9IjEzIiByPSIzLjQiIGZpbGw9IiM2RkQ2OEYiIHN0cm9rZT0iIzVCNDM1MCIgc3Ryb2tlLXdpZHRoPSIyLjYiLz48L3N2Zz4=")}
+.ic-check{background-image:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0OCA0OCI+PGNpcmNsZSBjeD0iMjQiIGN5PSIyNCIgcj0iMTciIGZpbGw9IiM2RkQ2OEYiIHN0cm9rZT0iIzVCNDM1MCIgc3Ryb2tlLXdpZHRoPSIyLjYiLz48cGF0aCBkPSJNMTYgMjQuNSBMMjIgMzAuNSBMMzMgMTgiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZmZiIgc3Ryb2tlLXdpZHRoPSI1IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48L3N2Zz4=")}
+.head-text{flex:1;margin-left:24rpx;min-width:0}
+.head-title{font-size:38rpx;font-weight:900;color:#5B4350;line-height:1.3}
+.head-sub{color:#B08D9C;font-size:28rpx;line-height:1.45;margin-top:4rpx}
+.head-small{color:#B08D9C;font-size:24rpx;line-height:1.45;margin-top:2rpx}
+/* CuteButton：粉渐变 #FF9EB8→#FF7D9C + 白描边 2 + 柔影，无硬阴影 */
+button.btn{
+  position:relative;display:flex;align-items:center;justify-content:center;
+  width:100%;box-sizing:border-box;margin:0;min-height:104rpx;
+  background:linear-gradient(90deg,#FF9EB8,#FF7D9C);color:#FFFFFF;
+  border:4rpx solid #FFFFFF;border-radius:999rpx;
+  font-size:30rpx;font-weight:900;line-height:1.25;padding:24rpx 36rpx;
+  white-space:nowrap;box-shadow:0 18rpx 40rpx rgba(255,125,156,.42);
+}
+.btn-main{white-space:nowrap}
+.btn-sub{white-space:nowrap;margin-left:16rpx;padding-left:16rpx;
+  border-left:2rpx solid rgba(255,255,255,.65);font-size:28rpx}
+button.btn::after{border:none}
+button.btn:active{opacity:.88}
+button.btn[disabled]{opacity:.5}
+button.btn-secondary{
+  background:linear-gradient(90deg,#FFFFFF,#FFF3F6);color:#F06A93;
+  box-shadow:0 18rpx 40rpx rgba(255,125,156,.18);
+}
+/* Aimely客服按钮（open-type=contact）：与主按钮同款胶囊，次级配色 */
+button.btn-contact{margin-top:24rpx}
+/* CuteTag */
+.tag{
+  display:inline-block;background:#FFFFFF;color:#F06A93;border-radius:999rpx;
+  padding:10rpx 22rpx;font-size:23rpx;font-weight:900;line-height:1.3;
+  box-shadow:0 8rpx 24rpx rgba(255,125,156,.22);
+}
+.tag-solid{background:#FF8FAB;color:#FFFFFF}
+.err{
+  position:relative;background:linear-gradient(135deg,#FFE3EC,#FFF0F5);
+  border:4rpx solid #FFFFFF;border-radius:64rpx;color:#D81B60;
+  font-size:26rpx;font-weight:800;line-height:1.6;padding:28rpx 32rpx;
+  margin-bottom:28rpx;box-shadow:0 26rpx 60rpx rgba(255,125,156,.20);
+}
+.footer{position:relative;color:#B08D9C;font-size:24rpx;line-height:1.6;margin-top:28rpx}
+/* 白色卡里的行（会员页权益对比同款：名称 / 普通 / Plus） */
+.kv-row{display:flex;align-items:baseline;padding-bottom:20rpx}
+.kv-row-last{padding-bottom:0}
+.kv-k{flex:2;font-size:28rpx;font-weight:800;color:#5B4350}
+.kv-v{flex:3;font-size:26rpx;color:#B08D9C;text-align:right}
+.kv-v-strong{color:#5B4350;font-weight:900;font-size:30rpx}
+/* 二三页补内容：权益胶囊 / 步骤行（同会员页柔色卡+白胶囊，不自创风格） */
+.benefit-grid{display:flex;flex-wrap:wrap;margin-top:24rpx}
+.benefit{
+  width:48%;box-sizing:border-box;background:#FFFFFF;border-radius:999rpx;
+  padding:18rpx 22rpx;margin:0 4% 18rpx 0;font-size:24rpx;font-weight:800;
+  color:#5B4350;line-height:1.35;box-shadow:0 8rpx 24rpx rgba(255,125,156,.16);
+}
+.benefit:nth-child(2n){margin-right:0}
+.benefit-dot{color:#FF7D9C;margin-right:10rpx}
+.step-row{display:flex;align-items:flex-start;margin-top:22rpx}
+.step-no{
+  flex:none;width:46rpx;height:46rpx;border-radius:50%;background:#FF8FAB;
+  color:#FFFFFF;font-size:25rpx;font-weight:900;text-align:center;
+  line-height:46rpx;margin-right:18rpx;
+}
+.step-check{background:#6BCB8F}
+.step-text{flex:1;font-size:27rpx;font-weight:800;color:#5B4350;line-height:1.5}
+.step-sub{display:block;font-size:24rpx;font-weight:400;color:#B08D9C;line-height:1.55;margin-top:2rpx}
+.card-note{margin-top:22rpx}
+
+/* 全局统一站酷快乐体：所有页面、正文、按钮、输入框 */
+button,input,textarea,text,view{font-family:"ZCOOLKuaiLe",-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}

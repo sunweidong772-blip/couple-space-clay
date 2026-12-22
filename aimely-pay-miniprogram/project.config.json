@@ -1,0 +1,39 @@
+{
+  "appid": "wxdeba6931130eaed3",
+  "compileType": "miniprogram",
+  "libVersion": "3.4.0",
+  "miniprogramRoot": "miniprogram/",
+  "projectname": "aimely-pay",
+  "setting": {
+    "es6": true,
+    "minified": false,
+    "enhance": true,
+    "postcss": true,
+    "urlCheck": true
+  },
+  "packOptions": {
+    "ignore": [
+      {
+        "type": "folder",
+        "value": "cloudflare-worker"
+      },
+      {
+        "type": "folder",
+        "value": "supabase"
+      },
+      {
+        "type": "folder",
+        "value": "preview"
+      },
+      {
+        "type": "folder",
+        "value": "tests"
+      },
+      {
+        "type": "file",
+        "value": "README.md"
+      }
+    ],
+    "include": []
+  }
+}

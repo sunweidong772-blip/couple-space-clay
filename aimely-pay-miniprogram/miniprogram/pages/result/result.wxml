@@ -1,0 +1,47 @@
+<view class="shell">
+  <view class="blob blob-pink"></view>
+  <view class="blob blob-yellow"></view>
+  <view class="blob blob-purple"></view>
+  <view class="cloud cloud-a"></view>
+  <view class="cloud cloud-b"></view>
+  <view class="deco-heart dh-pink"></view>
+  <view class="deco-heart dh-yellow"></view>
+
+  <view class="card card-purple">
+    <view class="head-row">
+      <view class="sticker"><view class="ic ic-check"></view></view>
+      <view class="head-text">
+        <view class="head-title">{{paid?'开通成功啦':'正在确认中'}}</view>
+        <view class="head-sub">{{tip}}</view>
+      </view>
+    </view>
+  </view>
+
+  <view class="card">
+    <view wx:if="{{planName}}" class="kv-row"><text class="kv-k">套餐</text><text class="kv-v kv-v-strong">Aimely {{planName}} · {{planDays}}天</text></view>
+    <view wx:if="{{coupleCode}}" class="kv-row"><text class="kv-k">情侣码</text><text class="kv-v kv-v-strong">{{coupleCode}}</text></view>
+    <view class="kv-row"><text class="kv-k">订单号</text><text class="kv-v kv-v-strong">{{orderNo}}</text></view>
+    <view wx:if="{{memberUntil}}" class="kv-row"><text class="kv-k">会员至</text><text class="kv-v kv-v-strong until-v">{{memberUntil}}</text></view>
+    <view class="kv-row kv-row-last"><text class="kv-k">开通方式</text><text class="kv-v">一人开通 · 双人生效</text></view>
+  </view>
+
+  <!-- 回 App 能做什么：只写真实现的会员权益 -->
+  <view class="card card-pink">
+    <view class="card-title">回到 App 先做这几件</view>
+    <view class="step-row"><view class="step-no step-check">✓</view><view class="step-text">去「我的」确认会员<text class="step-sub">看看套餐和到期日，Ta 那边也会一起生效。</text></view></view>
+    <view class="step-row"><view class="step-no step-check">✓</view><view class="step-text">和 Ta 一起打卡<text class="step-sub">双人打卡积分双倍，断签了也能免费补签。</text></view></view>
+    <view class="step-row"><view class="step-no step-check">✓</view><view class="step-text">换上专属主题和相框<text class="step-sub">情侣相册有专属贴纸相框，主题也能换新装。</text></view></view>
+    <view class="step-row"><view class="step-no step-check">✓</view><view class="step-text">看近7天轨迹回放<text class="step-sub">不只今天，这一周去过哪儿都能回看。</text></view></view>
+    <view class="step-row"><view class="step-no step-check">✓</view><view class="step-text">开敏感共享<text class="step-sub">定位提醒、App使用统计、通话记录、远程锁屏/截屏/录音播报，双方都同意后生效。</text></view></view>
+  </view>
+
+  <view class="card card-yellow">
+    <view class="card-title">没看到会员怎么办</view>
+    <view class="card-sub card-note">先等几秒，或把 App 关掉重开再看；再核对情侣码是不是你们空间的。还不行就凭订单号进官方 QQ 群 1109731425，或发客服邮箱 2991792152@qq.com，别重复支付。</view>
+  </view>
+
+  <button class="btn" bindtap="back">回到 App 看会员</button>
+  <!-- Aimely客服：官方客服按钮，带订单号方便核对（见 README 客服接入） -->
+  <button class="btn btn-secondary btn-contact" open-type="contact" session-from="aimely-pay-result|orderNo={{orderNo}}|coupleCode={{coupleCode}}" send-message-title="Aimely 会员开通咨询" send-message-path="/pages/result/result?orderNo={{orderNo}}" show-message-card="{{true}}"><text class="btn-main">会员没到账？问问小客服</text></button>
+  <view class="footer">Aimely Plus · 一人开通，两个人一起生效。快到期时 App 会提醒续费，续费顺延叠加。</view>
+</view>

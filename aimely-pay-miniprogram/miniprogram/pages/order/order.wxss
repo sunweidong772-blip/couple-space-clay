@@ -1,0 +1,29 @@
+/* 选套餐页 = App 会员页版式：皇冠卡 → 权益对比卡 → 三列套餐 → 黄卡填码 → 按钮 */
+/* 权益对比（普通用户 vs Aimely Plus，文案与 App 一致） */
+.vs-head{margin-bottom:20rpx}
+.vs-row{display:flex;align-items:baseline;padding-bottom:20rpx}
+.vs-name{flex:2.2;font-size:26rpx;white-space:nowrap;font-weight:800;color:#5B4350}
+.vs-normal{flex:2.6;font-size:23rpx;color:#B08D9C}
+.vs-plus{flex:3.2;font-size:23rpx;color:#FF8FAB;font-weight:800}
+.vs-foot{color:#B08D9C;font-size:24rpx;line-height:1.6}
+/* 三列套餐（App 原样：白/粉柔底、圆角28、描边2.5、选中粉边） */
+.plans{position:relative;display:flex;flex-wrap:wrap;align-items:stretch;margin-bottom:32rpx}
+.plan{
+  position:relative;flex:1 1 40%;min-width:0;margin-bottom:20rpx;box-sizing:border-box;text-align:center;
+  background:#FFFFFF;border:5rpx solid #FFE3EC;border-radius:56rpx;
+  padding:32rpx 12rpx;margin-right:20rpx;
+}
+.plan:last-child{margin-right:0}
+.plan.on{background:#FFE3EC;border-color:#FF7D9C}
+.plan-tag{position:absolute;top:-22rpx;left:50%;transform:translateX(-50%);white-space:nowrap;z-index:2}
+.pname{font-size:25rpx;font-weight:900;color:#5B4350;line-height:1.3;white-space:nowrap}
+.price{font-size:44rpx;font-weight:900;color:#5B4350;line-height:1.3;margin-top:4rpx}
+.plan-desc{font-size:19rpx;color:#B08D9C;line-height:1.3;white-space:nowrap}
+/* 情侣码（黄柔色卡 + 白输入框，App 兑换码输入框同款圆角16） */
+.code-input{
+  background:#FFFFFF;border:4rpx solid #FFD6E2;border-radius:32rpx;
+  padding:22rpx 28rpx;margin-top:20rpx;height:auto;min-height:48rpx;
+  font-size:32rpx;font-weight:900;letter-spacing:4rpx;color:#5B4350;
+}
+.input-ph{color:#C4A3B1;font-weight:700;letter-spacing:0;font-size:28rpx}
+.code-err{margin-top:20rpx;margin-bottom:0}

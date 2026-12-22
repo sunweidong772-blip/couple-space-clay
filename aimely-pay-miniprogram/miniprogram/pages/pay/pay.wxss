@@ -1,0 +1,2 @@
+/* 确认页：同会员页卡片顺序，订单明细用白色卡行，不做票根 */
+.price-v{color:#5B4350;font-weight:900;font-size:40rpx}

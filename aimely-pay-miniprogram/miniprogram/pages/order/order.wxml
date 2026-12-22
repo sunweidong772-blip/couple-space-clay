@@ -1,0 +1,60 @@
+<view class="shell">
+  <view class="blob blob-pink"></view>
+  <view class="blob blob-yellow"></view>
+  <view class="blob blob-purple"></view>
+  <view class="cloud cloud-a"></view>
+  <view class="cloud cloud-b"></view>
+  <view class="deco-heart dh-pink"></view>
+  <view class="deco-heart dh-yellow"></view>
+
+  <!-- 头卡：与 App 会员页 clayCard(purpleSoft) + 皇冠贴纸一致 -->
+  <view class="card card-purple">
+    <view class="head-row">
+      <view class="sticker"><view class="ic ic-crown"></view></view>
+      <view class="head-text">
+        <view class="head-title">开通 Aimely Plus</view>
+        <view class="head-sub">一人开通，两个人一起生效</view>
+        <view class="head-small">体验1天 · 初心月 · 心动季 · 四季</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 权益对比：与 App 会员页同一张白卡、同一份文案 -->
+  <view class="card">
+    <view class="card-title vs-head">普通用户 vs Aimely Plus</view>
+    <view class="vs-row"><text class="vs-name">双人打卡积分</text><text class="vs-normal">签到+5 · 齐签+10</text><text class="vs-plus">双倍：签到+10 · 齐签+20</text></view>
+    <view class="vs-row"><text class="vs-name">断签补签</text><text class="vs-normal">补签卡或50积分</text><text class="vs-plus">免费补签</text></view>
+    <view class="vs-row"><text class="vs-name">定位轨迹</text><text class="vs-normal">今日轨迹点</text><text class="vs-plus">近7天轨迹回放</text></view>
+    <view class="vs-row"><text class="vs-name">定位提醒</text><text class="vs-normal">不可用</text><text class="vs-plus">到达/离开提醒（双方同意）</text></view>
+    <view class="vs-row"><text class="vs-name">App使用统计</text><text class="vs-normal">不可用</text><text class="vs-plus">应用名/次数/时长/活动时间线</text></view>
+    <view class="vs-row"><text class="vs-name">通话记录</text><text class="vs-normal">不可用</text><text class="vs-plus">备注+尾号，无备注全部号码</text></view>
+    <view class="vs-row"><text class="vs-name">远程守护</text><text class="vs-normal">不可用</text><text class="vs-plus">远程锁屏 · 实时截屏 · 录音播报</text></view>
+    <view class="vs-row"><text class="vs-name">情侣相册</text><text class="vs-normal">双人可见</text><text class="vs-plus">双人可见 · 专属贴纸相框</text></view>
+    <view class="vs-row"><text class="vs-name">一起看片</text><text class="vs-normal">同步播放 · 弹幕互动</text><text class="vs-plus">同步播放 · 弹幕互动</text></view>
+    <view class="vs-row"><text class="vs-name">专属主题</text><text class="vs-normal">默认奶油粉</text><text class="vs-plus">心动专属主题与贴纸</text></view>
+    <view class="vs-foot">敏感功能还要双方都同意，任一方关闭立即失效。Aimely Plus 两个人一起生效，一人开通、双人享受。</view>
+  </view>
+
+  <!-- 三列套餐：与 App 会员页套餐行一致 -->
+  <view class="plans">
+    <view wx:for="{{plans}}" wx:key="id" class="plan {{selected===item.id?'on':''}}" bindtap="pick" data-id="{{item.id}}">
+      <text wx:if="{{item.tag}}" class="tag tag-solid plan-tag">{{item.tag}}</text>
+      <view class="pname">Aimely {{item.name}}</view>
+      <view class="price">¥{{item.priceYuan}}</view>
+      <view class="plan-desc">{{item.desc}}</view>
+    </view>
+  </view>
+
+  <!-- 情侣码：黄柔色卡，与 App 会员页黄卡一致 -->
+  <view class="card card-yellow">
+    <view class="card-title">填情侣码开通</view>
+    <view class="card-sub">情侣码在 App「我的」里查看。填对了，会员才会同步到你们两个人的空间；续费顺延叠加，不浪费天数。</view>
+    <input class="code-input" value="{{coupleCode}}" bindinput="onCode" type="number" maxlength="6" placeholder="输入 6 位数字情侣码" placeholder-class="input-ph" />
+    <view wx:if="{{err}}" class="err code-err">{{err}}</view>
+  </view>
+
+  <button class="btn" loading="{{busy}}" disabled="{{busy}}" bindtap="next"><text class="btn-main">微信支付开通</text><text class="btn-sub">{{summaryName}} ¥{{summaryPrice}}</text></button>
+  <!-- Aimely客服：官方客服按钮，机器人绑定后由对话平台接管（见 README 客服接入） -->
+  <button class="btn btn-secondary btn-contact" open-type="contact" session-from="aimely-pay-order|coupleCode={{coupleCode}}" send-message-title="Aimely 会员开通咨询" show-message-card="{{true}}"><text class="btn-main">联系 Aimely 小客服</text></button>
+  <view class="footer">Aimely Plus 开通后两个人一起生效。支付成功后回到 App 查看会员，没刷新就关掉重开，或等几秒再看。由微信支付收款 · 小方块信息技术工作室。</view>
+</view>

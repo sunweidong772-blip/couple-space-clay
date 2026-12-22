@@ -1,0 +1,43 @@
+name: upload-miniprogram
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "版本号"
+        required: true
+        default: "1.1.1"
+      desc:
+        description: "版本备注"
+        required: true
+        default: "虚拟支付体验档：新增体验1天0.01元，会员权益同步App"
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install miniprogram-ci
+        run: npm install --no-save miniprogram-ci@2
+      - name: Write upload private key
+        env:
+          WX_UPLOAD_PRIVATE_KEY: ${{ secrets.WX_UPLOAD_PRIVATE_KEY }}
+        run: |
+          umask 077
+          printf '%s' "$WX_UPLOAD_PRIVATE_KEY" > "$RUNNER_TEMP/private.key"
+          # 校验格式（只看头尾标记，不回显内容）
+          head -1 "$RUNNER_TEMP/private.key" | grep -q "PRIVATE KEY" && echo "key header ok"
+          tail -1 "$RUNNER_TEMP/private.key" | grep -q "PRIVATE KEY" && echo "key footer ok" || echo "key footer MISSING"
+      - name: Upload + preview QR
+        env:
+          VERSION: ${{ inputs.version }}
+          DESC: ${{ inputs.desc }}
+        run: node aimely-pay-miniprogram/upload-ci.js
+      - name: Upload preview QR artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: miniprogram-preview-qr
+          path: preview-qr.png
+          if-no-files-found: ignore

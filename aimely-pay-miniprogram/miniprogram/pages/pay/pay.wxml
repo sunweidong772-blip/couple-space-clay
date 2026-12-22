@@ -1,0 +1,57 @@
+<view class="shell">
+  <view class="blob blob-pink"></view>
+  <view class="blob blob-yellow"></view>
+  <view class="blob blob-purple"></view>
+  <view class="cloud cloud-a"></view>
+  <view class="cloud cloud-b"></view>
+  <view class="deco-heart dh-pink"></view>
+  <view class="deco-heart dh-yellow"></view>
+
+  <view class="card card-purple">
+    <view class="head-row">
+      <view class="sticker"><view class="ic ic-crown"></view></view>
+      <view class="head-text">
+        <view class="head-title">确认订单</view>
+        <view class="head-sub">Aimely {{plan.name}} · {{plan.days}}天</view>
+        <view class="head-small">付完自动同步到你们的情侣空间</view>
+      </view>
+    </view>
+  </view>
+
+  <view class="card">
+    <view class="kv-row"><text class="kv-k">套餐</text><text class="kv-v kv-v-strong">Aimely {{plan.name}}</text></view>
+    <view class="kv-row"><text class="kv-k">情侣码</text><text class="kv-v kv-v-strong">{{coupleCode}}</text></view>
+    <view class="kv-row"><text class="kv-k">开通方式</text><text class="kv-v">一人开通 · 双人生效</text></view>
+    <view class="kv-row kv-row-last"><text class="kv-k">应付</text><text class="kv-v price-v">¥{{priceYuan}}</text></view>
+  </view>
+
+  <!-- 本次开通包含：只写 App 里真实现的权益 -->
+  <view class="card card-pink">
+    <view class="card-title">开通后你们能用</view>
+    <view class="benefit-grid">
+      <view class="benefit"><text class="benefit-dot">♥</text>打卡积分双倍</view>
+      <view class="benefit"><text class="benefit-dot">♥</text>断签免费补签</view>
+      <view class="benefit"><text class="benefit-dot">♥</text>近7天轨迹回放</view>
+      <view class="benefit"><text class="benefit-dot">♥</text>专属贴纸相框</view>
+      <view class="benefit"><text class="benefit-dot">♥</text>心动专属主题</view>
+      <view class="benefit"><text class="benefit-dot">♥</text>定位提醒</view>
+      <view class="benefit"><text class="benefit-dot">♥</text>App使用统计</view>
+      <view class="benefit"><text class="benefit-dot">♥</text>通话记录</view>
+      <view class="benefit"><text class="benefit-dot">♥</text>远程锁屏/截屏/录音播报</view>
+      <view class="benefit"><text class="benefit-dot">♥</text>一人开通双人生效</view>
+    </view>
+  </view>
+
+  <view class="card">
+    <view class="card-title">付完怎么生效</view>
+    <view class="step-row"><view class="step-no">1</view><view class="step-text">微信支付成功<text class="step-sub">不用再填兑换码，也不用两个人各付一次。</text></view></view>
+    <view class="step-row"><view class="step-no">2</view><view class="step-text">自动同步到你们的空间<text class="step-sub">会员按上面的情侣码开通，两个人一起生效。</text></view></view>
+    <view class="step-row"><view class="step-no">3</view><view class="step-text">回 Aimely 看会员<text class="step-sub">在 App「我的」里看；没刷新就关掉重开，或等几秒再看。</text></view></view>
+    <view class="card-sub card-note">已经是会员再续费，会从原到期日往后顺延叠加，不浪费天数。付款前请再核对一遍情侣码，填错会开到别的空间。</view>
+  </view>
+
+  <view wx:if="{{err}}" class="err">{{err}}</view>
+
+  <button class="btn" loading="{{busy}}" disabled="{{busy}}" bindtap="pay"><text class="btn-main">微信支付</text><text class="btn-sub">¥{{priceYuan}}</text></button>
+  <view class="footer">有问题凭情侣码进官方 QQ 群 1109731425，或发客服邮箱 2991792152@qq.com。由微信支付收款 · 小方块信息技术工作室。</view>
+</view>
