@@ -78,6 +78,9 @@ jobs:
               </uses-policies>
           </device-admin>
           XML
+          # tencent_kit 的腾讯 SDK jar 仍引用 android.support.v4.app.Fragment, 开 Jetifier 转 AndroidX
+          grep -q enableJetifier android/gradle.properties || echo 'android.enableJetifier=true' >> android/gradle.properties
+          cat android/gradle.properties
           mkdir -p android/app/src/main/kotlin/com/xiaofangkuai/couple_space
           cp android-src/*.kt android/app/src/main/kotlin/com/xiaofangkuai/couple_space/
           ls android/app/src/main/kotlin/com/xiaofangkuai/couple_space/
