@@ -22,7 +22,7 @@ begin
   if o.status <> 'paid' then
     return jsonb_build_object('ok', true, 'alreadyHandled', true, 'status', o.status);
   end if;
-  total_days := case o.plan when 'year' then 365 when 'quarter' then 90 else 30 end;
+  total_days := case o.plan when 'year' then 365 when 'quarter' then 90 when 'trial' then 1 else 30 end;
   revoke_days := least(total_days,
     ceil(total_days::numeric * least(p_refund_fen, o.price_fen) / o.price_fen)::int);
   select member_until into before_until from public.couple_members

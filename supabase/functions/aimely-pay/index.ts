@@ -9,7 +9,10 @@
 //   GET  /health          健康检查（不回任何密钥信息）
 //   POST /pay/create      {loginCode, plan, coupleCode} → JSAPI 下单参数
 //   POST /pay/query       {orderNo} → 查单（回调没到时主动向微信查并补开通）
-//   POST /pay/notify      微信支付异步回调（APIv3 AES-256-GCM 解密验真）
+//   POST /pay/notify      旧JSAPI回调(保留兼容,小程序已改虚拟支付)
+//   POST /vpay/create     虚拟支付道具直购下单 -> wx.requestVirtualPayment参数
+//   POST /vpay/query      虚拟支付查单补开通
+//   POST /vpay/notify     虚拟支付发货推送 xpay_goods_deliver_notify
 //   POST /alipay/create   {plan, coupleCode} → 支付宝 APP 支付签名订单串
 //   POST /alipay/query    {orderNo} → 查单并在已支付时补开通
 //   POST /alipay/notify   支付宝异步回调（RSA2 验签后开通）
@@ -32,7 +35,10 @@ const PLANS = { // 权威价格（分），前端改价无效；套餐名与 App
   month:   { name: 'Aimely Plus 初心月', priceFen: 1200, days: 30 },
   quarter: { name: 'Aimely Plus 心动季', priceFen: 3000, days: 90 },
   year:    { name: 'Aimely Plus 四季',   priceFen: 9800, days: 365 },
+  trial:   { name: 'Aimely Plus 体验1天', priceFen: 1, days: 1 },
 };
+// 内部套餐 -> MP虚拟支付道具ID(2026-12-22后台已建,未发布);env可覆盖
+const VPAY_PRODUCT = { month: 'plus_month', quarter: 'plus_season', year: 'plus_year', trial: 'plus_trial_1d' };
 const WX_API = 'https://api.mch.weixin.qq.com';
 
 const json = (obj, status = 200) => new Response(JSON.stringify(obj), {
@@ -137,7 +143,7 @@ async function markPaid(env, orderNo, transactionId) {
 // 回调地址 = 本函数地址去掉路由后缀，如 .../functions/v1/aimely-pay + /pay/notify
 function notifyBase(req) {
   const u = new URL(req.url);
-  return u.origin + u.pathname.replace(/\/(pay|alipay)\/(create|query|notify)$/, '');
+  return u.origin + u.pathname.replace(/\/(pay|alipay|vpay)\/(create|query|notify)$/, '');
 }
 
 async function handleCreate(env, req, body) {
@@ -234,6 +240,96 @@ async function handleNotify(env, req) {
   } catch (err) {
     return json({ code: 'FAIL', message: String((err && err.message) || err) }, 500);
   }
+}
+
+
+// ---- 小程序虚拟支付(道具直购) ----
+// 开通后在MP虚拟支付基本配置取 OfferID/现网AppKey,道具管理建3个道具并发布:
+// plus_month 1200分 / plus_season 3000分 / plus_year 9800分 / plus_trial_1d 1分(可用env覆盖ID)
+const vpayConfigured=env=>!!(env.WX_VPAY_OFFER_ID&&env.WX_VPAY_APP_KEY&&env.WX_APP_SECRET&&env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY);
+const productId=(env,planId)=>env['WX_VPAY_PRODUCT_'+planId.toUpperCase()]||VPAY_PRODUCT[planId]||('aimely_'+planId);
+async function hmacHex(key,msg){
+ const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(key),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+ const sig=await crypto.subtle.sign('HMAC',k,new TextEncoder().encode(msg));
+ return [...new Uint8Array(sig)].map(b=>b.toString(16).padStart(2,'0')).join('');
+}
+async function code2session(env,loginCode){
+ const u='https://api.weixin.qq.com/sns/jscode2session?appid='+encodeURIComponent(env.WX_PAY_APP_ID)+'&secret='+encodeURIComponent(env.WX_APP_SECRET)+'&js_code='+encodeURIComponent(loginCode)+'&grant_type=authorization_code';
+ return await (await fetch(u)).json().catch(()=>({}));
+}
+async function handleVpayCreate(env,body){
+ if(!vpayConfigured(env))return fail('虚拟支付还没开通配置好，现在付不了款，也不会扣款。请稍后再试，或进官方 QQ 群 1109731425 联系管理员');
+ const planId=body.plan,plan=PLANS[planId],coupleCode=String(body.coupleCode||'').trim(),loginCode=String(body.loginCode||'').trim();
+ if(!plan)return fail('套餐不存在');
+ if(!/^\d{6}$/.test(coupleCode))return fail('情侣码是 6 位数字，在 App「我的」里查看');
+ if(!loginCode)return fail('登录状态失效，重新打开小程序再试，没有扣款');
+ if(!(await checkCoupleCode(env,coupleCode)))return fail('这个情侣码不存在，或还没在 App 里绑定成功。先回 App 核对情侣码、确认两个人已绑定，再回来开通。没有扣款');
+ const sess=await code2session(env,loginCode);
+ if(!sess.openid||!sess.session_key)return fail('微信登录校验失败，重新打开小程序再试，没有扣款');
+ const orderNo='XV'+Date.now()+String(crypto.getRandomValues(new Uint16Array(1))[0]%9000+1000);
+ await sb(env,'/rest/v1/pay_orders',{method:'POST',headers:{Prefer:'return=minimal'},body:JSON.stringify({order_no:orderNo,openid:sess.openid,couple_code:coupleCode,plan:planId,price_fen:plan.priceFen,status:'pending'})});
+ const signData=JSON.stringify({offerId:String(env.WX_VPAY_OFFER_ID),buyQuantity:1,env:0,currencyType:'CNY',productId:productId(env,planId),goodsPrice:plan.priceFen,outTradeNo:orderNo,attach:coupleCode});
+ const paySig=await hmacHex(env.WX_VPAY_APP_KEY,'requestVirtualPayment&'+signData);
+ const signature=await hmacHex(sess.session_key,signData);
+ return json({ok:true,orderNo,payment:{signData,paySig,signature,mode:'short_series_goods'}});
+}
+async function accessToken(env){
+ const u='https://api.weixin.qq.com/cgi-bin/token?grant_type=client_credential&appid='+encodeURIComponent(env.WX_PAY_APP_ID)+'&secret='+encodeURIComponent(env.WX_APP_SECRET);
+ const r=await (await fetch(u)).json().catch(()=>({}));return r.access_token||'';
+}
+async function handleVpayQuery(env,body){
+ const orderNo=String(body.orderNo||'').trim();if(!orderNo)return fail('订单号为空');
+ const rows=await sb(env,'/rest/v1/pay_orders?order_no=eq.'+encodeURIComponent(orderNo)+'&select=order_no,openid,plan,price_fen,status,member_until&limit=1');
+ if(!rows||!rows.length)return fail('订单不存在');
+ let order=rows[0];
+ if(order.status!=='paid'&&vpayConfigured(env)){
+  try{
+   const token=await accessToken(env);
+   const postBody=JSON.stringify({openid:order.openid,env:0,out_trade_no:orderNo});
+   const paySig=await hmacHex(env.WX_VPAY_APP_KEY,'/xpay/query_order&'+postBody);
+   const res=await fetch('https://api.weixin.qq.com/xpay/query_order?access_token='+encodeURIComponent(token)+'&pay_sig='+paySig,{method:'POST',headers:{'Content-Type':'application/json'},body:postBody});
+   const t=await res.json().catch(()=>({}));
+   const o=t.order||t.data||t;
+   const paidFen=o.paid_fee??o.actual_price??o.goods_price;
+   if((o.status===2||o.order_status===2||o.trade_state==='SUCCESS'||o.paid===true)&&paidFen!==undefined&&Number(paidFen)===order.price_fen){
+     const r=await markPaid(env,orderNo,o.wx_order_id||o.transaction_id||'');
+     if(r&&r.ok)order={...order,status:'paid',member_until:r.memberUntil};
+   }
+  }catch(_){}
+ }
+ return json({ok:true,paid:order.status==='paid',memberUntil:fmtDate(order.member_until)});
+}
+// 发货推送:消息推送配置指向本地址,Token验签(可选WX_MSG_TOKEN),JSON/XML双格式
+async function handleVpayNotify(env,req){
+ const url=new URL(req.url);
+ if(req.method==='GET'){ // 消息推送URL校验
+   const token=env.WX_MSG_TOKEN||'';const ts=url.searchParams.get('timestamp')||'',nonce2=url.searchParams.get('nonce')||'',sig=url.searchParams.get('signature')||'';
+   if(token){const buf=await crypto.subtle.digest('SHA-1',new TextEncoder().encode([token,ts,nonce2].sort().join('')));const hex=[...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,'0')).join('');if(hex!==sig)return new Response('fail',{status:403});}
+   return new Response(url.searchParams.get('echostr')||'');
+ }
+ // POST发货推送必须验签, 未配WX_MSG_TOKEN一律不发放(fail-closed, 防伪造推送白开通)
+ const token2=env.WX_MSG_TOKEN||'';
+ if(!token2)return json({ErrCode:1,ErrMsg:'msg token not configured'},500);
+ const ts2=url.searchParams.get('timestamp')||'',nonce3=url.searchParams.get('nonce')||'',sig2=url.searchParams.get('signature')||'';
+ const buf2=await crypto.subtle.digest('SHA-1',new TextEncoder().encode([token2,ts2,nonce3].sort().join('')));
+ const hex2=[...new Uint8Array(buf2)].map(b=>b.toString(16).padStart(2,'0')).join('');
+ if(!sig2||hex2!==sig2)return json({ErrCode:1,ErrMsg:'bad signature'},403);
+ const text=await req.text();let ev={};
+ try{ev=JSON.parse(text);}catch(_){
+   const get=tag=>{const m=text.match(new RegExp('<'+tag+'>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?</'+tag+'>'));return m?m[1]:'';};
+   ev={Event:get('Event'),OpenId:get('OpenId'),OutTradeNo:get('OutTradeNo'),GoodsInfo:{ProductId:get('ProductId'),ActualPrice:Number(get('ActualPrice')||0),Attach:get('Attach')},WeChatPayInfo:{MchOrderNo:get('MchOrderNo'),TransactionId:get('TransactionId')}};
+ }
+ try{
+  if(ev.Event==='xpay_goods_deliver_notify'&&ev.OutTradeNo){
+   const rows=await sb(env,'/rest/v1/pay_orders?order_no=eq.'+encodeURIComponent(ev.OutTradeNo)+'&select=price_fen,openid,plan&limit=1');
+   const actual=ev.GoodsInfo&&(ev.GoodsInfo.ActualPrice??ev.GoodsInfo.actual_price);
+   const prod=ev.GoodsInfo&&(ev.GoodsInfo.ProductId??ev.GoodsInfo.product_id);
+   if(rows&&rows.length&&actual!==undefined&&actual!==null&&Number(actual)===rows[0].price_fen&&ev.OpenId&&ev.OpenId===rows[0].openid&&(!prod||prod===productId(env,rows[0].plan))){
+     await markPaid(env,ev.OutTradeNo,(ev.WeChatPayInfo&&(ev.WeChatPayInfo.TransactionId||ev.WeChatPayInfo.MchOrderNo))||'');
+   }
+  }
+  return json({ErrCode:0,ErrMsg:'success'});
+ }catch(_){return json({ErrCode:1,ErrMsg:'fail'},500);}
 }
 
 
@@ -385,17 +481,21 @@ async function handler(req) {
   const env = getEnv();
   const path = new URL(req.url).pathname;
   const route = ['/health', '/pay/create', '/pay/query', '/pay/notify',
+    '/vpay/create', '/vpay/query', '/vpay/notify',
     '/alipay/create', '/alipay/query', '/alipay/notify']
     .find(r => path.endsWith(r));
   if (route === '/health') {
-    return json({ ok: true, configured: configured(env), alipayConfigured: alipayConfigured(env) });
+    return json({ ok: true, configured: configured(env), vpayConfigured: vpayConfigured(env), alipayConfigured: alipayConfigured(env) });
   }
+  if (route === '/vpay/notify') return await handleVpayNotify(env, req);
   if (req.method !== 'POST') return fail('只支持 POST', 405);
   try {
     if (route === '/alipay/notify') return await handleAlipayNotify(env, req);
     const body = await req.json().catch(() => ({}));
     if (route === '/alipay/create') return await handleAlipayCreate(env, req, body);
     if (route === '/alipay/query') return await handleAlipayQuery(env, body);
+    if (route === '/vpay/create') return await handleVpayCreate(env, body);
+    if (route === '/vpay/query') return await handleVpayQuery(env, body);
     if (!configured(env)) {
       return fail('支付服务还没配置好（服务端密钥未配齐），现在付不了款，也不会扣款。请稍后再试，或进官方 QQ 群 1109731425 联系管理员');
     }

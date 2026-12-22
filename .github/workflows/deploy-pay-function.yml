@@ -18,6 +18,8 @@ jobs:
       WX_PAY_API_V3_KEY: ${{ secrets.WX_PAY_API_V3_KEY }}
       WX_PAY_CERT_SERIAL: ${{ secrets.WX_PAY_CERT_SERIAL }}
       WX_PAY_PRIVATE_KEY: ${{ secrets.WX_PAY_PRIVATE_KEY }}
+      WX_VPAY_APP_KEY: ${{ secrets.WX_VPAY_APP_KEY }}
+      WX_MSG_TOKEN: ${{ secrets.WX_MSG_TOKEN }}
       ALIPAY_APP_ID: ${{ secrets.ALIPAY_APP_ID }}
       ALIPAY_PRIVATE_KEY: ${{ secrets.ALIPAY_PRIVATE_KEY }}
       ALIPAY_PUBLIC_KEY: ${{ secrets.ALIPAY_PUBLIC_KEY }}
@@ -55,6 +57,37 @@ jobs:
           else
             echo "Alipay secrets incomplete, skipping (alipayConfigured will be false)."
           fi
+      - name: Apply vpay SQL (pay_orders trial + auto_refund)
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, urllib.request, urllib.error
+          def query(sql):
+              req = urllib.request.Request(
+                  f"https://api.supabase.com/v1/projects/{os.environ['PROJECT_REF']}/database/query",
+                  data=json.dumps({'query': sql}).encode(),
+                  headers={'Authorization': f"Bearer {os.environ['SUPABASE_ACCESS_TOKEN']}",
+                           'Content-Type': 'application/json'}, method='POST')
+              try:
+                  with urllib.request.urlopen(req, timeout=60) as r:
+                      return json.loads(r.read() or b'[]')
+              except urllib.error.HTTPError as e:
+                  print('HTTP', e.code, e.read().decode()[:2000]); raise
+          for f in ['supabase/pay_orders_vpay.sql', 'supabase/auto_refund.sql']:
+              query(open(f).read()); print('applied', f)
+          rows = query("select pg_get_constraintdef(oid) as def from pg_constraint where conname='pay_orders_plan_check';")
+          print('CONSTRAINT', rows)
+          PYEOF
+      - name: Sync vpay secrets (offer id public, app key/token if present)
+        run: |
+          supabase secrets set --yes --project-ref "$PROJECT_REF" WX_VPAY_OFFER_ID=1450777049
+          if [ -n "$WX_VPAY_APP_KEY" ]; then
+            supabase secrets set --yes --project-ref "$PROJECT_REF" WX_VPAY_APP_KEY="$WX_VPAY_APP_KEY"
+            echo "WX_VPAY_APP_KEY synced"
+          else echo "WX_VPAY_APP_KEY missing in GitHub Secrets, vpayConfigured stays false"; fi
+          if [ -n "$WX_MSG_TOKEN" ]; then
+            supabase secrets set --yes --project-ref "$PROJECT_REF" WX_MSG_TOKEN="$WX_MSG_TOKEN"
+            echo "WX_MSG_TOKEN synced"
+          else echo "WX_MSG_TOKEN missing in GitHub Secrets, deliver notify stays fail-closed"; fi
       - name: Deploy aimely-pay function (no JWT, pay callbacks have none)
         run: supabase functions deploy aimely-pay --yes --no-verify-jwt --project-ref "$PROJECT_REF"
       - name: Health check
