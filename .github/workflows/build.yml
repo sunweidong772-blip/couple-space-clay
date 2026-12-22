@@ -82,8 +82,8 @@ jobs:
           grep -q enableJetifier android/gradle.properties || echo 'android.enableJetifier=true' >> android/gradle.properties
           cat android/gradle.properties
           # tencent_kit compileSdk 31 与 androidx.fragment 1.7.1 要求 34+ 冲突: 全子项目抬到 36
-          cat >> android/build.gradle.kts <<'KTS'
-          subprojects {
+          cat >> android/settings.gradle.kts <<'KTS'
+          gradle.beforeProject {
               afterEvaluate {
                   extensions.findByType(com.android.build.gradle.BaseExtension::class.java)?.compileSdkVersion(36)
               }
