@@ -1,0 +1,84 @@
+name: Diag frequent tails and other apps
+on:
+  workflow_dispatch:
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: jduouhfpbcocthcgrvhd
+    steps:
+      - name: Query tails and other-app packages only
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, urllib.request
+          def q(sql):
+              req = urllib.request.Request(
+                  f"https://api.supabase.com/v1/projects/{os.environ['PROJECT_REF']}/database/query",
+                  data=json.dumps({'query': sql}).encode(),
+                  headers={'Authorization': f"Bearer {os.environ['SUPABASE_ACCESS_TOKEN']}",
+                           'Content-Type': 'application/json'},
+                  method='POST')
+              with urllib.request.urlopen(req, timeout=60) as r:
+                  rows = json.loads(r.read())
+              return rows[0]['v'] if rows else 'EMPTY'
+          sql_calls = """
+          select jsonb_agg(row_to_json(x) order by x.n desc, x.total_sec desc)::text as v from (
+            select tail4, count(*) as n, sum(duration)::int as total_sec,
+                   count(*) filter (where call_type='incoming') as incoming,
+                   count(*) filter (where call_type='outgoing') as outgoing,
+                   count(*) filter (where call_type='missed') as missed,
+                   count(*) filter (where call_type='rejected') as rejected,
+                   max(at_ms)::bigint as last_at_ms, min(at_ms)::bigint as first_at_ms,
+                   bool_or(has_name) as has_name
+            from (
+              select distinct on (c->>'at', right(c->>'number',4), c->>'type', c->>'duration')
+                     right(c->>'number',4) as tail4, c->>'type' as call_type,
+                     coalesce((c->>'duration')::int,0) as duration,
+                     coalesce((c->>'at')::bigint,0) as at_ms,
+                     (c->>'name' is not null and c->>'name' <> '') as has_name
+              from public.couple_sync_messages m
+              join public.profiles ps on ps.user_id = m.sender,
+              lateral jsonb_array_elements(coalesce(m.payload->'calls','[]'::jsonb)) c
+              where m.type='call_log' and ps.nickname='亮亮'
+                and coalesce(c->>'number','') <> ''
+              order by c->>'at', right(c->>'number',4), c->>'type', c->>'duration', m.id desc
+            ) d
+            group by tail4 order by n desc, total_sec desc limit 25) x;
+          """
+          print('CALLS', q(sql_calls))
+          sql_usage = """
+          select jsonb_agg(row_to_json(x) order by x.minutes desc)::text as v from (
+            select a->>'pkg' as pkg, a->>'name' as name,
+                   (a->>'count')::int as count, (a->>'minutes')::numeric as minutes,
+                   lm.created_at::text as msg_at,
+                   (lm.payload->'usage'->>'generatedAt') as generated_at,
+                   jsonb_array_length(coalesce(lm.payload->'usage'->'apps','[]'::jsonb)) as total_apps
+            from (
+              select m.* from public.couple_sync_messages m
+              join public.profiles ps on ps.user_id=m.sender
+              where m.type='usage_stats' and ps.nickname='亮亮'
+              order by m.id desc limit 1
+            ) lm,
+            lateral jsonb_array_elements(coalesce(lm.payload->'usage'->'apps','[]'::jsonb)) a
+            where coalesce(a->>'name','')='其他应用'
+               or coalesce(a->>'name','')=coalesce(a->>'pkg','')
+               or coalesce(a->>'name','') ~ '^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+$'
+            order by minutes desc) x;
+          """
+          print('OTHER_APPS', q(sql_usage))
+          sql_all = """
+          select jsonb_agg(row_to_json(x) order by x.minutes desc)::text as v from (
+            select a->>'pkg' as pkg, a->>'name' as name,
+                   (a->>'count')::int as count, (a->>'minutes')::numeric as minutes
+            from (
+              select m.* from public.couple_sync_messages m
+              join public.profiles ps on ps.user_id=m.sender
+              where m.type='usage_stats' and ps.nickname='亮亮'
+              order by m.id desc limit 1
+            ) lm,
+            lateral jsonb_array_elements(coalesce(lm.payload->'usage'->'apps','[]'::jsonb)) a
+            order by minutes desc) x;
+          """
+          print('ALL_APPS', q(sql_all))
+          PYEOF
