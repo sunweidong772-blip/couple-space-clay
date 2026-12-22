@@ -419,6 +419,10 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   int _lastReadSentUpTo = 0;
   String partnerCoupleTitle = '';
   String partnerScreenB64 = '';
+  bool myLocationAlways = false; // 本机后台定位(始终允许)是否已授
+  bool partnerLocationAlways = false;
+  String lastCommandStatus = ''; // 远程守护最近指令状态(等待回执/已回执/超时)
+  final Map<String, Timer> _pendingCommands = {};
   int _offlineNotifiedFor = 0;
   int _lastUsageSyncAt = 0;
   int _lastTypingSentAt = 0;
@@ -543,7 +547,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     'App使用统计': '当日用过的 App、次数、时长、活动时间线与打开了什么 App 的报备',
     '通话记录': '去电/来电记录（有备注显示备注名+尾号，无备注显示全部号码；双方同意+Plus才同步）',
     '远程锁屏': '对方可一键锁定你的手机屏幕',
-    '实时截屏': '对方可截取你当前手机屏幕',
+    '实时截屏': '对方发起后需你在手机上确认，才会截取当前屏幕',
     '录音播报': '对方按住录的语音在你手机上自动播放',
   };
   final Map<String, bool> partnerConsent = {
@@ -769,9 +773,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         // 开双人开关顺带申请系统权限: 旧版只开开关不申请定位权限,
         // 位置/WiFi 采不到, 对方永远看不到 (电量不受影响但也被同意门控)
         () async {
-          try {
-            await Permission.locationWhenInUse.request();
-          } catch (_) {}
+          await requestBackgroundLocation();
           if (k == '自动报备') {
             try {
               await Permission.activityRecognition.request();
@@ -786,6 +788,25 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         SyncService.I.publishStatus();
       }
     }
+  }
+
+  /// 后台定位: 先前台再始终允许(Android 11+ 必须分两步),
+  /// 没授始终允许锁屏揣兜里围栏判定拿不到新位置。
+  Future<bool> requestBackgroundLocation() async {
+    try {
+      var st = await Permission.locationWhenInUse.request();
+      if (!st.isGranted) { myLocationAlways = false; return false; }
+      st = await Permission.locationAlways.request();
+      myLocationAlways = st.isGranted;
+      if (!st.isGranted) {
+        final ctx = navKey.currentContext;
+        if (ctx != null) {
+          toast(ctx, '到达/离开提醒需要定位选「始终允许」，请在系统设置里改');
+        }
+      }
+      notifyListeners();
+      return myLocationAlways;
+    } catch (_) { return false; }
   }
 
   void publishConsentState() {
@@ -1237,9 +1258,26 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   // ---- 头像 / 情侣相册 / 100件小事 ----
   String myAvatarB64 = ''; // 我的头像缩略图(jpeg base64), 同步给对方
   String partnerAvatarB64 = ''; // 对方头像缩略图
-  Uint8List? get myAvatarBytes => _decodeB64(myAvatarB64);
-  Uint8List? get partnerAvatarBytes =>
-      bound ? _decodeB64(partnerAvatarB64) : null;
+  // 头像字节缓存: 地址不变不重解码, 5秒轮询 notifyListeners 不再闪烁
+  String _myAvatarCacheKey = '';
+  Uint8List? _myAvatarCache;
+  String _partnerAvatarCacheKey = '';
+  Uint8List? _partnerAvatarCache;
+  Uint8List? get myAvatarBytes {
+    if (_myAvatarCacheKey != myAvatarB64) {
+      _myAvatarCacheKey = myAvatarB64;
+      _myAvatarCache = _decodeB64(myAvatarB64);
+    }
+    return _myAvatarCache;
+  }
+  Uint8List? get partnerAvatarBytes {
+    if (!bound) return null;
+    if (_partnerAvatarCacheKey != partnerAvatarB64) {
+      _partnerAvatarCacheKey = partnerAvatarB64;
+      _partnerAvatarCache = _decodeB64(partnerAvatarB64);
+    }
+    return _partnerAvatarCache;
+  }
   static Uint8List? _decodeB64(String v) {
     if (v.isEmpty) return null;
     try {
@@ -2925,6 +2963,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
           'network': consentEffective('自动报备') ? myNetwork : '',
           'battery': consentEffective('自动报备') ? _myBattery : null,
           'charging': consentEffective('自动报备') && _myCharging,
+          'locAlways': consentEffective('定位共享') && myLocationAlways,
           'lat': consentEffective('定位共享') ? myLat : null,
           'lng': consentEffective('定位共享') ? myLng : null,
           'steps': consentEffective('自动报备') ? mySteps : null,
@@ -3159,6 +3198,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         }
         if (m['battery'] is num) partnerBattery = (m['battery'] as num).toInt();
         partnerCharging = m['charging'] == true;
+        partnerLocationAlways = m['locAlways'] == true;
         if (m['lat'] is num) partnerLat = (m['lat'] as num).toDouble();
         if (m['lng'] is num) partnerLng = (m['lng'] as num).toDouble();
         if (m['steps'] is num) partnerSteps = (m['steps'] as num).toInt();
@@ -3530,7 +3570,9 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         _executeCommand(m, displayName);
         break;
       case 'command_ack':
+        _pendingCommands.remove(m['cmdId']?.toString())?.cancel();
         final t = m['text'] as String? ?? '';
+        if (t.isNotEmpty) lastCommandStatus = t;
         if (t.isNotEmpty) {
           addTimelineOnce('ack|${m['mid']}', t);
           final ctx = navKey.currentContext;
@@ -3744,6 +3786,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     } catch (_) {}
     try {
       final perm = await Geolocator.checkPermission();
+      myLocationAlways = perm == LocationPermission.always;
       if (perm == LocationPermission.always ||
           perm == LocationPermission.whileInUse) {
         // 先用上次位置兜底: 室内定位超时旧版直接发空, 对方看不到位置;
@@ -3982,6 +4025,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     };
     geofences.add(place);
     publishGeofences();
+    if (!myLocationAlways) requestBackgroundLocation();
     _checkGeofences(announceInitial: true);
     () async {
       try {
@@ -4022,6 +4066,23 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// 录音上传 Supabase Storage(voice-notes 私有桶)返回签名链接;
+  /// 桶未部署/网络失败返回空, 调用方按体积回退或报错。
+  Future<String> _uploadVoiceNote(String b64) async {
+    final sb = _sb;
+    final uid = sb?.auth.currentUser?.id ?? '';
+    if (sb == null || uid.isEmpty) return '';
+    try {
+      final bytes = base64Decode(b64);
+      final path = '$uid/${DateTime.now().millisecondsSinceEpoch}'
+          '${Random().nextInt(99999)}.m4a';
+      await sb.storage.from('voice-notes').uploadBinary(path, bytes,
+          fileOptions: const FileOptions(contentType: 'audio/mp4'));
+      return await sb.storage.from('voice-notes')
+          .createSignedUrl(path, 3600);
+    } catch (_) { return ''; }
+  }
+
   Future<void> sendCommand(String command,
       {String text = '', String data = '', int durMs = 0}) async {
     // 敏感命令先过会员+双方同意门, 不满足不发任何通道 (服务端再校验一遍)
@@ -4041,12 +4102,38 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       }
       return;
     }
+    // 录音先传 Storage 传链接, 不塞 base64 进消息(400KB 通道上限会丢);
+    // 上传失败且体积够小才回退旧通道, 大录音明确报错不静默丢
+    var voiceUrl = '';
+    if (command == 'voice' && data.isNotEmpty) {
+      voiceUrl = await _uploadVoiceNote(data);
+      if (voiceUrl.isEmpty && data.length > 350000) {
+        final ctx = navKey.currentContext;
+        if (ctx != null) toast(ctx, '录音上传失败，请检查网络后重试');
+        return;
+      }
+    }
+    final cmdId = 'cmd${DateTime.now().millisecondsSinceEpoch}';
     SyncService.I.publishReliable({
       'type': 'command',
       'command': command,
+      'cmdId': cmdId,
       'text': text,
-      if (data.isNotEmpty) 'data': data,
+      if (voiceUrl.isNotEmpty) 'voiceUrl': voiceUrl
+      else if (data.isNotEmpty) 'data': data,
       if (durMs > 0) 'durMs': durMs,
+    });
+    // 回执超时: 对方离线/后台被杀不再干等, 明确提示
+    lastCommandStatus = '指令已发送，等待 $displayTa 手机回执…';
+    notifyListeners();
+    final waitSecs = command == 'voice' ? 30 + (durMs ~/ 1000) : 30;
+    _pendingCommands[cmdId]?.cancel();
+    _pendingCommands[cmdId] = Timer(Duration(seconds: waitSecs), () {
+      _pendingCommands.remove(cmdId);
+      lastCommandStatus = '$displayTa 手机暂无回执，可能离线或后台被系统冻结，请让 Ta 打开 Aimely 后重试';
+      notifyListeners();
+      final ctx = navKey.currentContext;
+      if (ctx != null) toast(ctx, lastCommandStatus);
     });
     // 后台审计: 命令入服务端台账, 未同意服务端拒绝 (录音数据不入台账, 只记时长)
     try {
@@ -4094,7 +4181,15 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         if (!consentEffective('录音播报')) {
           result = '$displayMe 未同意录音播报，录音未播放';
         } else {
-          final data = m['data'] as String? ?? '';
+          var data = m['data'] as String? ?? '';
+          final voiceUrl = m['voiceUrl'] as String? ?? '';
+          if (data.isEmpty && voiceUrl.isNotEmpty) {
+            try {
+              final r = await http.get(Uri.parse(voiceUrl))
+                  .timeout(const Duration(seconds: 30));
+              if (r.statusCode == 200) data = base64Encode(r.bodyBytes);
+            } catch (_) {}
+          }
           final secs = (((m['durMs'] as num?)?.toInt() ?? 0) / 1000).ceil();
           addTimelineOnce('voice|${m['mid']}',
               '$displayName 发来录音播报（$secs秒），正在播放');
@@ -4112,7 +4207,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       default:
         return;
     }
-    SyncService.I.publish({'type': 'command_ack', 'text': result});
+    SyncService.I.publish({'type': 'command_ack', 'text': result, 'cmdId': m['cmdId'] ?? ''});
     try {
       final cmds = await _sb?.rpc('list_commands', params: {'p_limit': 5});
       if (cmds is List) {
@@ -8021,13 +8116,25 @@ class _RemoteGuardPageState extends State<RemoteGuardPage> {
                   style: TextStyle(height: 1.5, color: ink),
                 ),
               ),
+              const SizedBox(height: 12),
+              clayCard(
+                child: Text(
+                  '授权状态：双方同意 ${s.consentEffective('远程锁屏') ? '锁屏✓' : '锁屏待同意'} · '
+                  '${s.consentEffective('实时截屏') ? '截屏✓' : '截屏待同意'} · '
+                  '${s.consentEffective('录音播报') ? '录音✓' : '录音待同意'}\n'
+                  '${s.displayTa} 设备管理员：${dev.isEmpty ? '等待同步（双方同意手机状态后显示）' : dev['deviceAdmin'] == true ? '已授权' : '未授权（锁机用不了，让 Ta 在双人绑定页开远程锁屏并授权）'} · '
+                  '后台定位：${s.partnerLocationAlways ? '始终允许✓' : '未始终允许（到达/离开提醒可能不触发）'}'
+                  '${s.lastCommandStatus.isEmpty ? '' : '\n${s.lastCommandStatus}'}',
+                  style: TextStyle(height: 1.6, color: ink, fontSize: 12),
+                ),
+              ),
               const SizedBox(height: 14),
               _cmd('一键锁机', '锁定 ${s.displayTa} 的手机屏幕（需对方授权设备管理员）',
                   '远程锁屏', () async {
                 await s.sendCommand('lock');
                 if (context.mounted) toast(context, '锁机指令已发送');
               }),
-              _cmd('实时截屏', '截取 ${s.displayTa} 当前屏幕（需对方录屏授权）',
+              _cmd('对方确认后截屏', '发起后 ${s.displayTa} 手机会弹录屏确认，Ta 点允许才截屏（安卓系统限制，不能静默截）',
                   '实时截屏', () async {
                 await s.sendCommand('screenshot');
                 if (context.mounted) toast(context, '截屏指令已发送');
@@ -8035,7 +8142,7 @@ class _RemoteGuardPageState extends State<RemoteGuardPage> {
               if (s.partnerScreenB64.isNotEmpty) ...[
                 clayCard(
                   child: Column(children: [
-                    Text('${s.displayTa} 的实时截屏',
+                    Text('${s.displayTa} 确认后截的屏',
                         style: TextStyle(
                             fontWeight: FontWeight.w900, color: ink)),
                     const SizedBox(height: 10),
@@ -8158,6 +8265,7 @@ class SystemAuthSection extends StatefulWidget {
 
 class _SystemAuthSectionState extends State<SystemAuthSection> {
   String _loc = '未检查';
+  String _locAlways = '未检查';
   String _noti = '未检查';
   String _batt = '未检查';
 
@@ -8170,11 +8278,13 @@ class _SystemAuthSectionState extends State<SystemAuthSection> {
   Future<void> _check() async {
     try {
       final loc = await Permission.locationWhenInUse.status;
+      final locAlways = await Permission.locationAlways.status;
       final noti = await Permission.notification.status;
       final batt = await Permission.ignoreBatteryOptimizations.status;
       if (!mounted) return;
       setState(() {
         _loc = loc.isGranted ? '已开启' : '未开启';
+        _locAlways = locAlways.isGranted ? '始终允许' : '未始终允许';
         _noti = noti.isGranted ? '已开启' : '未开启';
         _batt = batt.isGranted ? '已关闭优化' : '未关闭';
       });
@@ -8243,6 +8353,16 @@ class _SystemAuthSectionState extends State<SystemAuthSection> {
             final st = await Permission.locationWhenInUse.request();
             await _check();
             if (st.isGranted) await s.refreshMyStatus();
+          }),
+          _row('后台定位（始终允许）',
+              '到达/离开提醒要锁屏时也能定位，定位权限必须选「始终允许」。点这里申请，没弹框就去系统设置→应用→Aimely→权限→位置改。',
+              _locAlways, () async {
+            final ok = await s.requestBackgroundLocation();
+            await _check();
+            if (!ok && mounted) {
+              toast(context, '请在系统设置里把 Aimely 位置权限改成「始终允许」');
+              await openAppSettings();
+            }
           }),
           _row(
               'WiFi 名称',

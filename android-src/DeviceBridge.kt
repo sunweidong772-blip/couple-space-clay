@@ -293,7 +293,8 @@ object DeviceBridge {
             "charging" to charging,
             "usageAccess" to hasUsageAccess(ctx),
             "deviceAdmin" to isDeviceAdmin(ctx),
-            "callLogPermission" to hasPermission(ctx, "android.permission.READ_CALL_LOG")
+            "callLogPermission" to hasPermission(ctx, "android.permission.READ_CALL_LOG"),
+            "backgroundLocation" to hasPermission(ctx, "android.permission.ACCESS_BACKGROUND_LOCATION")
         )
     }
 

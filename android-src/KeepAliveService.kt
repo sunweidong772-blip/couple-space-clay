@@ -104,7 +104,23 @@ class KeepAliveService : Service() {
             .build()
         try {
             if (Build.VERSION.SDK_INT >= 34) {
-                startForeground(1001, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+                // location 类型: 后台定位围栏判定不被系统拦;
+                // 没授始终允许时系统会拒 location 类型, 回退 specialUse 保活
+                try {
+                    startForeground(1001, n,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION or
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+                } catch (_: Exception) {
+                    startForeground(1001, n,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+                }
+            } else if (Build.VERSION.SDK_INT >= 29) {
+                try {
+                    startForeground(1001, n,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+                } catch (_: Exception) {
+                    startForeground(1001, n)
+                }
             } else {
                 startForeground(1001, n)
             }

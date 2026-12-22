@@ -1,0 +1,38 @@
+name: Deploy voice storage SQL
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'supabase/voice_storage.sql'
+      - '.github/workflows/deploy-voice-storage.yml'
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: jduouhfpbcocthcgrvhd
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply voice_storage.sql
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, urllib.request, urllib.error
+          def query(sql):
+              req = urllib.request.Request(
+                  f"https://api.supabase.com/v1/projects/{os.environ['PROJECT_REF']}/database/query",
+                  data=json.dumps({'query': sql}).encode(),
+                  headers={'Authorization': f"Bearer {os.environ['SUPABASE_ACCESS_TOKEN']}",
+                           'Content-Type': 'application/json'},
+                  method='POST')
+              try:
+                  with urllib.request.urlopen(req, timeout=60) as r:
+                      return json.loads(r.read() or b'[]')
+              except urllib.error.HTTPError as e:
+                  print('HTTP', e.code, e.read().decode()[:2000]); raise
+          query(open('supabase/voice_storage.sql').read())
+          rows = query("select id, public from storage.buckets where id='voice-notes';")
+          print('bucket', rows)
+          assert rows and rows[0]['public'] is False
+          print('VOICE_STORAGE_OK')
+          PYEOF
