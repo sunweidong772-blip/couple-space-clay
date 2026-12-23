@@ -44,7 +44,7 @@
 
   <view class="card">
     <view class="card-title">付完怎么生效</view>
-    <view class="step-row"><view class="step-no">1</view><view class="step-text">微信支付成功<text class="step-sub">不用再填兑换码，也不用两个人各付一次。</text></view></view>
+    <view class="step-row"><view class="step-no">1</view><view class="step-text">虚拟支付成功<text class="step-sub">安卓端为微信支付，iOS端为Apple支付。不用再填兑换码，也不用两个人各付一次。</text></view></view>
     <view class="step-row"><view class="step-no">2</view><view class="step-text">自动同步到你们的空间<text class="step-sub">会员按上面的情侣码开通，两个人一起生效。</text></view></view>
     <view class="step-row"><view class="step-no">3</view><view class="step-text">回 Aimely 看会员<text class="step-sub">在 App「我的」里看；没刷新就关掉重开，或等几秒再看。</text></view></view>
     <view class="card-sub card-note">已经是会员再续费，会从原到期日往后顺延叠加，不浪费天数。付款前请再核对一遍情侣码，填错会开到别的空间。</view>
@@ -52,6 +52,6 @@
 
   <view wx:if="{{err}}" class="err">{{err}}</view>
 
-  <button class="btn" loading="{{busy}}" disabled="{{busy}}" bindtap="pay"><text class="btn-main">微信支付</text><text class="btn-sub">¥{{priceYuan}}</text></button>
-  <view class="footer">有问题凭情侣码进官方 QQ 群 1109731425，或发客服邮箱 2991792152@qq.com。由微信支付收款 · 小方块信息技术工作室。</view>
+  <button class="btn" loading="{{busy}}" disabled="{{busy}}" bindtap="pay"><text class="btn-main">立即开通</text><text class="btn-sub">¥{{priceYuan}}</text></button>
+  <view class="footer">有问题凭情侣码进官方 QQ 群 1109731425，或发客服邮箱 2991792152@qq.com。本小程序的虚拟商品通过微信小程序虚拟支付开通：安卓端为微信支付，iOS端为Apple支付。小方块信息技术工作室。</view>
 </view>

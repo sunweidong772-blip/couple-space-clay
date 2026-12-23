@@ -10,8 +10,8 @@ const path = require('path');
     privateKeyPath: path.join(process.env.RUNNER_TEMP, 'private.key'),
     ignores: ['node_modules/**/*', 'upload-ci.js'],
   });
-  const version = process.env.VERSION || '1.1.1';
-  const desc = process.env.DESC || '虚拟支付体验档';
+  const version = process.env.VERSION || '1.1.2';
+  const desc = process.env.DESC || '虚拟支付全终端：iOS隐藏体验档默认初心月，支付文案与虚拟支付一致';
   const setting = { es6: true, minify: true, minifyJS: true, minifyWXML: true, minifyWXSS: true };
 
   console.log('uploading version', version, desc);
@@ -34,7 +34,7 @@ const path = require('path');
       qrcodeFormat: 'image',
       qrcodeOutputDest: path.join(process.cwd(), 'preview-qr.png'),
       pagePath: 'pages/order/order',
-      searchQuery: 'plan=trial',
+      searchQuery: 'plan=month',
     });
     console.log('PREVIEW_OK', JSON.stringify(previewResult));
   } catch (e) {

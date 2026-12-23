@@ -5,11 +5,11 @@ on:
       version:
         description: "版本号"
         required: true
-        default: "1.1.1"
+        default: "1.1.2"
       desc:
         description: "版本备注"
         required: true
-        default: "虚拟支付体验档：新增体验1天0.01元，会员权益同步App"
+        default: "虚拟支付全终端：iOS隐藏体验档默认初心月，支付文案与虚拟支付一致"
 jobs:
   upload:
     runs-on: ubuntu-latest

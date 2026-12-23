@@ -14,7 +14,7 @@
       <view class="head-text">
         <view class="head-title">开通 Aimely Plus</view>
         <view class="head-sub">一人开通，两个人一起生效</view>
-        <view class="head-small">体验1天 · 初心月 · 心动季 · 四季</view>
+        <view class="head-small">{{planLine}}</view>
       </view>
     </view>
   </view>
@@ -53,8 +53,8 @@
     <view wx:if="{{err}}" class="err code-err">{{err}}</view>
   </view>
 
-  <button class="btn" loading="{{busy}}" disabled="{{busy}}" bindtap="next"><text class="btn-main">微信支付开通</text><text class="btn-sub">{{summaryName}} ¥{{summaryPrice}}</text></button>
+  <button class="btn" loading="{{busy}}" disabled="{{busy}}" bindtap="next"><text class="btn-main">立即开通</text><text class="btn-sub">{{summaryName}} ¥{{summaryPrice}}</text></button>
   <!-- Aimely客服：官方客服按钮，机器人绑定后由对话平台接管（见 README 客服接入） -->
   <button class="btn btn-secondary btn-contact" open-type="contact" session-from="aimely-pay-order|coupleCode={{coupleCode}}" send-message-title="Aimely 会员开通咨询" show-message-card="{{true}}"><text class="btn-main">联系 Aimely 小客服</text></button>
-  <view class="footer">Aimely Plus 开通后两个人一起生效。支付成功后回到 App 查看会员，没刷新就关掉重开，或等几秒再看。由微信支付收款 · 小方块信息技术工作室。</view>
+  <view class="footer">Aimely Plus 开通后两个人一起生效。本小程序的虚拟商品通过微信小程序虚拟支付开通：安卓端为微信支付，iOS端为Apple支付。支付成功后回到 App 查看会员，没刷新就关掉重开，或等几秒再看。小方块信息技术工作室。</view>
 </view>

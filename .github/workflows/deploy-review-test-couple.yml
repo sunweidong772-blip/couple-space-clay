@@ -1,0 +1,43 @@
+name: Create review test couple code
+# 建微信审核测试情侣码 520520(真实绑定的测试账号对), 并验 check_couple_code 通过。
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'supabase/review_test_couple.sql'
+      - '.github/workflows/deploy-review-test-couple.yml'
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: jduouhfpbcocthcgrvhd
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply review test couple SQL and verify
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, urllib.request, urllib.error
+          def query(sql):
+              req = urllib.request.Request(
+                  f"https://api.supabase.com/v1/projects/{os.environ['PROJECT_REF']}/database/query",
+                  data=json.dumps({'query': sql}).encode(),
+                  headers={'Authorization': f"Bearer {os.environ['SUPABASE_ACCESS_TOKEN']}",
+                           'Content-Type': 'application/json'}, method='POST')
+              try:
+                  with urllib.request.urlopen(req, timeout=60) as r:
+                      return json.loads(r.read() or b'[]')
+              except urllib.error.HTTPError as e:
+                  print('HTTP', e.code, e.read().decode()[:2000]); raise
+          query(open('supabase/review_test_couple.sql').read())
+          print('applied supabase/review_test_couple.sql')
+          rows = query("""
+            select pc.code, (pc.bound_user_id is not null) as bound,
+                   public.check_couple_code('520520') as check_result
+            from public.pair_codes pc where pc.code = '520520';
+          """)
+          print('REVIEW_CODE', rows)
+          assert rows and rows[0]['bound'] and rows[0]['check_result'].get('ok'), rows
+          print('REVIEW_CODE_OK 520520')
+          PYEOF

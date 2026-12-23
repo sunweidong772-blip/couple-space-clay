@@ -66,9 +66,9 @@ const queryOrder = orderNo => payApi('/vpay/query', { orderNo });
 function friendlyPayError(e) {
   const msg = (e && (e.errMsg || e.message)) || '';
   if (/cancel/i.test(msg)) return '已取消支付，没有扣款';
-  if (/requestVirtualPayment|requestPayment|payment/i.test(msg) && !/[\u4e00-\u9fa5]/.test(msg)) return '微信支付没拉起来，没有扣款。稍后重试，或进官方 QQ 群 1109731425 联系管理员';
+  if (/requestVirtualPayment|requestPayment|payment/i.test(msg) && !/[\u4e00-\u9fa5]/.test(msg)) return '虚拟支付没拉起来，没有扣款。安卓端为微信支付、iOS端为Apple支付，请升级微信后重试，或进官方 QQ 群 1109731425 联系管理员';
   if (/[\u4e00-\u9fa5]/.test(msg)) return msg;
-  return '支付未完成，没有扣款。稍后重试，或进官方 QQ 群 1109731425 联系管理员';
+  return '虚拟支付未完成，没有扣款。稍后重试，或进官方 QQ 群 1109731425 联系管理员';
 }
 
 module.exports = { checkCoupleCode, createOrder, queryOrder, PAY_NOT_READY, friendlyPayError };
