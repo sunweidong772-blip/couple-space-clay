@@ -27,6 +27,7 @@ from datetime import datetime, timezone
 
 BASE = "https://pc.woozooo.com"
 DOUPLOAD = BASE + "/doupload.php"
+HTML5UP = BASE + "/html5up.php"
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -92,7 +93,10 @@ def upload_file(path, folder_id):
     name = os.path.basename(path)
     boundary = "----AimelyLanzou" + uuid.uuid4().hex
     head = b""
-    for k, v in (("task", "1"), ("folder_id", folder_id)):
+    fields = (("task", "1"), ("vie", "2"), ("ve", "2"), ("id", "WU_FILE_0"),
+              ("name", name), ("type", "application/octet-stream"),
+              ("size", str(os.path.getsize(path))), ("folder_id_bb_n", folder_id))
+    for k, v in fields:
         head += (f"--{boundary}\r\nContent-Disposition: form-data; "
                  f"name=\"{k}\"\r\n\r\n{v}\r\n").encode()
     head += (f"--{boundary}\r\nContent-Disposition: form-data; "
@@ -101,7 +105,7 @@ def upload_file(path, folder_id):
     tail = f"\r\n--{boundary}--\r\n".encode()
     data = open(path, "rb").read()
     req = urllib.request.Request(
-        DOUPLOAD, data=head + data + tail, method="POST",
+        HTML5UP, data=head + data + tail, method="POST",
         headers=headers({"Content-Type": f"multipart/form-data; boundary={boundary}"}))
     with urllib.request.urlopen(req, timeout=600) as r:
         body = r.read().decode("utf-8", "replace")
