@@ -1,0 +1,24 @@
+name: Deploy Aimely Home Edge Function
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'supabase/functions/aimely-home/**'
+      - '.github/workflows/deploy-home-function.yml'
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: jduouhfpbcocthcgrvhd
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.7.0
+      - run: supabase functions deploy aimely-home --yes --no-verify-jwt --project-ref "$PROJECT_REF"
+      - run: |
+          sleep 5
+          curl -sS -m 30 -o /tmp/home.html -w "%{http_code} %{content_type} %{size_download}\n" "https://${PROJECT_REF}.supabase.co/functions/v1/aimely-home/"
+          grep -c Aimely /tmp/home.html
