@@ -42,11 +42,11 @@ import 'qq_login.dart';
 
 final navKey = GlobalKey<NavigatorState>();
 
-const aimelyHomeUrl = 'https://is.gd/PTjksJ';
+const aimelyHomeUrl = 'https://raw.githack.com/sunweidong772-blip/couple-space-clay/main/docs/index.html';
 // 邀请文案不用短链: 微信/QQ 内置浏览器常拦 is.gd 短链跳转, 国内也慢。
 // 改发主页直达地址, 并提示打不开复制到浏览器打开。
 const aimelyInviteUrl =
-    'https://sunweidong772-blip.github.io/couple-space-clay/';
+    'https://raw.githack.com/sunweidong772-blip/couple-space-clay/main/docs/index.html';
 const aimelyDownloadUrl = aimelyHomeUrl;
 
 const cream = Color(0xFFFFF6F8);

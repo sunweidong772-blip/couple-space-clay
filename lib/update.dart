@@ -117,7 +117,7 @@ List<String> _downloadCandidates(Map<String, dynamic> j) {
 
 const aimelyOfficialGroupNo = '1109731425';
 const aimelyProductHomeUrl =
-    'https://sunweidong772-blip.github.io/couple-space-clay/';
+    'https://raw.githack.com/sunweidong772-blip/couple-space-clay/main/docs/index.html';
 
 /// 一键进官方 QQ 群: mqqapi 群名片调起 QQ, 拉不起就复制群号提示手动加
 Future<void> _openOfficialGroup(BuildContext context) async {
