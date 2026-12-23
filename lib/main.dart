@@ -11313,10 +11313,11 @@ class _MemberPageState extends State<MemberPage> with WidgetsBindingObserver {
     // query 带情侣码与套餐，订单页自动预填，用户确认后点立即开通。
     final query = Uri.encodeQueryComponent(
         'coupleCode=${Store.I.syncCode}&plan=$_plan');
-    final path = Uri.encodeQueryComponent('pages/order/order');
+    // path 不能 encodeQueryComponent：斜杠编成 %2F 后微信按字面找页面，
+    // 报「当前页面无法访问」。官方示例 path 原样拼接，只编码 query。
     final uri = Uri.parse(
         'weixin://dl/business/?appid=wxdeba6931130eaed3'
-        '&path=$path&query=$query&env_version=release');
+        '&path=pages/order/order&query=$query&env_version=release');
     _wechatPayBefore = Store.I.memberUntil;
     _awaitingWechatPay = true;
     var launched = false;

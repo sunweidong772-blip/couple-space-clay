@@ -137,10 +137,10 @@ class _State extends State<CustomerServicePage> {
   // 已声明 pages/cs/cs（与 pages/order/order 分号分隔）。
   Future<void> _openWechatCs() async {
     final query = Uri.encodeQueryComponent('from=app');
-    final path = Uri.encodeQueryComponent('pages/cs/cs');
+    // path 原样拼接不编码（%2F 会让微信找不到页面），只编码 query。
     final uri = Uri.parse(
         'weixin://dl/business/?appid=wxdeba6931130eaed3'
-        '&path=$path&query=$query&env_version=release');
+        '&path=pages/cs/cs&query=$query&env_version=release');
     var launched = false;
     try {
       launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
