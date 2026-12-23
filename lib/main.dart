@@ -11167,12 +11167,16 @@ class MemberPage extends StatefulWidget {
   State<MemberPage> createState() => _MemberPageState();
 }
 
-class _MemberPageState extends State<MemberPage> {
+class _MemberPageState extends State<MemberPage> with WidgetsBindingObserver {
   String _plan = 'quarter';
   Timer? _memberTimer;
+  DateTime? _wechatPayBefore;
+  bool _awaitingWechatPay = false;
+  bool _checkingWechatReturn = false;
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // 打开会员页先拉服务端资产: 后台直送的会员直接显示, 不用输兑换码
     Store.I.syncServerAssets(force: true);
     // 停在会员页也实时更新: 后台补天数/回收/支付到账 5 秒内自动显示, 不用退出重进
@@ -11185,9 +11189,44 @@ class _MemberPageState extends State<MemberPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _memberTimer?.cancel();
     _redeemCtrl.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // 从微信小程序付款后切回 App: 立刻并连续查服务端会员, 到账弹窗确认。
+    // 明文 Scheme 没有支付回调, 只认服务端 memberUntil 真增加, 不凭跳转猜成功。
+    if (state == AppLifecycleState.resumed && _awaitingWechatPay) {
+      _checkWechatReturn();
+    }
+  }
+
+  Future<void> _checkWechatReturn() async {
+    if (_checkingWechatReturn) return;
+    _checkingWechatReturn = true;
+    try {
+      for (var i = 0; i < 7 && mounted && _awaitingWechatPay; i++) {
+        await Store.I.syncServerAssets(force: true);
+        final now = Store.I.memberUntil;
+        final before = _wechatPayBefore;
+        if (now != null && (before == null || now.isAfter(before))) {
+          _awaitingWechatPay = false;
+          _payDialog('微信支付成功',
+              'Aimely Plus 已自动开通同步，两个人一起生效。${Store.I.memberLabel}。');
+          return;
+        }
+        if (i < 6) await Future.delayed(const Duration(seconds: 5));
+      }
+      // 约30秒还没到账不判失败: 保留会员页5秒轮询, 用户可能只是去微信没付款。
+      if (mounted && _awaitingWechatPay) {
+        toast(context, '已回 Aimely，正在同步会员；刚付款请稍等片刻，不要重复付款');
+      }
+    } finally {
+      _checkingWechatReturn = false;
+    }
   }
 
   Future<void> _redeem() async {
@@ -11267,25 +11306,35 @@ class _MemberPageState extends State<MemberPage> {
       await _payAlipay(plan);
       return;
     }
-    // 明文 URL Scheme 拉起收款小程序（免微信开放平台移动应用认证）：
-    // 前提是收款小程序已正式发布，且已在 MP 平台声明明文 Scheme
-    // 拉起页面 pages/order/order。query 里带情侣码与套餐，订单页自动预填。
+    // 明文 URL Scheme 拉起已发布的「小方块Aimely会员」小程序正式版，
+    // 在小程序内走微信虚拟支付（安卓微信支付 / iOS Apple 支付）。
+    // 前提：MP 后台「账号设置→基本设置→隐私与安全→明文Scheme拉起此小程序」
+    // 已声明 pages/order/order；未声明时微信会拒绝拉起。
+    // query 带情侣码与套餐，订单页自动预填，用户确认后点立即开通。
     final query = Uri.encodeQueryComponent(
         'coupleCode=${Store.I.syncCode}&plan=$_plan');
+    final path = Uri.encodeQueryComponent('pages/order/order');
     final uri = Uri.parse(
         'weixin://dl/business/?appid=wxdeba6931130eaed3'
-        '&path=pages/order/order&query=$query');
+        '&path=$path&query=$query&env_version=release');
+    _wechatPayBefore = Store.I.memberUntil;
+    _awaitingWechatPay = true;
     var launched = false;
     try {
       launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
     } catch (_) {
       launched = false;
     }
-    if (!launched && mounted) {
-      _payDialog(
-        '微信支付 · ${plan.$1} ${plan.$2}',
-        '没能打开微信，请确认已安装微信后重试。',
-      );
+    if (!launched) {
+      _awaitingWechatPay = false;
+      // 拉起失败给可走通的兜底: 复制情侣码, 用户手动搜小程序也能填码开通。
+      await Clipboard.setData(ClipboardData(text: Store.I.syncCode));
+      if (mounted) {
+        _payDialog(
+          '微信支付 · ${plan.$1} ${plan.$2}',
+          '没能打开微信小程序，没有扣款。情侣码 ${Store.I.syncCode} 已复制：请确认已安装微信，或在微信里搜索「小方块Aimely会员」，粘贴情侣码选 ${plan.$1} 开通。付款后回到 Aimely 会自动同步会员。',
+        );
+      }
     }
   }
 
@@ -11549,7 +11598,7 @@ class _MemberPageState extends State<MemberPage> {
                     style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: ink)),
                 const SizedBox(height: 4),
                 Text(
-                  '选好上方套餐：微信会打开收款小程序，支付宝会直接拉起支付宝付款，情侣码和套餐会自动带过去。支付成功后回到 Aimely，稍等片刻会员会自动同步，两个人一起生效。两种支付都打不开时，也可以进官方 QQ 群 1109731425 购买兑换码。',
+                  '选好上方套餐：微信会打开「小方块Aimely会员」小程序走微信虚拟支付，支付宝会直接拉起支付宝付款，情侣码和套餐会自动带过去。支付成功后回到 Aimely，稍等片刻会员会自动同步，两个人一起生效。两种支付都打不开时，也可以进官方 QQ 群 1109731425 购买兑换码。',
                   style: TextStyle(color: subInk, fontSize: 12, height: 1.6),
                 ),
               ],
