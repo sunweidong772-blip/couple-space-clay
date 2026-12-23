@@ -1,0 +1,37 @@
+name: Upload APK to Lanzou
+# 发版 APK 提交到 docs/download/ 后自动传蓝奏云（cookie 登录，固定提取码 aimely），
+# 分享链接写回 docs/lanzou-latest.json，主页据此渲染蓝奏云下载行。
+# 一次性配置见 scripts/README-lanzou.md：仓库 Secrets 里加 LANZOU_ID / LANZOU_PSD。
+# 未配置 Secret 时本工作流只提示跳过，不影响打包发版。
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['docs/download/*.apk']
+permissions:
+  contents: write
+concurrency:
+  group: upload-lanzou
+  cancel-in-progress: false
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Upload latest APK to Lanzou
+        env:
+          LANZOU_ID: ${{ secrets.LANZOU_ID }}
+          LANZOU_PSD: ${{ secrets.LANZOU_PSD }}
+          LANZOU_SHARE_PWD: aimely
+        run: python3 scripts/lanzou_upload.py
+      - name: Commit lanzou-latest.json back
+        run: |
+          if git diff --quiet -- docs/lanzou-latest.json && [ -z "$(git status --porcelain docs/lanzou-latest.json)" ]; then
+            echo "lanzou-latest.json 无变化，不提交"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/lanzou-latest.json
+          git commit -m "sync lanzou download link [skip ci]"
+          git push
