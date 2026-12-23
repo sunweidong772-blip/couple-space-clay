@@ -5,8 +5,9 @@ Page({
   data: { plan: {}, coupleCode: '', priceYuan: '', busy: false, err: '', isIOS: false },
   onLoad(q) {
     const ios = isIOS();
-    // iOS 不售体验1天档：直达支付页带 plan=trial 时回落初心月，与订单页隐藏一致
-    const wanted = (ios && q.plan === 'trial') ? 'month' : q.plan;
+    // 体验1天档已下线全终端不售：直达支付页带 plan=trial 时回落默认档
+    // （iOS 初心月 / 安卓心动季），与订单页隐藏一致，确认页会显示实际套餐价
+    const wanted = q.plan === 'trial' ? (ios ? 'month' : 'quarter') : q.plan;
     const plan = config.PLANS.find(p => p.id === wanted) || config.PLANS[1];
     this.setData({
       plan, isIOS: ios,

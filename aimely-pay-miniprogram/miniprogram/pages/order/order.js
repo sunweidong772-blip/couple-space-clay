@@ -2,11 +2,11 @@ const config = require('../../utils/config');
 const { checkCoupleCode } = require('../../utils/couple');
 const { isIOS, canVirtualPay, VIRTUAL_PAY_UNSUPPORTED } = require('../../utils/platform');
 
-// iOS 端隐藏体验1天档（0.01 元不符合 iOS 虚拟支付价格档位），默认选初心月；
-// 安卓端保留体验档，默认选心动季。外部带 plan=trial 进 iOS 时也回落初心月。
-function visiblePlans(ios) {
+// 体验1天档已下线，全终端隐藏（0.01 元不符合 iOS 虚拟支付价格档位）；
+// iOS 默认选初心月，安卓默认选心动季。外部带 plan=trial 进来回落默认档。
+function visiblePlans() {
   return config.PLANS
-    .filter(p => !(ios && p.id === 'trial'))
+    .filter(p => p.id !== 'trial')
     .map(p => ({ ...p, priceYuan: (p.priceFen / 100).toFixed(2).replace(/\.00$/, '') }));
 }
 Page({
@@ -26,7 +26,7 @@ Page({
   },
   onLoad(q) {
     const ios = isIOS();
-    const plans = visiblePlans(ios);
+    const plans = visiblePlans();
     const c = (q && q.coupleCode) || wx.getStorageSync('coupleCode') || '';
     const wanted = q && q.plan;
     const plan = plans.some(p => p.id === wanted) ? wanted : (ios ? 'month' : 'quarter');

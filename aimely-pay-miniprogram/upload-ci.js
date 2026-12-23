@@ -11,7 +11,7 @@ const path = require('path');
     ignores: ['node_modules/**/*', 'upload-ci.js'],
   });
   const version = process.env.VERSION || '1.1.2';
-  const desc = process.env.DESC || '虚拟支付全终端：iOS隐藏体验档默认初心月，支付文案与虚拟支付一致';
+  const desc = process.env.DESC || '虚拟支付全终端：下线体验档，支付文案与虚拟支付一致';
   const setting = { es6: true, minify: true, minifyJS: true, minifyWXML: true, minifyWXSS: true };
 
   console.log('uploading version', version, desc);

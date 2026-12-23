@@ -9,7 +9,7 @@ on:
       desc:
         description: "版本备注"
         required: true
-        default: "虚拟支付全终端：iOS隐藏体验档默认初心月，支付文案与虚拟支付一致"
+        default: "虚拟支付全终端：下线体验档，支付文案与虚拟支付一致"
 jobs:
   upload:
     runs-on: ubuntu-latest
