@@ -1,0 +1,46 @@
+name: Upload Homepage to Supabase Storage
+# Aimely 主页国内线路: GitHub Pages 国内不开 VPN 打不开, 同步一份到 Supabase 公开桶
+# 国内主页: https://jduouhfpbcocthcgrvhd.supabase.co/storage/v1/object/public/downloads/aimely/index.html
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/upload-homepage-storage.yml', 'docs/index.html', 'docs/privacy.html', 'docs/icon.png', 'docs/lanzou-latest.json', 'docs/shots/*.jpg']
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_URL: https://jduouhfpbcocthcgrvhd.supabase.co
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Upload homepage files
+        run: |
+          python3 - <<'PYEOF'
+          import glob, os, urllib.request
+          base = os.environ['SUPABASE_URL']
+          key = os.environ['SUPABASE_SERVICE_ROLE_KEY']
+          assert key, 'SUPABASE_SERVICE_ROLE_KEY secret missing'
+          hdr = {'Authorization': f'Bearer {key}', 'apikey': key}
+          types = {'.html': 'text/html; charset=utf-8', '.png': 'image/png',
+                   '.jpg': 'image/jpeg', '.json': 'application/json'}
+          files = ['docs/index.html', 'docs/privacy.html', 'docs/icon.png',
+                   'docs/lanzou-latest.json'] + sorted(glob.glob('docs/shots/*.jpg'))
+          for path in files:
+              rel = path[len('docs/'):]
+              data = open(path, 'rb').read()
+              ext = os.path.splitext(path)[1]
+              req = urllib.request.Request(
+                  base + '/storage/v1/object/downloads/aimely/' + rel,
+                  data=data,
+                  headers={**hdr, 'Content-Type': types.get(ext, 'application/octet-stream'),
+                           'x-upsert': 'true', 'cache-control': 'public, max-age=300'},
+                  method='POST')
+              with urllib.request.urlopen(req, timeout=120) as r:
+                  print('upload', rel, len(data), r.status)
+          pub = base + '/storage/v1/object/public/downloads/aimely/index.html'
+          with urllib.request.urlopen(pub, timeout=60) as r:
+              body = r.read().decode('utf-8', 'replace')
+              print('public check', r.status, r.headers.get('Content-Type'), len(body), pub)
+              assert 'Aimely' in body
+          PYEOF
