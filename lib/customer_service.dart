@@ -8,8 +8,10 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'sticker.dart';
 
@@ -125,6 +127,43 @@ class _State extends State<CustomerServicePage> {
             duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
       }
     });
+  }
+
+  // 微信客服：跳「小方块Aimely会员」小程序客服页，点官方客服按钮进
+  // 小程序客服会话（微信对话开放平台机器人接管，可转人工）。
+  // 客服会话只能在小程序内由用户点击唤起，外部 App 不能直达会话，
+  // 所以这里是两步：App 拉起小程序客服页 -> 用户点按钮进会话。
+  // 前提：小程序 1.1.3（含 pages/cs/cs）已发布，且 MP 后台明文 Scheme
+  // 已声明 pages/cs/cs（与 pages/order/order 分号分隔）。
+  Future<void> _openWechatCs() async {
+    final query = Uri.encodeQueryComponent('from=app');
+    final path = Uri.encodeQueryComponent('pages/cs/cs');
+    final uri = Uri.parse(
+        'weixin://dl/business/?appid=wxdeba6931130eaed3'
+        '&path=$path&query=$query&env_version=release');
+    var launched = false;
+    try {
+      launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      launched = false;
+    }
+    if (!launched && mounted) {
+      await Clipboard.setData(const ClipboardData(text: '小方块Aimely会员'));
+      if (!mounted) return;
+      showDialog<void>(
+        context: context,
+        builder: (_) => AlertDialog(
+          title: const Text('微信客服'),
+          content: const Text(
+              '没能打开微信小程序。已复制「小方块Aimely会员」，请确认已安装微信，或在微信里搜索这个名字，打开后点「联系 Aimely 小客服」就能聊。'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('知道了')),
+          ],
+        ),
+      );
+    }
   }
 
   bool _isHuman(String q) =>
@@ -919,6 +958,32 @@ class _State extends State<CustomerServicePage> {
                       ]),
                 ),
               ]),
+            ),
+            GestureDetector(
+              onTap: _openWechatCs,
+              child: Container(
+                margin: const EdgeInsets.fromLTRB(18, 6, 18, 2),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+                decoration: BoxDecoration(
+                    color: cutePinkSoft,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: cuteInk, width: 2.2)),
+                child: Row(children: [
+                  Icon(Icons.chat_bubble_outline, size: 19, color: cutePink),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text('微信客服 · 在微信里聊，回复不怕错过',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontFamily: 'ZCOOLKuaiLe',
+                            fontSize: 15,
+                            color: cuteInk)),
+                  ),
+                  Icon(Icons.chevron_right, size: 20, color: cuteSub),
+                ]),
+              ),
             ),
             Expanded(
               child: ListView.builder(
