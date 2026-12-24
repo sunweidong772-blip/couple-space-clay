@@ -737,10 +737,52 @@ begin
  return jsonb_build_object('ok',true,'id',r.id,'agent_no',r.agent_no,'role',r.role,'bind_code',code);
 exception when unique_violation then raise exception 'AGENT_NO_OR_FEISHU_TAKEN_OR_FOUNDER_EXISTS'; end $$;
 grant execute on function public.admin_save_agent(uuid,text,text,text,text,boolean,int,text,boolean,text) to authenticated;
+
+-- 封禁自动解绑通知: 另一方下次查绑定状态时拿到原因并同步本地状态
+create table if not exists public.ban_unbind_notices (
+  partner_user_id uuid primary key references auth.users(id) on delete cascade,
+  couple_code text,
+  created_at timestamptz not null default now(),
+  notified_at timestamptz
+);
+alter table public.ban_unbind_notices enable row level security;
+-- 无 policy = 客户端不能直接读写, 只能走 security definer RPC
+
+-- 封禁时解除情侣绑定 (2026-12-24 修复: 此前只写封禁标记不解绑,
+-- 另一方仍显示已绑定、双人同步照常, 封禁像没生效)。
+-- 双方敏感权限同意一并清零; 会员留在原情侣码上不转移;
+-- 解封不自动恢复绑定, 需重新配对。返回 {unbound, coupleCode}。
+-- 注意: 本函数在 admin_ban_member.sql 与 studio_support.sql 各有一份
+-- 相同定义 (两个文件独立部署), 改一处必须同步另一处。
+create or replace function public._ban_unbind_partner(p_user uuid)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare pc public.pair_codes; partner uuid;
+begin
+  select * into pc from public.pair_codes
+   where bound_user_id is not null
+     and (user_id = p_user or bound_user_id = p_user)
+   for update limit 1;
+  if pc.code is null then
+    return jsonb_build_object('unbound', false, 'coupleCode', null);
+  end if;
+  partner := case when pc.user_id = p_user then pc.bound_user_id else pc.user_id end;
+  update public.pair_codes set bound_user_id = null, updated_at = now()
+   where code = pc.code;
+  -- 敏感权限同意双方清零, 解绑后任何一方都不能再触发远程功能
+  update public.couple_consents set consent = '{}'::jsonb, updated_at = now()
+   where user_id in (p_user, partner);
+  insert into public.ban_unbind_notices(partner_user_id, couple_code, created_at, notified_at)
+  values (partner, pc.code, now(), null)
+  on conflict (partner_user_id) do update
+    set couple_code = excluded.couple_code, created_at = now(), notified_at = null;
+  return jsonb_build_object('unbound', true, 'coupleCode', pc.code);
+end $$;
+revoke all on function public._ban_unbind_partner(uuid) from public, anon, authenticated;
+
 -- 客服后台专用(service_role): 封禁/解封/直送/补天数/退款回收, 权限与额度由 Edge Function 先校验并留痕
 create or replace function public.cs_ban_user(p_email text,p_reason text,p_actor text)
 returns jsonb language plpgsql security definer set search_path=public as $$
-declare ju jsonb; uid uuid; uemail text; begin
+declare ju jsonb; uid uuid; uemail text; unb jsonb; begin
  ju:=public._cs_user_by_email(p_email); uid:=(ju->>'id')::uuid; uemail:=ju->>'email';
  if uid is null then raise exception '没找到这个注册邮箱，请核对用户在 App 注册用的邮箱（管理员邮箱如果没注册 App 也查不到）'; end if;
  if exists(select 1 from public.admins where lower(email)=lower(uemail)) then raise exception '管理员账号不能封禁'; end if;
@@ -748,7 +790,9 @@ declare ju jsonb; uid uuid; uemail text; begin
  values(uid,uemail,left(trim(coalesce(p_reason,'')),200),p_actor,now(),null,null)
  on conflict(user_id) do update set email=excluded.email,reason=excluded.reason,banned_by=excluded.banned_by,
   banned_at=now(),unbanned_at=null,unbanned_by=null;
- return jsonb_build_object('ok',true,'email',uemail,'banned',true); end $$;
+ unb:=public._ban_unbind_partner(uid);
+ return jsonb_build_object('ok',true,'email',uemail,'banned',true,
+  'unbound',unb->'unbound','coupleCode',unb->'coupleCode'); end $$;
 create or replace function public.cs_unban_user(p_email text,p_actor text)
 returns jsonb language plpgsql security definer set search_path=public as $$
 declare ju jsonb; uid uuid; uemail text; begin
@@ -791,10 +835,47 @@ declare ju jsonb; uid uuid; uemail text; code text; before_until timestamptz; af
  insert into public.refund_records(email,couple_code,channel,order_no,amount_fen,days_revoked,action,member_until_before,member_until_after,reason,refunded_by)
  values(uemail,code,'other','',0,p_days,'refund',before_until,after_until,left(trim(coalesce(p_reason,'')),200),p_actor);
  return jsonb_build_object('ok',true,'email',uemail,'daysRevoked',p_days,'memberUntilBefore',before_until,'memberUntilAfter',after_until); end $$;
+-- 客服后台申诉处理 (2026-12-24): 与管理员后台同一张 ban_appeals 表,
+-- 首席起在客服控制台查看/通过解封/驳回, 权限与留痕由 Edge Function 先校验。
+-- 处理结果邮件由 ban_email.sql 触发器入队, 函数层触发 ban-email 发送。
+create or replace function public.cs_list_appeals(p_limit int default 100)
+returns jsonb language plpgsql security definer set search_path=public as $$
+begin
+ return coalesce((select jsonb_agg(row_to_json(t)) from (
+  select a.id,a.email,a.contact,a.content,a.status,a.review_note,a.reviewed_by,
+         a.created_at,a.reviewed_at,p.nickname,
+         public._is_banned(a.user_id) as banned
+  from public.ban_appeals a
+  left join public.profiles p on p.user_id=a.user_id
+  order by (a.status='pending') desc,a.created_at desc
+  limit least(coalesce(p_limit,100),500)) t),'[]'::jsonb);
+end $$;
+create or replace function public.cs_review_appeal(p_id uuid,p_action text,p_note text,p_actor text)
+returns jsonb language plpgsql security definer set search_path=public as $$
+declare a public.ban_appeals; begin
+ if p_action not in ('approve','reject') then raise exception '处理方式不对'; end if;
+ select * into a from public.ban_appeals where id=p_id for update;
+ if a.id is null then raise exception '没找到这条申诉'; end if;
+ if a.status<>'pending' then raise exception '这条申诉已经处理过了'; end if;
+ update public.ban_appeals
+  set status=case when p_action='approve' then 'approved' else 'rejected' end,
+      review_note=left(trim(coalesce(p_note,'')),200),
+      reviewed_by=p_actor,reviewed_at=now()
+  where id=p_id;
+ if p_action='approve' then
+  update public.account_bans set unbanned_at=now(),unbanned_by=p_actor
+   where user_id=a.user_id and unbanned_at is null;
+ end if;
+ return jsonb_build_object('ok',true,'email',a.email,
+  'status',case when p_action='approve' then 'approved' else 'rejected' end,
+  'banned',public._is_banned(a.user_id));
+end $$;
 revoke all on function public.cs_ban_user(text,text,text),public.cs_unban_user(text,text),
- public.cs_grant_member(text,text,int,text,text,text),public.cs_refund_member(text,int,text,text) from public,anon,authenticated;
+ public.cs_grant_member(text,text,int,text,text,text),public.cs_refund_member(text,int,text,text),
+ public.cs_list_appeals(int),public.cs_review_appeal(uuid,text,text,text) from public,anon,authenticated;
 grant execute on function public.cs_ban_user(text,text,text),public.cs_unban_user(text,text),
- public.cs_grant_member(text,text,int,text,text,text),public.cs_refund_member(text,int,text,text) to service_role;
+ public.cs_grant_member(text,text,int,text,text,text),public.cs_refund_member(text,int,text,text),
+ public.cs_list_appeals(int),public.cs_review_appeal(uuid,text,text,text) to service_role;
 -- 评分记最后接待人 + 报错人话 + 邮箱双查(auth/profiles)
 alter table public.support_sessions add column if not exists rated_agent_id uuid;
 alter table public.support_sessions add column if not exists rated_agent_no text;

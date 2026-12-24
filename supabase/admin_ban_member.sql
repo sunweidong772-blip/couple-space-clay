@@ -121,6 +121,47 @@ revoke all on function public._bound_couple_code(uuid) from public, anon, authen
 revoke all on function public._grant_member_days(text,text,int) from public, anon, authenticated;
 revoke all on function public._apply_pending_grants(uuid,text) from public, anon, authenticated;
 
+-- 封禁自动解绑通知: 另一方下次查绑定状态时拿到原因并同步本地状态
+create table if not exists public.ban_unbind_notices (
+  partner_user_id uuid primary key references auth.users(id) on delete cascade,
+  couple_code text,
+  created_at timestamptz not null default now(),
+  notified_at timestamptz
+);
+alter table public.ban_unbind_notices enable row level security;
+-- 无 policy = 客户端不能直接读写, 只能走 security definer RPC
+
+-- 封禁时解除情侣绑定 (2026-12-24 修复: 此前只写封禁标记不解绑,
+-- 另一方仍显示已绑定、双人同步照常, 封禁像没生效)。
+-- 双方敏感权限同意一并清零; 会员留在原情侣码上不转移;
+-- 解封不自动恢复绑定, 需重新配对。返回 {unbound, coupleCode}。
+-- 注意: 本函数在 admin_ban_member.sql 与 studio_support.sql 各有一份
+-- 相同定义 (两个文件独立部署), 改一处必须同步另一处。
+create or replace function public._ban_unbind_partner(p_user uuid)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare pc public.pair_codes; partner uuid;
+begin
+  select * into pc from public.pair_codes
+   where bound_user_id is not null
+     and (user_id = p_user or bound_user_id = p_user)
+   for update limit 1;
+  if pc.code is null then
+    return jsonb_build_object('unbound', false, 'coupleCode', null);
+  end if;
+  partner := case when pc.user_id = p_user then pc.bound_user_id else pc.user_id end;
+  update public.pair_codes set bound_user_id = null, updated_at = now()
+   where code = pc.code;
+  -- 敏感权限同意双方清零, 解绑后任何一方都不能再触发远程功能
+  update public.couple_consents set consent = '{}'::jsonb, updated_at = now()
+   where user_id in (p_user, partner);
+  insert into public.ban_unbind_notices(partner_user_id, couple_code, created_at, notified_at)
+  values (partner, pc.code, now(), null)
+  on conflict (partner_user_id) do update
+    set couple_code = excluded.couple_code, created_at = now(), notified_at = null;
+  return jsonb_build_object('unbound', true, 'coupleCode', pc.code);
+end $$;
+revoke all on function public._ban_unbind_partner(uuid) from public, anon, authenticated;
+
 -- ===== App 端: 查自己账号状态 / 提交申诉 (封禁中也能调) =====
 create or replace function public.get_my_account_status()
 returns jsonb language plpgsql security definer set search_path = public as $$
@@ -128,6 +169,8 @@ declare uid uuid := auth.uid(); b public.account_bans; a public.ban_appeals;
 begin
   if uid is null then raise exception 'NOT_LOGGED_IN'; end if;
   select * into b from public.account_bans where user_id = uid and unbanned_at is null;
+  -- 存量封禁自愈: 修复前封的号还没解绑, 本人查状态时顺手解除
+  if b.user_id is not null then perform public._ban_unbind_partner(uid); end if;
   select * into a from public.ban_appeals where user_id = uid order by created_at desc limit 1;
   return jsonb_build_object(
     'banned', b.user_id is not null,
@@ -155,6 +198,17 @@ begin
   if exists (select 1 from public.ban_appeals where user_id = uid and status = 'pending') then
     raise exception 'APPEAL_PENDING';
   end if;
+  -- 防刷限频 (2026-12-24): 驳回后 1 小时内不能立刻重提 (补充说明再来),
+  -- 7 天内最多提交 5 次, 防申诉轰炸后台
+  if exists (select 1 from public.ban_appeals
+             where user_id = uid and status = 'rejected'
+               and reviewed_at > now() - interval '1 hour') then
+    raise exception 'APPEAL_TOO_SOON';
+  end if;
+  if (select count(*) from public.ban_appeals
+      where user_id = uid and created_at > now() - interval '7 days') >= 5 then
+    raise exception 'APPEAL_LIMIT';
+  end if;
   select email into em from auth.users where id = uid;
   insert into public.ban_appeals(user_id, email, contact, content)
   values (uid, em, trim(coalesce(p_contact,'')), trim(p_content))
@@ -175,7 +229,7 @@ revoke all on function public._admin_target_user(text) from public, anon, authen
 
 create or replace function public.admin_ban_user(p_email text, p_reason text default '')
 returns jsonb language plpgsql security definer set search_path = public as $$
-declare u auth.users; admin_em text;
+declare u auth.users; admin_em text; unb jsonb;
 begin
   if not public._is_admin() then raise exception 'NOT_ADMIN'; end if;
   u := public._admin_target_user(p_email);
@@ -189,7 +243,10 @@ begin
     set email = excluded.email, reason = excluded.reason,
         banned_by = excluded.banned_by, banned_at = now(),
         unbanned_at = null, unbanned_by = null;
+  -- 封禁即解绑: 另一方同步变未绑定, 解封不自动恢复关系
+  unb := public._ban_unbind_partner(u.id);
   return jsonb_build_object('ok', true, 'email', u.email, 'banned', true,
+                            'unbound', unb->'unbound', 'coupleCode', unb->'coupleCode',
                             'reason', left(trim(coalesce(p_reason,'')), 200));
 end $$;
 

@@ -177,6 +177,12 @@ async function triggerMemberEmail(){
   {method:"POST",headers:{Authorization:"Bearer "+Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"),"Content-Type":"application/json"},body:"{}"});
   const d=await r.json().catch(()=>({})); return {sent:d.sent??0,failed:d.failed??0}; }catch(_){ return {sent:0,failed:1}; }
 }
+// 封禁通知/申诉结果邮件: 触发器已入队 ban_email_outbox, 这里触发发送
+async function triggerBanEmail(){
+ try{ const r=await fetch(Deno.env.get("SUPABASE_URL")+"/functions/v1/ban-email",
+  {method:"POST",headers:{Authorization:"Bearer "+Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"),"Content-Type":"application/json"},body:"{}"});
+  const d=await r.json().catch(()=>({})); return {sent:d.sent??0,failed:d.failed??0}; }catch(_){ return {sent:0,failed:1}; }
+}
 function welcomeOf(agent: any) {
 const r = roleOf(agent);
 if (r === "founder") return `您好，我是 Aimely 创始人。您的问题我来亲自处理，请把情况详细告诉我，一定给您一个满意的答复。`;
@@ -1144,7 +1150,30 @@ async function handleConsole(req:Request,path:string):Promise<Response>{
     :{p_email:email,p_actor:`${ROLE_LABEL[roleOf(me)]}工号${me.agent_no}`});
   if(error) return json({error:friendlyErr(error.message||"操作失败")},400);
   await auditLog(me,path==="/console/ban"?"ban_user":"unban_user","user",email,{reason:clean(b.reason,200)});
-  return json({ok:true,result:data});
+  const mail=await triggerBanEmail();
+  return json({ok:true,result:data,email:mail,
+   message:path==="/console/ban"
+    ?(mail.sent>0?"已封禁，封禁通知邮件已发送（真邮箱才发）":"已封禁（对方是 QQ 登录合成邮箱或邮件待发，封禁页可申诉）")
+    :"已解封"});
+ }
+ if(path==="/console/appeals"){
+  if(rankOf(me)<5) return json({error:"申诉处理首席起可用"},403);
+  const {data,error}=await db.rpc("cs_list_appeals",{p_limit:100});
+  if(error) return json({error:friendlyErr(error.message||"申诉加载失败")},400);
+  return json({ok:true,appeals:data??[]});
+ }
+ if(path==="/console/appeal-review"&&req.method==="POST"){
+  if(rankOf(me)<5) return json({error:"申诉处理首席起可用"},403);
+  const action=b.action==="approve"?"approve":b.action==="reject"?"reject":"";
+  if(!action||!clean(b.id,64)) return json({error:"参数不对"},400);
+  const {data,error}=await db.rpc("cs_review_appeal",
+   {p_id:clean(b.id,64),p_action:action,p_note:clean(b.note,200),
+    p_actor:`${ROLE_LABEL[roleOf(me)]}工号${me.agent_no}`});
+  if(error) return json({error:friendlyErr(error.message||"处理失败")},400);
+  await auditLog(me,action==="approve"?"appeal_approve":"appeal_reject","user",data?.email??"",{note:clean(b.note,200)});
+  const mail=await triggerBanEmail();
+  return json({ok:true,result:data,email:mail,
+   message:action==="approve"?"申诉已通过并解封，结果邮件已触发发送":"申诉已驳回，结果邮件已触发发送"});
  }
  if(path==="/console/agents/save"&&req.method==="POST"){
   if(rankOf(me)<6) return json({error:"创建/停用客服账号、改等级工号总监起可用"},403);

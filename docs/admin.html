@@ -231,14 +231,20 @@ async function grantMember(){const email=$('grantEmail').value.trim();
   await sendMemberEmailMsg('grantMsg',{coupleCode:r.coupleCode||'',email:r.email});
   loadAll();
  }catch(e){alert('送会员失败：'+(String(e.message).includes('DAYS_RANGE')?'天数超出范围，请填 1-99999 天':e.message)+'（确认邮箱是已注册账号）');}}
+async function sendBanEmail(){try{const fr=await sb.functions.invoke('ban-email',{body:{}});
+  const d=fr.data||{};return (!fr.error&&d.sent>0)?'，通知邮件已发送（'+d.sent+' 封）'
+   :'（通知邮件未发出：对方可能是 QQ 登录合成邮箱，或邮件函数未部署，封禁页仍可申诉）';}
+ catch(e){return '（通知邮件触发失败：'+e.message+'，封禁页仍可申诉）';}}
 async function banUser(i){const x=window._users[i];
- const reason=prompt('封禁账号 '+x.email+'\n封禁后对方 App 进封禁页、服务端功能全部拒绝，可在 App 内申诉。\n封禁原因（会显示给对方，可空）：','');
+ const reason=prompt('封禁账号 '+x.email+'\n封禁后对方 App 进封禁页、服务端功能全部拒绝，可在 App 内申诉，真邮箱会收到封禁通知邮件。\n封禁原因（会显示给对方和邮件里，可空）：','');
  if(reason===null)return;
- try{await rpc('admin_ban_user',{p_email:x.email,p_reason:reason.trim()});loadAll();}
+ try{await rpc('admin_ban_user',{p_email:x.email,p_reason:reason.trim()});
+  alert('已封禁 '+x.email+await sendBanEmail());loadAll();}
  catch(e){alert('封禁失败：'+e.message+'（确认已执行 admin_ban_member.sql）');}}
 async function unbanUser(i){const x=window._users[i];
  if(!confirm('解封账号 '+x.email+'？解封后对方刷新状态或约1分钟内恢复使用。'))return;
- try{await rpc('admin_unban_user',{p_email:x.email});loadAll();}
+ try{await rpc('admin_unban_user',{p_email:x.email});
+  alert('已解封 '+x.email+await sendBanEmail());loadAll();}
  catch(e){alert('解封失败：'+e.message+'（确认已执行 admin_ban_member.sql）');}}
 
 async function loadAgents(){try{
@@ -448,7 +454,8 @@ async function loadAppeals(){try{
 async function reviewAppeal(i,action){const a=window._appeals[i];
  const note=prompt((action==='approve'?'通过申诉并解封 ':'驳回申诉 ')+a.email+'\n备注（会显示给对方，可空）：','');
  if(note===null)return;
- try{await rpc('admin_review_appeal',{p_id:a.id,p_action:action,p_note:note.trim()});loadAll();}
+ try{await rpc('admin_review_appeal',{p_id:a.id,p_action:action,p_note:note.trim()});
+  alert((action==='approve'?'申诉已通过并解封 ':'申诉已驳回 ')+a.email+await sendBanEmail());loadAll();}
  catch(e){alert('处理失败：'+e.message);}}
 function genPlanDays(){const v=$('genPlan').value;
  $('genDays').value={month:30,quarter:90,year:365}[v]||$('genDays').value;}

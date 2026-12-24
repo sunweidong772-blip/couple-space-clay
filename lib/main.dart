@@ -424,6 +424,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   String bannedAt = '';
   String appealStatus = ''; // ''/pending/approved/rejected
   String appealReviewNote = '';
+  String _banEmailFlushedFor = ''; // 封禁邮件兜底触发标记(按封禁时间): 每次封禁只触发一次
   Timer? _accountSyncTimer;
   Timer? _statusTimer;
   bool _welcomeEmailChecking = false;
@@ -1986,6 +1987,9 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     accountEmail = sb.auth.currentUser?.email ?? '';
     accountUserId = sb.auth.currentUser?.id ?? '';
     _loadAlbum();
+    // 启动立刻查封禁, 不等 auth 事件/1 分钟定时器 (封禁不生效反馈修复)
+    checkAccountStatus();
+    checkBindingStatus();
     // 每分钟查一次账号状态+资产: 后台封禁/直送会员不用重登, 1分钟内同步到 App
     _statusTimer ??= Timer.periodic(const Duration(seconds: 60), (_) async {
       // 同步自愈 + 在线过期判定(心跳30秒, 90秒没消息判离线)
@@ -2393,6 +2397,38 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   /// 查服务端绑定状态并同步到本地: 对方已输入配对码绑定时,
   /// 这边不用等 MQTT 消息, 约 1 分钟内(或进绑定页点刷新)自动变已绑定。
   /// SQL 未执行/网络失败时静默跳过, 保留 MQTT 确认兜底。
+  int _serverUnboundSeen = 0; // 服务端连续报未绑定次数, 防一次误报误解绑
+
+  /// 服务端已解绑 (对方被封禁/对方解除): 同步本地未绑定状态。
+  /// 保留本地记录与积分, 只断双人同步并清对方状态/同意。
+  void _applyServerUnbind(String reason) {
+    SyncService.I.stop();
+    _serverUnboundSeen = 0;
+    coupleCode = '';
+    partnerConfirmed = false;
+    partnerOnline = false;
+    partnerWifi = '';
+    partnerNetwork = '';
+    partnerBattery = null;
+    partnerCharging = false;
+    partnerLat = null;
+    partnerLng = null;
+    partnerSteps = null;
+    partnerWeather = '';
+    for (final k in consentKeys) {
+      partnerConsent[k] = false;
+      toggles[k] = false;
+    }
+    timeline.add(ChatItem(
+        reason == 'partner_banned'
+            ? '对方账号已被封禁，绑定已自动解除'
+            : '绑定已解除，你们的小空间已关闭',
+        mine: false, time: _hhmm(DateTime.now()), isReport: true));
+    notifyListeners();
+    save();
+    _syncToAccount(); // 覆盖账号 metadata 里的旧情侣码, 防重登复活绑定
+  }
+
   Future<bool> checkBindingStatus() async {
     final sb = _sb;
     if (sb == null || sb.auth.currentUser == null || accountBanned) {
@@ -2400,7 +2436,18 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     }
     try {
       final data = await sb.rpc('get_my_binding');
+      if (data is Map && data['bound'] == false && partnerConfirmed) {
+        // 此前只处理 bound=true, 服务端解绑后本地永远显示已绑定
+        // (封禁另一方不自动解绑的根因)。partner_banned 立刻同步;
+        // 普通未绑定连续两次确认再解, 防网络/竞态误报。
+        final reason = '${data['reason'] ?? ''}';
+        if (reason == 'partner_banned' || ++_serverUnboundSeen >= 2) {
+          _applyServerUnbind(reason);
+        }
+        return bound;
+      }
       if (data is Map && data['bound'] == true) {
+        _serverUnboundSeen = 0;
         final code = '${data['code'] ?? ''}'.trim();
         if (code.isNotEmpty && (code != coupleCode || !partnerConfirmed)) {
           final wasBound = bound;
@@ -2450,7 +2497,20 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
           appealStatus = '';
           appealReviewNote = '';
         }
-        if (accountBanned) SyncService.I.stop();
+        if (accountBanned) {
+          SyncService.I.stop();
+          // 封禁通知邮件兜底触发: 后台封禁时已触发发送, 万一没发出去,
+          // 被封者打开 App 时补触发一次 (服务端只发收件人是本人的待发邮件,
+          // QQ 合成邮箱根本不入队)。每次封禁 (bannedAt 变化) 只触发一次。
+          if (_banEmailFlushedFor != bannedAt) {
+            _banEmailFlushedFor = bannedAt;
+            () async {
+              try {
+                await sb.functions.invoke('ban-email');
+              } catch (_) {}
+            }();
+          }
+        }
         if (was != accountBanned || accountBanned) {
           notifyListeners();
           save();
@@ -2483,6 +2543,8 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     } catch (e) {
       final m = e.toString();
       if (m.contains('APPEAL_PENDING')) return '你已经提交过申诉啦，正在审核中';
+      if (m.contains('APPEAL_TOO_SOON')) return '上次申诉刚被驳回，补充说明后 1 小时再提交';
+      if (m.contains('APPEAL_LIMIT')) return '申诉提交太频繁啦，过几天再试，或发邮件申诉';
       if (m.contains('APPEAL_CONTENT_LENGTH')) return '申诉内容写 5 到 500 字';
       if (m.contains('NOT_BANNED')) return '账号没有被封禁，不用申诉';
       return '申诉没提交成功，检查网络后稍后再试';
@@ -8558,6 +8620,7 @@ class _BannedPageState extends State<BannedPage> {
                   const SizedBox(height: 10),
                   Text(
                     '账号 ${s.accountEmail} 已被管理员封禁，暂时不能使用 Aimely。'
+                    '\n封禁时情侣绑定已自动解除，解封后不会自动恢复，需重新配对。'
                     '${s.banReason.isEmpty ? '' : '\n封禁原因：${s.banReason}'}'
                     '${s.bannedAt.isEmpty ? '' : '\n封禁时间：${s.bannedAt.replaceAll('T', ' ').split('.').first}'}',
                     textAlign: TextAlign.center,
@@ -8651,7 +8714,9 @@ class _BannedPageState extends State<BannedPage> {
                   ]),
                   const SizedBox(height: 16),
                   Text(
-                    '也可以联系客服：官方 QQ 群 1109731425 · 客服邮箱 2991792152@qq.com',
+                    '也可以邮件申诉：写信到客服邮箱 2991792152@qq.com，'
+                    '标题注明「账号申诉」，正文写清注册邮箱和申诉情况。'
+                    '\n官方 QQ 群 1109731425',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: subInk, fontSize: 12, height: 1.5),
                   ),

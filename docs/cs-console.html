@@ -367,7 +367,11 @@ function renderManage(){const r=me.rank;let h='';
  <label>原因/备注<input id="mgReason" placeholder="内测赠送 / 封禁原因"></label></div>
  <div class="actions"><button class="pri" onclick="doGrant()">直送会员</button>
  <button class="danger" onclick="doBan(true)">封禁用户</button><button onclick="doBan(false)">解封用户</button></div>
- <p class="msgline" id="mgMsg"></p></div>`;
+ <p class="msgline" id="mgMsg"></p></div>
+ <div class="card"><h3>封禁申诉处理（首席起，留痕）</h3>
+ <p class="mut">被封用户在 App 封禁页提交的申诉，通过即解封，处理结果会邮件通知用户（真邮箱）。</p>
+ <button onclick="loadAppeals()">刷新申诉列表</button>
+ <div id="appealBox" style="margin-top:10px"></div></div>`;
  if(r>=6)h+=`<div class="card"><h3>客服账号管理（总监限主管及以下，创始人全部）</h3>
  <div class="form-grid"><label>客服ID（编辑时填，列表见数据页）<input id="agId" placeholder="新建留空"></label>
  <label>工号<input id="agNo" placeholder="见习/专员留空自动生成"></label>
@@ -401,7 +405,21 @@ async function doGrant(){try{const d=await post('/console/grant',{email:$('mgEma
  $('mgMsg').textContent=d.message||'直送成功';}catch(e){$('mgMsg').textContent=e.message;}}
 async function doBan(ban){if(!confirm((ban?'封禁':'解封')+'该用户？'))return;
  try{const d=await post(ban?'/console/ban':'/console/unban',{email:$('mgEmail').value.trim(),reason:$('mgReason').value.trim()});
- $('mgMsg').textContent='操作成功：'+JSON.stringify(d.result);}catch(e){$('mgMsg').textContent=e.message;}}
+ $('mgMsg').textContent=d.message||('操作成功：'+JSON.stringify(d.result));}catch(e){$('mgMsg').textContent=e.message;}}
+async function loadAppeals(){try{const d=await api('/console/appeals');window._appeals=d.appeals||[];
+ const st={pending:'待处理',approved:'已通过（已解封）',rejected:'已驳回'};
+ $('appealBox').innerHTML=window._appeals.length?window._appeals.map((a,i)=>`<p>${a.status==='pending'?'🔴':'⚪'} <b>${esc(a.nickname||'')}</b> ${esc(a.email)}
+  · ${st[a.status]||a.status} · ${(a.created_at||'').slice(0,16).replace('T',' ')}${a.banned?' · 当前仍封禁':''}<br>
+  申诉内容：${esc(a.content)}${a.contact?'<br>联系方式：'+esc(a.contact):''}
+  ${a.review_note?'<br>处理备注：'+esc(a.review_note):''}
+  ${a.status==='pending'?`<br><button onclick="reviewAppeal(${i},'approve')" style="background:#3fa97c">通过并解封</button>
+  <button onclick="reviewAppeal(${i},'reject')" style="background:#d81b60">驳回</button>`:''}</p>`).join('')
+ :'暂无申诉';}catch(e){$('appealBox').textContent=e.message;}}
+async function reviewAppeal(i,action){const a=window._appeals[i];
+ const note=prompt((action==='approve'?'通过申诉并解封 ':'驳回申诉 ')+a.email+'\n备注（会显示给对方并邮件通知，可空）：','');
+ if(note===null)return;
+ try{const d=await post('/console/appeal-review',{id:a.id,action,note:note.trim()});
+ alert(d.message||'处理成功');loadAppeals();}catch(e){alert(e.message);}}
 async function saveAgent(){try{const d=await post('/console/agents/save',{id:$('agId').value.trim()||null,
  agentNo:$('agNo').value.trim(),displayName:$('agName').value.trim(),role:$('agRole').value,status:$('agStatus').value,
  groupKey:$('agGroup').value.trim(),password:$('agPw').value,maxConcurrent:+$('agMax').value,accepting:true});

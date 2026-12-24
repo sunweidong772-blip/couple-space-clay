@@ -1,0 +1,35 @@
+name: Deploy ban-email Edge Function
+
+# 封禁通知/申诉结果邮件函数 (2026-12-24)。
+# 只手动触发 (workflow_dispatch), 等 sun 点头才部署生产。
+# SMTP secrets 复用欢迎邮件已设置的 SMTP_USER / SMTP_PASS(项目级)。
+# 客服控制台申诉接口在 studio-support 函数里, 走 deploy-studio-support.yml。
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: jduouhfpbcocthcgrvhd
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply admin_ban_member.sql + ban_email.sql
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, urllib.request
+          sql = open('supabase/admin_ban_member.sql').read() + '\n' + open('supabase/ban_email.sql').read()
+          req = urllib.request.Request(
+              "https://api.supabase.com/v1/projects/jduouhfpbcocthcgrvhd/database/query",
+              data=json.dumps({'query': sql}).encode(),
+              headers={'Authorization': f"Bearer {os.environ['SUPABASE_ACCESS_TOKEN']}",
+                       'Content-Type': 'application/json'}, method='POST')
+          with urllib.request.urlopen(req, timeout=60) as r:
+              print(r.status)
+          PYEOF
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.7.0
+      - name: Deploy ban-email function
+        run: supabase functions deploy ban-email --yes --project-ref "$PROJECT_REF"

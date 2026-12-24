@@ -28,7 +28,8 @@ jobs:
                   print('HTTP', e.code, e.read().decode()[:2000]); raise
 
           for f in ['supabase/admin_ban_member.sql', 'supabase/couple_sync.sql', 'supabase/consent.sql',
-                    'supabase/bind_status.sql', 'supabase/checkin_partner.sql']:
+                    'supabase/bind_status.sql', 'supabase/checkin_partner.sql',
+                    'supabase/ban_email.sql']:
               query(open(f).read())
               print('applied', f)
 
@@ -36,12 +37,13 @@ jobs:
           # 切测试账号验状态/资产/同步全部拒绝+申诉, 管理员通过申诉解封,
           # 最后删测试账号 (级联清封禁/申诉记录), 结果存临时表读回后删表
           email = f"ban-e2e-{int(time.time())}@example.com"
+          pair_code = str(int(time.time()) % 900000 + 100000)
           query("create table if not exists public._ban_e2e_result(v jsonb);"
                 "truncate public._ban_e2e_result;")
           do_sql = f"""
           do $e2e$
           declare
-            admin_id uuid; test_id uuid; r jsonb; out jsonb := '{{}}'::jsonb;
+            admin_id uuid; test_id uuid; partner_id uuid; r jsonb; out jsonb := '{{}}'::jsonb;
             appeal_id uuid; err text;
           begin
             select u.id into admin_id from public.admins a
@@ -54,18 +56,40 @@ jobs:
             values (test_id, '00000000-0000-0000-0000-000000000000',
               'authenticated', 'authenticated', '{email}', '',
               now(), now(), now(), '{{}}'::jsonb, '{{}}'::jsonb);
+            partner_id := gen_random_uuid();
+            insert into auth.users (id, instance_id, aud, role, email,
+              encrypted_password, email_confirmed_at, created_at, updated_at,
+              raw_app_meta_data, raw_user_meta_data)
+            values (partner_id, '00000000-0000-0000-0000-000000000000',
+              'authenticated', 'authenticated', 'partner-{email}', '',
+              now(), now(), now(), '{{}}'::jsonb, '{{}}'::jsonb);
+            -- 已绑定情侣: 封禁必须自动解绑 (2026-12-24 修复回归)
+            insert into public.pair_codes(code, user_id, bound_user_id)
+            values ('{pair_code}', test_id, partner_id);
             begin
               -- 管理员封禁
               perform set_config('request.jwt.claims',
                 jsonb_build_object('sub', admin_id, 'role', 'authenticated')::text, false);
               r := public.admin_ban_user('{email}', 'E2E测试封禁');
               out := out || jsonb_build_object('ban', r);
+              out := out || jsonb_build_object('pair_unbound_after_ban',
+                exists (select 1 from public.pair_codes
+                         where code = '{pair_code}' and bound_user_id is null));
+              -- 切另一方: 应报未绑定且原因为对方被封禁
+              perform set_config('request.jwt.claims',
+                jsonb_build_object('sub', partner_id, 'role', 'authenticated')::text, false);
+              r := public.get_my_binding();
+              out := out || jsonb_build_object('partner_binding', r);
               -- 切测试账号
               perform set_config('request.jwt.claims',
                 jsonb_build_object('sub', test_id, 'role', 'authenticated')::text, false);
               r := public.get_my_account_status();
               out := out || jsonb_build_object('status_banned', r->'banned',
                                                'reason', r->'reason');
+              out := out || jsonb_build_object('ban_email_queued',
+                exists (select 1 from public.ban_email_outbox
+                         where user_id = test_id and kind = 'banned'
+                           and email = '{email}'));
               begin
                 perform public.get_my_assets();
                 out := out || jsonb_build_object('assets', 'NOT_BLOCKED');
@@ -103,14 +127,23 @@ jobs:
                 jsonb_build_object('sub', test_id, 'role', 'authenticated')::text, false);
               r := public.get_my_account_status();
               out := out || jsonb_build_object('status_after_unban', r->'banned');
+              out := out || jsonb_build_object('appeal_email_queued',
+                exists (select 1 from public.ban_email_outbox
+                         where user_id = test_id and kind = 'appeal_approved'));
               r := public.get_my_assets();
               out := out || jsonb_build_object('assets_after_unban_ok', r is not null);
+              -- 解封不自动恢复绑定
+              out := out || jsonb_build_object('still_unbound_after_unban',
+                exists (select 1 from public.pair_codes
+                         where code = '{pair_code}' and bound_user_id is null));
             exception when others then
               err := SQLERRM;
-              delete from auth.users where id = test_id;
+              delete from public.pair_codes where code = '{pair_code}';
+              delete from auth.users where id in (test_id, partner_id);
               raise exception 'E2E_FAILED: %', err;
             end;
-            delete from auth.users where id = test_id;
+            delete from public.pair_codes where code = '{pair_code}';
+            delete from auth.users where id in (test_id, partner_id);
             out := out || jsonb_build_object('cleanup_deleted',
               not exists (select 1 from auth.users where id = test_id),
               'bans_left', (select count(*) from public.account_bans
@@ -124,7 +157,14 @@ jobs:
               print('E2E_RESULT', rows[0]['v'] if rows else 'EMPTY')
               v = json.loads(rows[0]['v'])
               assert v['ban']['banned'] is True, v
+              assert v['ban']['unbound'] is True, v
+              assert v['pair_unbound_after_ban'] is True, v
+              assert v['partner_binding']['bound'] is False, v
+              assert v['partner_binding']['reason'] == 'partner_banned', v
+              assert v['still_unbound_after_unban'] is True, v
               assert v['status_banned'] is True, v
+              assert v['ban_email_queued'] is True, v
+              assert v['appeal_email_queued'] is True, v
               assert 'ACCOUNT_BANNED' in v['assets'], v
               assert 'ACCOUNT_BANNED' in v['send_sync'], v
               assert 'ACCOUNT_BANNED' in v['fetch_sync'], v
