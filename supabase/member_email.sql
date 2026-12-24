@@ -52,7 +52,10 @@ returns text[] language sql security definer set search_path = public as $$
   select coalesce(array_agg(distinct u.email), '{}')
   from public.pair_codes pc
   join auth.users u on u.id in (pc.user_id, pc.bound_user_id)
-  where pc.code = p_code and u.email is not null;
+  where pc.code = p_code and u.email is not null
+    -- QQ 首登合成邮箱收不到信, 过滤掉免得发送失败反复重试;
+    -- 用户绑定真邮箱 (bind-email) 后 auth.users.email 变真邮箱自动可达
+    and lower(u.email) not like '%@qq.aimely.local';
 $$;
 revoke all on function public.member_recipients(text) from public, anon, authenticated;
 grant execute on function public.member_recipients(text) to service_role;

@@ -299,7 +299,11 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   String partnerPhone = '';
   // 邮箱账号 (Supabase Auth); 情侣码/身份/称呼存账号 metadata 跟账号走
   String accountEmail = '';
+  String accountUserId = ''; // 账号切换判定按 user_id, 同账号换邮箱不算切换
   bool get loggedIn => accountEmail.isNotEmpty;
+  // QQ 首登自动建号的合成邮箱, 收不到邮件, 账号页给绑定真邮箱入口
+  bool get isQqSyntheticEmail =>
+      accountEmail.toLowerCase().endsWith('@qq.aimely.local');
   // QQ 绑定状态: null=还没查到, true=已绑, false=未绑 (服务端 qq-login status)
   bool? qqBound;
   // 本次登录后同意状态是否已与服务端同步过: 没同步前不弹权限请求,
@@ -381,6 +385,38 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   void markQqBound() {
     qqBound = true;
     notifyListeners();
+  }
+
+  /// QQ 合成邮箱账号绑定真邮箱成功后调用: 刷新会话拿到新邮箱
+  /// (服务端已改 auth.users.email, 本地 session 里的还是旧的),
+  /// 再触发欢迎邮件——首登时它发去了合成邮箱, 这次能真收到。
+  Future<void> onEmailBound(String email) async {
+    final sb = _sb;
+    if (sb == null) return;
+    // 相册本地隔离键含邮箱, 换邮箱后 scope 变了; 先快照内存相册,
+    // 刷新会话后恢复并写到新 scope 下, 不然本地相册会看起来被清空。
+    final albumSnapshot = List.of(album);
+    final deletedSnapshot = Set.of(deletedPhotoIds);
+    try {
+      await sb.auth.refreshSession();
+    } catch (_) {}
+    final u = sb.auth.currentUser;
+    accountEmail = u?.email ?? email;
+    if (u != null) accountUserId = u.id;
+    if (albumSnapshot.isNotEmpty && album.isEmpty) {
+      album
+        ..clear()
+        ..addAll(albumSnapshot);
+      deletedPhotoIds
+        ..clear()
+        ..addAll(deletedSnapshot);
+    }
+    await _saveAlbum();
+    notifyListeners();
+    if (u != null && !isQqSyntheticEmail) {
+      _welcomeEmailSentFor = '';
+      _maybeSendWelcomeEmail(u);
+    }
   }
   // 账号封禁 (后台封禁后服务端拒绝, App 显示封禁页+申诉; 本地缓存防离线绕过)
   bool accountBanned = false;
@@ -1871,7 +1907,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     _achievementSeedPending = false;
     _accountSyncTimer?.cancel();
     SyncService.I.stop();
-    accountEmail = ''; _welcomeEmailSentFor = '';
+    accountEmail = ''; accountUserId = ''; _welcomeEmailSentFor = '';
     accountBanned = false; banReason = ''; bannedAt = '';
     appealStatus = ''; appealReviewNote = '';
     me = ''; ta = ''; myGender = 'secret'; partnerGender = '';
@@ -1948,6 +1984,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     final sb = _sb;
     if (sb == null) return;
     accountEmail = sb.auth.currentUser?.email ?? '';
+    accountUserId = sb.auth.currentUser?.id ?? '';
     _loadAlbum();
     // 每分钟查一次账号状态+资产: 后台封禁/直送会员不用重登, 1分钟内同步到 App
     _statusTimer ??= Timer.periodic(const Duration(seconds: 60), (_) async {
@@ -1977,8 +2014,10 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     });
     sb.auth.onAuthStateChange.listen((data) {
       final newEmail = data.session?.user.email ?? '';
-      if (newEmail.toLowerCase() != accountEmail.toLowerCase() &&
-          accountEmail.isNotEmpty) {
+      final newUserId = data.session?.user.id ?? '';
+      // 只在真换账号 (user_id 变) 时清本地缓存; 同账号绑定邮箱后
+      // 邮箱变了但还是同一个人, 清相册/时间线会误伤。
+      if (newUserId != accountUserId && accountUserId.isNotEmpty) {
         album.clear();
         deletedPhotoIds.clear();
         _albumScope = '';
@@ -1990,6 +2029,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         _syncCursorInit = false;
       }
       accountEmail = newEmail;
+      accountUserId = newUserId;
       _loadAlbum();
       if (data.session != null) {
         _consentServerSynced = false;
@@ -2029,6 +2069,8 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   /// 首次登录成功后发一封注册欢迎邮件 (只发一次, metadata 标记)
   /// 服务端也会查标记并写回; 这里成功后再写一次兜底。失败静默, 下次登录重试。
   Future<void> _maybeSendWelcomeEmail(User u) async {
+    // QQ 合成邮箱收不到信, 别触发也别标记已发; 绑定真邮箱后 onEmailBound 再发
+    if ((u.email ?? '').toLowerCase().endsWith('@qq.aimely.local')) return;
     if (_welcomeEmailChecking || _welcomeEmailSentFor == u.email) return;
     if (u.userMetadata?['welcomeEmailSent'] == true) {
       _welcomeEmailSentFor = u.email ?? '';
@@ -8636,6 +8678,12 @@ class _AccountPageState extends State<AccountPage> {
   final _emailCtrl = TextEditingController();
   final _codeCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
+  // QQ 合成邮箱账号绑定真邮箱
+  final _bindEmailCtrl = TextEditingController();
+  final _bindCodeCtrl = TextEditingController();
+  bool _bindCodeSent = false;
+  int _bindCooldown = 0;
+  Timer? _bindTimer;
   String _mode = 'login'; // login / register / reset
   final _meCtrl = TextEditingController();
   final _cityCtrl = TextEditingController();
@@ -8666,6 +8714,9 @@ class _AccountPageState extends State<AccountPage> {
     _emailCtrl.dispose();
     _codeCtrl.dispose();
     _passCtrl.dispose();
+    _bindEmailCtrl.dispose();
+    _bindCodeCtrl.dispose();
+    _bindTimer?.cancel();
     _meCtrl.dispose();
     _cityCtrl.dispose();
     _sigCtrl.dispose();
@@ -8897,6 +8948,78 @@ class _AccountPageState extends State<AccountPage> {
     }
   }
 
+  // QQ 合成邮箱账号绑定真邮箱: 服务端 bind-email 发验证码到目标邮箱,
+  // 验证通过后服务端直接改账号邮箱 (原生换邮箱要确认旧合成邮箱, 走不通)。
+  void _startBindCooldown() {
+    _bindCooldown = 60;
+    _bindTimer?.cancel();
+    _bindTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) { t.cancel(); return; }
+      setState(() => _bindCooldown--);
+      if (_bindCooldown <= 0) t.cancel();
+    });
+  }
+
+  Future<Map?> _invokeBindEmail(Map<String, dynamic> body) async {
+    final sb = _sb;
+    if (sb == null) { toast(context, '账号服务没连上，检查网络'); return null; }
+    try {
+      final res = await sb.functions.invoke('bind-email', body: body);
+      final data = res.data;
+      return data is Map ? data : null;
+    } on FunctionException catch (e) {
+      final d = e.details;
+      return d is Map ? d : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _sendBindCode() async {
+    final email = _bindEmailCtrl.text.trim();
+    if (!email.contains('@') || email.toLowerCase().endsWith('@qq.aimely.local')) {
+      toast(context, '先填对邮箱');
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final data = await _invokeBindEmail({'mode': 'send', 'email': email});
+      if (!mounted) return;
+      if (data == null) { toast(context, '发送失败，检查网络再试'); return; }
+      if (data['ok'] == true) {
+        setState(() => _bindCodeSent = true);
+        _startBindCooldown();
+      }
+      toast(context, '${data['message'] ?? '发送失败，稍后再试'}');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _verifyBindEmail() async {
+    final code = _bindCodeCtrl.text.trim();
+    if (code.length != 6) { toast(context, '填邮箱里的 6 位验证码'); return; }
+    setState(() => _busy = true);
+    try {
+      final data = await _invokeBindEmail({'mode': 'verify', 'code': code});
+      if (!mounted) return;
+      if (data == null) { toast(context, '绑定失败，检查网络再试'); return; }
+      if (data['ok'] == true) {
+        await Store.I.onEmailBound('${data['email'] ?? ''}');
+        if (!mounted) return;
+        setState(() {
+          _bindCodeSent = false;
+          _bindCodeCtrl.clear();
+        });
+      }
+      toast(context, data['ok'] == true
+          ? '邮箱绑定成功：${data['email'] ?? ''}，通知以后发到这里'
+          : '${data['message'] ?? '绑定失败，稍后再试'}');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return SubPage(
@@ -9100,6 +9223,66 @@ class _AccountPageState extends State<AccountPage> {
                     ],
                   ),
                 ),
+                if (s.isQqSyntheticEmail) ...[
+                  const SizedBox(height: 14),
+                  clayCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(children: [
+                          const StickerIcon('mail', size: 40, bare: true),
+                          const SizedBox(width: 8),
+                          Text('绑定邮箱',
+                              style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w900,
+                                  color: ink)),
+                        ]),
+                        const SizedBox(height: 8),
+                        Text(
+                            '你是用 QQ 登录的，账号还没有真邮箱，欢迎邮件、会员到账和内测发放都发不到你手里。绑一个常用邮箱就能收了，QQ 一键登录照常能用，会员和打卡不丢。',
+                            style: TextStyle(
+                                color: subInk, fontSize: 12, height: 1.5)),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _bindEmailCtrl,
+                          keyboardType: TextInputType.emailAddress,
+                          decoration: cuteInput('你的常用邮箱'),
+                        ),
+                        const SizedBox(height: 10),
+                        Row(children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _bindCodeCtrl,
+                              keyboardType: TextInputType.number,
+                              maxLength: 6,
+                              decoration: cuteInput('6 位验证码'),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          CuteButton(
+                            secondary: true,
+                            onPressed: (_busy || _bindCooldown > 0)
+                                ? null
+                                : _sendBindCode,
+                            child: Text(_bindCooldown > 0
+                                ? '${_bindCooldown}s 后重发'
+                                : (_bindCodeSent ? '重新发送' : '发送验证码')),
+                          ),
+                        ]),
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          width: double.infinity,
+                          child: CuteButton(
+                            onPressed: _busy ? null : _verifyBindEmail,
+                            icon: 'check',
+                            child: Text(_busy ? '处理中…' : '验证并绑定'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ] else ...[
                 clayCard(
                   child: Column(
@@ -9392,7 +9575,9 @@ class MinePage extends StatelessWidget {
                         leading: const StickerIcon('key', size: 52),
                         title: const Text('账号与登录'),
                         subtitle: Text(s.loggedIn
-                            ? s.accountEmail
+                            ? (s.isQqSyntheticEmail
+                                ? 'QQ 登录账号 · 点进来绑定邮箱收通知'
+                                : s.accountEmail)
                             : '邮箱注册登录，情侣码跟账号走'),
                         trailing: const StickerIcon('chevron', size: 26, bare: true),
                         onTap: () => push(context, const AccountPage()),

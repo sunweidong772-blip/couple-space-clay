@@ -1,0 +1,40 @@
+name: Deploy bind-email + welcome-email functions
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'supabase/functions/bind-email/**'
+      - 'supabase/functions/welcome-email/**'
+      - 'supabase/member_email.sql'
+      - '.github/workflows/deploy-bind-email.yml'
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: jduouhfpbcocthcgrvhd
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply member_email.sql
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, urllib.request, urllib.error
+          sql = open('supabase/member_email.sql').read()
+          req = urllib.request.Request(
+              f"https://api.supabase.com/v1/projects/{os.environ['PROJECT_REF']}/database/query",
+              data=json.dumps({'query': sql}).encode(),
+              headers={'Authorization': f"Bearer {os.environ['SUPABASE_ACCESS_TOKEN']}",
+                       'Content-Type': 'application/json'}, method='POST')
+          try:
+              with urllib.request.urlopen(req, timeout=120) as r:
+                  print(r.status, r.read()[:500])
+          except urllib.error.HTTPError as e:
+              print('HTTP', e.code, e.read().decode()[:2000]); raise
+          print('applied member_email.sql')
+          PYEOF
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.7.0
+      - run: supabase functions deploy bind-email --yes --no-verify-jwt --project-ref "$PROJECT_REF"
+      - run: supabase functions deploy welcome-email --yes --no-verify-jwt --project-ref "$PROJECT_REF"

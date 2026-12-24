@@ -242,6 +242,12 @@ if (userError ||!user?.email) {
 return json({ error: "invalid session"}, 401);
 }
 
+// QQ 首登合成邮箱收不到信：直接跳过且不写已发标记，
+// 等用户在账号页绑定真邮箱 (bind-email) 后客户端会再触发本函数。
+if ((user.email ?? "").toLowerCase().endsWith("@qq.aimely.local")) {
+return json({ ok: true, skipped: "synthetic email" });
+}
+
 // 只发一次：已发标记直接返回
 if (user.user_metadata?.welcomeEmailSent === true) {
 return json({ ok: true, alreadySent: true});
