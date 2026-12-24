@@ -54,4 +54,39 @@ jobs:
               with urllib.request.urlopen(req, timeout=60) as r:
                   body = r.read()
                   print('public check', r.status, len(body), r.headers.get('Content-Range'), pub)
+          # 清理旧包: 只留最新两版 Aimely-v*.apk (sun 2026-12-24 批准, 防存储超配额)
+          # 只删 downloads 桶里匹配 Aimely-vX.Y.Z.apk 的对象, 其他文件/用户数据不动
+          def list_objects():
+              req = urllib.request.Request(base + '/storage/v1/object/list/downloads',
+                  data=json.dumps({'prefix': '', 'limit': 1000, 'offset': 0}).encode(),
+                  headers={**hdr, 'Content-Type': 'application/json'}, method='POST')
+              with urllib.request.urlopen(req, timeout=60) as r:
+                  return json.loads(r.read())
+          objs = list_objects()
+          apk_objs = [o for o in objs if re.fullmatch(r'Aimely-v\d+\.\d+\.\d+\.apk', o.get('name', ''))]
+          apk_objs.sort(key=lambda o: ver_key(o['name']))
+          total_before = sum((o.get('metadata') or {}).get('size', 0) for o in apk_objs)
+          print('bucket APKs before prune:', len(apk_objs), 'total bytes:', total_before)
+          for o in apk_objs:
+              print('  ', o['name'], (o.get('metadata') or {}).get('size', 0))
+          keep = apk_objs[-2:]
+          keep_names = [o['name'] for o in keep]
+          assert apks and os.path.basename(apks[-1]) in keep_names, 'latest APK not in keep set, abort prune'
+          delete_names = [o['name'] for o in apk_objs[:-2]]
+          print('keep:', keep_names)
+          print('delete count:', len(delete_names))
+          if delete_names:
+              req = urllib.request.Request(base + '/storage/v1/object/downloads',
+                  data=json.dumps({'prefixes': delete_names}).encode(),
+                  headers={**hdr, 'Content-Type': 'application/json'}, method='DELETE')
+              with urllib.request.urlopen(req, timeout=120) as r:
+                  print('delete', r.status, r.read()[:500])
+          objs_after = list_objects()
+          apk_after = sorted([o for o in objs_after if re.fullmatch(r'Aimely-v\d+\.\d+\.\d+\.apk', o.get('name', ''))],
+                             key=lambda o: ver_key(o['name']))
+          total_after = sum((o.get('metadata') or {}).get('size', 0) for o in apk_after)
+          print('bucket APKs after prune:', len(apk_after), 'total bytes:', total_after)
+          for o in apk_after:
+              print('  ', o['name'], (o.get('metadata') or {}).get('size', 0))
+          assert [o['name'] for o in apk_after] == keep_names, 'prune result mismatch'
           PYEOF
