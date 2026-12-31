@@ -32,15 +32,20 @@ jobs:
           if not cats:
               print("NO_CATEGORY"); sys.exit(2)
           c=cats[0]
-          item={"address": pages[0], "tag": "会员开通 虚拟支付",
-                "first_class": c.get("first_class",""), "second_class": c.get("second_class",""),
-                "first_id": c.get("first_id",0), "second_id": c.get("second_id",0),
-                "title": "Aimely Plus 会员开通"}
-          if c.get("third_class"):
-              item["third_class"]=c["third_class"]; item["third_id"]=c.get("third_id",0)
-          body={"item_list":[item],
-                "version_desc":"Aimely Plus 会员开通小程序：选择套餐（体验1天/初心月/心动季/四季），通过微信虚拟支付付款，会员同步到 Aimely App 双人空间。本版新增体验1天档，会员权益说明与 App 同步。",
-                "feedback_info":"本小程序为 Aimely App 的会员开通入口：用户填写情侣码选择套餐后用微信虚拟支付付款，会员自动同步到 App。无需登录账号，审核可直接打开首页查看套餐与权益说明；支付需真实付款，体验档为0.01元。",
+          def mk_item(address, tag, title):
+              it={"address": address, "tag": tag,
+                  "first_class": c.get("first_class",""), "second_class": c.get("second_class",""),
+                  "first_id": c.get("first_id",0), "second_id": c.get("second_id",0),
+                  "title": title}
+              if c.get("third_class"):
+                  it["third_class"]=c["third_class"]; it["third_id"]=c.get("third_id",0)
+              return it
+          items=[mk_item(pages[0], "会员开通 虚拟支付", "Aimely Plus 会员开通")]
+          if "pages/cs/cs" in pages:
+              items.append(mk_item("pages/cs/cs", "微信客服 客服咨询", "Aimely 微信客服"))
+          body={"item_list":items,
+                "version_desc":"Aimely Plus 会员开通小程序 1.1.3：选择套餐（初心月/心动季/四季），通过微信虚拟支付付款，会员同步到 Aimely App 双人空间。本版新增微信客服页（pages/cs/cs），用户可点击官方客服按钮进入小程序客服会话咨询。",
+                "feedback_info":"本小程序为 Aimely App 的会员开通与微信客服入口：用户填写情侣码选择套餐后用微信虚拟支付付款，会员自动同步到 App；客服页路径 pages/cs/cs，点击「进入微信客服会话」按钮进入官方客服会话。无需登录账号，审核可直接打开首页查看套餐与权益说明，支付需真实付款。",
                 "preview_info":{"video_id_list":[],"pic_id_list":[]}}
           res=req(f"https://api.weixin.qq.com/wxa/submit_audit?access_token={at}", body)
           print("submit_audit:", json.dumps(res, ensure_ascii=False))
