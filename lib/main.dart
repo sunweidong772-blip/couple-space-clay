@@ -93,6 +93,12 @@ const coupleTitleCatalog = <CoupleTitleDef>[
   CoupleTitleDef('plus4','初心月限定','heart','会员专属','开通 Aimely 初心月',Color(0xFFF06A93)),
 ];
 
+// 情侣成就(靠双人数据解锁): 解绑即失效; 抽奖徽章/会员专属是个人资产, 解绑保留, 注销全失效
+const coupleAchievementIds = {
+  'checkin7','checkin30','checkin100','checkin365','chat','watch',
+  'guardian','album','todo','diary','wish','days100',
+};
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
@@ -420,6 +426,9 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   }
   // 账号封禁 (后台封禁后服务端拒绝, App 显示封禁页+申诉; 本地缓存防离线绕过)
   bool accountBanned = false;
+  bool deletionPending = false; // 注销冷静期中
+  String deletionDeleteAfter = '';
+  bool _deletionPromptShown = false;
   String banReason = '';
   String bannedAt = '';
   String appealStatus = ''; // ''/pending/approved/rejected
@@ -516,6 +525,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     return parts.isEmpty ? '同步通道连接中…' : parts.join(' · ');
   }
   final List<ChatItem> timeline = [];
+  String _lastCoupleCode = ''; // 上一段绑定的情侣码: 换对象绑定时清旧空间数据防泄漏
 
   /// 对方网络一句话: WiFi 显示名字, 不是 WiFi 只说移动网络在线, 不分几G
   String get partnerNetworkLabel {
@@ -732,7 +742,8 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       final i = timeline.indexWhere((e) => e.mid == key);
       if (i < 0) {
         timeline.add(ChatItem(text,
-            mine: false, time: _hhmm(now), isReport: true, mid: key));
+            mine: false, time: _hhmm(now), isReport: true, mid: key,
+            ts: now.millisecondsSinceEpoch));
         if (shellTab != 1) unreadChat++;
         changed = true;
       } else if (timeline[i].text != text) {
@@ -1541,6 +1552,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       await p.setInt('myCodeAt', myCodeAt);
     }
     coupleCode = p.getString('coupleCode') ?? '';
+    _lastCoupleCode = p.getString('lastCoupleCode') ?? '';
     // 旧版点「发给 Ta」就把 coupleCode 设成自己的码假装已绑定:
     // 迁移时 coupleCode==myCode 的一律先算等待确认, 对方下次打开 App
     // 在频道里出现即自动确认; 输入过对方码的(coupleCode!=myCode)算已确认。
@@ -1715,6 +1727,15 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       _achievementsSeeded = true;
       save();
     }
+    if (coupleCode.isEmpty && timeline.isNotEmpty) {
+      // 存量迁移: 已解绑但旧聊天/报备还留在消息页 (对方解绑旧版不清),
+      // 未绑定状态下清掉旧时间线与对方数据; 日记/相册等在再绑定换对象时清
+      timeline.clear(); timelineKeys.clear(); unreadChat = 0;
+      partnerCheckins.clear(); partnerTrack.clear();
+      partnerUsage = {}; partnerCalls = [];
+      partnerAvatarB64 = ''; ta = '';
+      save();
+    }
     refreshReminders();
     notifyListeners();
     _initAuth();
@@ -1737,6 +1758,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         'timeline', jsonEncode(timeline.map((e) => e.toJson()).toList()));
     await p.setString('myCode', myCode);
     await p.setString('coupleCode', coupleCode);
+    await p.setString('lastCoupleCode', _lastCoupleCode);
     await p.setBool('partnerConfirmed', partnerConfirmed);
     await p.setString('welcomeEmailSentFor', _welcomeEmailSentFor);
     await p.setBool('accountBanned', accountBanned);
@@ -1887,12 +1909,71 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     final sb = _sb;
     if (sb == null || sb.auth.currentUser == null) return '先登录再注销';
     try {
-      await sb.rpc('delete_my_account');
+      // 注销冷静期 7 天: 申请后立即解绑停同步、会员积分冻结,
+      // 冷静期内重新登录可取消, 期满服务端自动真删
+      await sb.rpc('request_account_deletion');
     } catch (e) {
       return _serverErr(e);
     }
+    _clearCoupleSpaceData();
     await signOutAndClear();
-    return '账号已注销';
+    return '已申请注销，7 天冷静期后账号将被删除；冷静期内重新登录可取消注销';
+  }
+
+  /// 登录后查注销冷静期状态, 待注销时弹窗让用户决定继续使用(取消注销)或退出
+  Future<void> checkDeletionStatus() async {
+    final sb = _sb;
+    if (sb == null || sb.auth.currentUser == null) return;
+    try {
+      final data = await sb.rpc('my_deletion_status');
+      if (data is Map && data['pending'] == true) {
+        deletionPending = true;
+        deletionDeleteAfter = '${data['deleteAfter'] ?? ''}';
+        SyncService.I.stop();
+        notifyListeners();
+        if (!_deletionPromptShown) {
+          _deletionPromptShown = true;
+          final ctx = navKey.currentContext;
+          if (ctx != null && ctx.mounted) {
+            final keep = await showDialog<bool>(
+              context: ctx,
+              barrierDismissible: false,
+              builder: (c) => AlertDialog(
+                title: const Text('注销进行中'),
+                content: Text('你的账号正在注销冷静期内，'
+                    '将于 ${deletionDeleteAfter.length >= 10 ? deletionDeleteAfter.substring(0, 10) : deletionDeleteAfter} 删除。'
+                    '继续使用将取消注销，账号、会员与积分恢复正常。'),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(c, false),
+                      child: const Text('退出登录')),
+                  TextButton(
+                      onPressed: () => Navigator.pop(c, true),
+                      child: const Text('继续使用，取消注销')),
+                ],
+              ),
+            );
+            if (keep == true) {
+              try {
+                await sb.rpc('cancel_account_deletion');
+                deletionPending = false;
+                deletionDeleteAfter = '';
+                _deletionPromptShown = false;
+                notifyListeners();
+                checkBindingStatus();
+                syncServerAssets(force: true);
+              } catch (_) {}
+            } else {
+              _deletionPromptShown = false;
+              await signOutAndClear();
+            }
+          }
+        }
+      } else {
+        deletionPending = false;
+        deletionDeleteAfter = '';
+      }
+    } catch (_) {}
   }
 
   Future<void> signOutAndClear() async {
@@ -1989,6 +2070,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     _loadAlbum();
     // 启动立刻查封禁, 不等 auth 事件/1 分钟定时器 (封禁不生效反馈修复)
     checkAccountStatus();
+    checkDeletionStatus();
     checkBindingStatus();
     // 每分钟查一次账号状态+资产: 后台封禁/直送会员不用重登, 1分钟内同步到 App
     _statusTimer ??= Timer.periodic(const Duration(seconds: 60), (_) async {
@@ -2043,6 +2125,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         syncConsentServer();
         _restoreFromAccount(data.session!.user);
         checkAccountStatus();
+        checkDeletionStatus();
         checkBindingStatus();
         registerMyCode();
         syncServerAssets();
@@ -2190,6 +2273,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     if (m.contains('POINTS_NOT_ENOUGH')) return '积分不够';
     if (m.contains('ACCOUNT_BANNED')) return '账号已被封禁，可在封禁页提交申诉';
     if (m.contains('NOT_LOGGED_IN')) return '先登录再操作';
+    if (m.contains('REFUND_PENDING')) return '你有未处理完的退款，处理完才能注销账号';
     if (m.contains('MEMBER_REQUIRED')) return '这是 Aimely Plus 专属，开通后两个人一起生效';
     if (m.contains('CONSENT_REQUIRED')) return '双方都同意这个权限后才能用';
     if (m.contains('LOTTERY_DAILY_LIMIT')) return '今天抽奖次数用完啦，明天再来';
@@ -2401,24 +2485,62 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
 
   /// 服务端已解绑 (对方被封禁/对方解除): 同步本地未绑定状态。
   /// 保留本地记录与积分, 只断双人同步并清对方状态/同意。
+
+  /// 解绑/换对象时清掉旧情侣空间全部本地数据 (消息/报备/日记/愿望/
+  /// 100件小事/相册/存钱罐/对方状态与轨迹/同意开关), 防现任看到前任的。
+  /// 账号资料、积分、会员保留 (积分清零由主动解绑单独处理)。
+  void _clearCoupleSpaceData() {
+    for (final ph in album.toList()) {
+      deletePhotoBytes(ph.id).catchError((_) {});
+    }
+    album.clear(); deletedPhotoIds.clear(); _albumScope = '';
+    timeline.clear(); timelineKeys.clear(); seenMids.clear();
+    unreadChat = 0; partnerReadUpToTs = 0; partnerReadAt = 0;
+    diary.clear(); wishes.clear();
+    jarGoalName = '一起去旅行'; jarTarget = 5200; jarSaved = 0; jarDays.clear();
+    todoDone.clear(); todoDeleted.clear(); todoCustom.clear(); checked.clear();
+    partnerCheckins.clear(); partnerTrack.clear();
+    // 情侣成就失效: 双人打卡/里程碑/已领情侣任务全清, 成就按真实数据算自动归零;
+    // 已看标记只清情侣成就, 抽奖徽章/会员专属(个人资产)保留
+    myCheckins.clear(); claimedMilestones.clear(); claimedTasks.clear();
+    seenAchievements.removeAll(coupleAchievementIds);
+    partnerCoupleTitle = '';
+    partnerUsage = {}; partnerCalls = []; geofences.clear();
+    deletedGeofenceIds.clear();
+    ta = ''; partnerGender = ''; partnerCallMe = ''; partnerAvatarB64 = '';
+    partnerBirthday = ''; partnerPhone = ''; partnerOnline = false;
+    partnerWifi = ''; partnerNetwork = ''; partnerBattery = null;
+    partnerCharging = false; partnerLat = null; partnerLng = null;
+    partnerSteps = null; partnerWeather = '';
+    partnerMood = ''; partnerMoodDay = '';
+    partnerDailyLine = ''; partnerLineDay = ''; meetDay = '';
+    startDay = null;
+    quizMyQ = ''; quizMyA = ''; quizTaQ = ''; quizTaA = '';
+    truthMyQ = ''; truthTaQ = ''; truthTaA = ''; truthMyA = '';
+    todayDish = null; myVote = ''; myVoteDay = '';
+    partnerVote = ''; partnerVoteDay = '';
+    for (final k in consentKeys) { toggles[k] = false; partnerConsent[k] = false; }
+    declinedConsent.clear();
+    // 同步游标保留不回退: 回退会把服务端旧对象消息重新拉回来
+    lastPartnerAt = 0;
+  }
+
+  /// 绑定到新情侣码时: 与上一段不同就先清旧空间数据再同步, 防泄漏。
+  void _guardNewCoupleCode(String code) {
+    if (code.isEmpty) return;
+    if (_lastCoupleCode.isNotEmpty && _lastCoupleCode != code) {
+      _clearCoupleSpaceData();
+    }
+    _lastCoupleCode = code;
+  }
+
   void _applyServerUnbind(String reason) {
     SyncService.I.stop();
     _serverUnboundSeen = 0;
     coupleCode = '';
     partnerConfirmed = false;
-    partnerOnline = false;
-    partnerWifi = '';
-    partnerNetwork = '';
-    partnerBattery = null;
-    partnerCharging = false;
-    partnerLat = null;
-    partnerLng = null;
-    partnerSteps = null;
-    partnerWeather = '';
-    for (final k in consentKeys) {
-      partnerConsent[k] = false;
-      toggles[k] = false;
-    }
+    // 对方解绑/被封禁: 旧空间数据全清, 不留旧聊天报备在消息页
+    _clearCoupleSpaceData();
     timeline.add(ChatItem(
         reason == 'partner_banned'
             ? '对方账号已被封禁，绑定已自动解除'
@@ -2450,6 +2572,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         _serverUnboundSeen = 0;
         final code = '${data['code'] ?? ''}'.trim();
         if (code.isNotEmpty && (code != coupleCode || !partnerConfirmed)) {
+          _guardNewCoupleCode(code);
           final wasBound = bound;
           coupleCode = code;
           partnerConfirmed = true;
@@ -2849,25 +2972,26 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     update(() {
       coupleCode = '';
       partnerConfirmed = false;
-      ta = '';
-      partnerOnline = false;
-      partnerWifi = '';
-      partnerNetwork = '';
-      partnerBattery = null;
-      partnerCharging = false;
-      partnerLat = null;
-      partnerLng = null;
-      timeline.clear();
-      partnerCheckins.clear();
-      partnerGender = '';
-      partnerCallMe = '';
-      partnerAvatarB64 = '';
-      for (final k in consentKeys) {
-        partnerConsent[k] = false;
-      }
-      // 解除绑定后积分清空; 相册与100件小事只断开同步, 本地记录保留
+      // 解绑全清旧空间数据 (含相册/日记/100件小事), 防再绑定时泄漏给现任
+      _clearCoupleSpaceData();
+      // 解除绑定后积分清空
       points = 0;
     });
+  }
+
+  /// 消息时间: 今天只显时分, 跨天显月日+时分, 跨年带年份
+  static String msgTimeLabel(ChatItem e) {
+    final t = e.ts > 0
+        ? DateTime.fromMillisecondsSinceEpoch(e.ts)
+        : null;
+    if (t == null) return e.time;
+    final now = DateTime.now();
+    final hm = _hhmm(t);
+    if (t.year == now.year && t.month == now.month && t.day == now.day) {
+      return hm;
+    }
+    if (t.year == now.year) return '${t.month}月${t.day}日 $hm';
+    return '${t.year}年${t.month}月${t.day}日 $hm';
   }
 
   static String _hhmm(DateTime t) =>
@@ -3224,6 +3348,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     // member 是服务端 retain 同步, 不算对方确认。
     if (!partnerConfirmed && coupleCode.isNotEmpty &&
         m['type'] != 'member') {
+      _guardNewCoupleCode(coupleCode);
       partnerConfirmed = true;
       final n = (m['name'] as String?)?.trim() ?? '';
       timeline.add(ChatItem(
@@ -5919,7 +6044,7 @@ class _ReportPageState extends State<ReportPage> {
             ),
             const SizedBox(width: 8),
             Text(
-              b.time,
+              Store.msgTimeLabel(b),
               style: TextStyle(
                 fontSize: 10,
                 color: b.mine ? Colors.white70 : subInk,
@@ -7252,7 +7377,7 @@ class _BindPageState extends State<BindPage> {
             _unbindStat('当前积分', '${s.points} 分'),
             const SizedBox(height: 14),
             Text(
-                '解除后积分会清空，相册和100件小事的双人同步会断开，聊天与报备也停下来。要不再想想？',
+                '解除后积分会清空，聊天、报备、相册、日记、100件小事等情侣空间数据会从本机清除，同步断开。要不再想想？',
                 style: TextStyle(color: subInk, height: 1.6, fontSize: 13)),
           ],
         ),
@@ -7280,7 +7405,7 @@ class _BindPageState extends State<BindPage> {
         title: Text('最后确认一下',
             style: TextStyle(fontWeight: FontWeight.w900, color: ink)),
         content: Text(
-            '长按下面「长按解除绑定」按钮才会真的解除。解除后积分清空、双人同步断开，重新绑定需要对方再次输入配对码确认。',
+            '长按下面「长按解除绑定」按钮才会真的解除。解除后积分清空、情侣成就失效、情侣空间数据清除、双人同步断开，重新绑定需要对方再次输入配对码确认。',
             style: TextStyle(color: subInk, height: 1.6)),
         actions: [
           CuteButton(
@@ -7309,7 +7434,7 @@ class _BindPageState extends State<BindPage> {
     if (confirmed == true && context.mounted) {
       s.unbind();
       Supabase.instance.client.rpc('unbind_pair_code').catchError((_) => null);
-      toast(context, '已解除绑定，积分已清空，双人同步已断开');
+      toast(context, '已解除绑定，积分与情侣空间数据已清空');
     }
   }
 
@@ -10739,7 +10864,7 @@ class _WheelPainter extends CustomPainter {
 
 // ---------- 隐私政策 / 用户协议 / 会员条款 / 隐私与权限 ----------
 
-const aimelyLegalVersion = '2026-12-21';
+const aimelyLegalVersion = '2027-01-01';
 
 const aimelyPrivacyPolicy = '''
 Aimely 隐私政策（版本 $aimelyLegalVersion）
@@ -10762,10 +10887,10 @@ Aimely 隐私政策（版本 $aimelyLegalVersion）
 定位、使用情况访问、通话记录、录音、录屏、设备管理员等系统权限，只在你第一次打开对应功能时申请；双人共享还要双方都在 App 内同意，任一方关闭开关立即失效，服务端也会拒绝继续同步。关闭后历史共享数据可在「我的 → 隐私与权限」删除。
 
 四、保存多久
-同步消息服务端保留不超过 7 天；功能事件保留不超过 30 天；账号资料在账号存续期间保存；交易记录按法律法规要求保存。注销账号后关联数据级联删除，依法须保留的交易记录除外。
+同步消息服务端保留不超过 7 天；功能事件保留不超过 30 天；账号资料在账号存续期间保存；交易记录按法律法规要求保存。申请注销后进入 7 天冷静期：立即解除情侣绑定、停止双人同步，会员与积分冻结；冷静期内重新登录可取消注销；冷静期满后账号与关联数据级联删除，依法须保留的交易记录除外。冷静期内数据仍保留，期满删除不可恢复。
 
 五、你的权利
-你可查看和修改资料、关闭任一共享开关、删除我的共享数据、注销账号。注销后积分、会员与绑定关系作废且不可恢复，请先处理未完成的退款。
+你可查看和修改资料、关闭任一共享开关、删除我的共享数据、注销账号。注销冷静期满后成就、积分、会员与绑定关系作废且不可恢复；有未处理完的退款时不能申请注销，请先联系客服处理。
 
 六、未成年人
 Aimely 面向成年人情侣用户。未满 18 周岁请在监护人同意和指导下使用，不要开启敏感共享功能。
@@ -10945,9 +11070,9 @@ class PrivacyPage extends StatelessWidget {
                     final msg = await s.deleteMyData();
                     if (context.mounted) toast(context, msg);
                   })),
-              row('brokenHeart', '注销账号', '删除账号与关联数据，积分会员作废不可恢复',
+              row('brokenHeart', '注销账号', '7 天冷静期后删除账号，成就积分会员作废',
                   () => _confirm(context, '注销账号',
-                      '注销后账号、绑定、积分与会员全部作废且不可恢复。未完成的退款请先联系客服处理。确认注销吗？',
+                      '申请后立即解除绑定、停止同步，会员与积分冻结；7 天冷静期内重新登录可取消注销，期满账号、成就、积分与会员全部删除作废且不可恢复。有未处理完的退款将无法申请。确认申请注销吗？',
                       () async {
                     final msg = await s.deleteMyAccount();
                     if (context.mounted) toast(context, msg);

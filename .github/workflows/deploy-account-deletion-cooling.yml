@@ -1,0 +1,28 @@
+name: Deploy account_deletion_cooling SQL to Supabase
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['supabase/account_deletion_cooling.sql']
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: jduouhfpbcocthcgrvhd
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run account_deletion_cooling.sql via Management API
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, urllib.request
+          sql = open('supabase/account_deletion_cooling.sql').read()
+          req = urllib.request.Request(
+              f"https://api.supabase.com/v1/projects/{os.environ['PROJECT_REF']}/database/query",
+              data=json.dumps({'query': sql}).encode(),
+              headers={'Authorization': f"Bearer {os.environ['SUPABASE_ACCESS_TOKEN']}",
+                       'Content-Type': 'application/json'},
+              method='POST')
+          with urllib.request.urlopen(req, timeout=60) as r:
+              print(r.status, r.read()[:500])
+          PYEOF

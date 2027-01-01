@@ -103,6 +103,9 @@ class _WatchPageState extends State<WatchPage> {
   String? _loadError;
   bool _dragging = false;
   bool _fullscreen = false; // 全屏观看: 同页切换, 同一控制器, 同步/弹幕不断
+  bool _fsControls = true; // 全屏控制栏显隐: 无操作自动隐藏, 点屏幕唤出
+  bool _fsLocked = false; // 全屏锁定: 锁定后禁用全部控制, 只留解锁按钮
+  Timer? _fsHideTimer;
   double _dragValue = 0;
   int _lastSecond = -1;
   bool _lastPlaying = false;
@@ -152,6 +155,7 @@ class _WatchPageState extends State<WatchPage> {
     }
     _heartbeat?.cancel();
     _reconnect?.cancel();
+    _fsHideTimer?.cancel();
     if (identical(SyncService.watchHandler, _onRemote)) {
       SyncService.watchHandler = null;
     }
@@ -398,9 +402,25 @@ class _WatchPageState extends State<WatchPage> {
   // ----- 全屏观看 -----
   // 同页全屏: 不换控制器、不重载视频, 播放进度与同步心跳保持不变;
   // 进入横屏+沉浸式隐藏系统栏, 退出恢复竖屏。返回键先退全屏。
+  void _fsShowControls() {
+    if (!_fullscreen || _fsLocked) return;
+    if (!_fsControls) setState(() => _fsControls = true);
+    _fsHideTimer?.cancel();
+    _fsHideTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted && _fullscreen && !_fsLocked && !_dragging) {
+        setState(() => _fsControls = false);
+      }
+    });
+  }
+
   Future<void> _enterFullscreen() async {
     if (_fullscreen) return;
-    setState(() => _fullscreen = true);
+    setState(() {
+      _fullscreen = true;
+      _fsControls = true;
+      _fsLocked = false;
+    });
+    _fsShowControls();
     await SystemChrome.setPreferredOrientations(const [
       DeviceOrientation.landscapeLeft,
       DeviceOrientation.landscapeRight,
@@ -409,8 +429,13 @@ class _WatchPageState extends State<WatchPage> {
   }
 
   Future<void> _exitFullscreen() async {
-    if (!_fullscreen) return;
-    setState(() => _fullscreen = false);
+    if (!_fullscreen || _fsLocked) return;
+    _fsHideTimer?.cancel();
+    setState(() {
+      _fullscreen = false;
+      _fsControls = true;
+      _fsLocked = false;
+    });
     await SystemChrome.setPreferredOrientations(
         const [DeviceOrientation.portraitUp]);
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
@@ -682,7 +707,7 @@ class _WatchPageState extends State<WatchPage> {
                           ),
                         ),
                       ),
-                      if (ready && !vc!.value.isPlaying && !_loading)
+                      if (ready && !vc!.value.isPlaying && !_loading && _fsControls && !_fsLocked)
                         Center(
                           child: GestureDetector(
                             onTap: _togglePlay,
@@ -693,7 +718,44 @@ class _WatchPageState extends State<WatchPage> {
                   ),
                 ),
               ),
+              // 点屏幕唤出/隐藏控制栏 (锁定中只唤出解锁按钮)
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onTap: () {
+                    if (_fsLocked) {
+                      setState(() => _fsControls = !_fsControls);
+                    } else if (_fsControls) {
+                      _fsHideTimer?.cancel();
+                      setState(() => _fsControls = false);
+                    } else {
+                      _fsShowControls();
+                    }
+                  },
+                ),
+              ),
+              // 锁定按钮: 锁定后只显示解锁, 其余控制全部禁用防误触
+              if (_fsControls)
+                Positioned(
+                  left: 12,
+                  top: 0,
+                  bottom: 0,
+                  child: Center(
+                    child: IconButton(
+                      tooltip: _fsLocked ? '解锁' : '锁定屏幕',
+                      onPressed: () => setState(() {
+                        _fsLocked = !_fsLocked;
+                        _fsControls = true;
+                        if (!_fsLocked) _fsShowControls();
+                      }),
+                      icon: Icon(
+                          _fsLocked ? Icons.lock : Icons.lock_open,
+                          color: Colors.white, size: 26),
+                    ),
+                  ),
+                ),
               // 顶部: 片名 + 对方状态 + 退出全屏
+              if (_fsControls && !_fsLocked)
               Positioned(
                 top: 0,
                 left: 0,
@@ -732,6 +794,7 @@ class _WatchPageState extends State<WatchPage> {
                 ),
               ),
               // 底部控制条: 与竖屏同一套操作, 全部同步给对方
+              if (_fsControls && !_fsLocked)
               Positioned(
                 left: 0,
                 right: 0,
@@ -776,10 +839,13 @@ class _WatchPageState extends State<WatchPage> {
                           inactiveColor: Colors.white38,
                           thumbColor: Colors.white,
                           onChanged: ready
-                              ? (v) => setState(() {
+                              ? (v) {
+                                  _fsShowControls();
+                                  setState(() {
                                     _dragging = true;
                                     _dragValue = v;
-                                  })
+                                  });
+                                }
                               : null,
                           onChangeEnd: ready
                               ? (v) async {
