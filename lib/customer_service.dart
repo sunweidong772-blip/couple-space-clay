@@ -1,7 +1,7 @@
 // Aimely 原生客服页（奶油粉贴纸风，站酷快乐体）
-// 小me 问答走 aimely-cs；转人工走 studio-support 飞书通道:
-// 真人接入换官方客服头像+等级并自动发欢迎语, 人工期间小me离线,
-// 用户/客服都可结束对话, 结束后星级评分推送飞书客服群。
+// 小me 问答走 aimely-cs；软件内转人工与工单入口已关闭
+// （2027-01-01 东东定版方案1），人工统一走上方「微信客服」
+// 小程序会话。旧飞书人工/工单代码保留但不再有入口触发。
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
@@ -23,6 +23,8 @@ const _csApi =
 const _anonKey = 'sb_publishable_8Bfuno5NA5yiZwVbQBU6Hw_3uJ10yg6';
 const _reviewInvite =
     '本次会话即将结束，能给您把问题解决好真的非常开心，方便的话麻烦给本次服务点亮五个小星星，您的鼓励就是我的最大动力。期待下次再见啦，拜拜～';
+const _humanFallback =
+    '这个问题需要人工客服帮你处理。点击上方「微信客服」进入微信会话，回复「转人工」就能找到真人客服，回复会留在微信里，不怕错过。';
 const _supportApi =
     'https://jduouhfpbcocthcgrvhd.supabase.co/functions/v1/studio-support';
 
@@ -60,7 +62,7 @@ class CustomerServicePage extends StatefulWidget {
 
 class _State extends State<CustomerServicePage> {
   final _msgs = <_Msg>[
-    _Msg('嗨，我是 Aimely 客服小me，陪你把每一天都过成纪念日。绑定、打卡、会员、定位，哪里卡住都可以问我，回复转人工就能找到真人哦。',
+    _Msg('嗨，我是 Aimely 客服小me，陪你把每一天都过成纪念日。绑定、打卡、会员、定位，哪里卡住都可以问我；需要真人时点上方「微信客服」哦。',
         _Kind.bot),
   ];
   final _input = TextEditingController();
@@ -86,7 +88,7 @@ class _State extends State<CustomerServicePage> {
   int _lastMsgId = 0;
   final _seenIds = <int>{};
   Timer? _poll;
-  static const _defaultOptions = ['会员怎么开通', '怎么绑定呀', '消息没互通', '权限怎么获取', '查工单进度', '转人工'];
+  static const _defaultOptions = ['会员怎么开通', '怎么绑定呀', '消息没互通', '权限怎么获取'];
   List<String> _options = List.of(_defaultOptions);
 
   @override
@@ -104,20 +106,17 @@ class _State extends State<CustomerServicePage> {
   }
 
   Future<void> _restoreHuman() async {
+    // 软件内转人工已关闭: 老版本残留的人工会话不再恢复, 清掉本地标记,
+    // 避免升级后还停在已关闭的人工模式里。
     final prefs = await SharedPreferences.getInstance();
-    if (prefs.getBool('cs_human_mode') != true) return;
-    _sessionCode = prefs.getString('cs_human_code');
-    _sessionSecret = prefs.getString('cs_human_secret');
-    _lastMsgId = prefs.getInt('cs_human_last_id') ?? 0;
-    _agentNo = prefs.getString('cs_agent_no');
-    _agentRole = prefs.getString('cs_agent_role');
-    if (_sessionCode == null || _sessionSecret == null || !mounted) return;
-    setState(() {
-      _humanMode = true;
-      _options = [];
-    });
-    _startPoll();
-    _pollHuman();
+    if (prefs.getBool('cs_human_mode') == true) {
+      await prefs.setBool('cs_human_mode', false);
+      await prefs.remove('cs_human_code');
+      await prefs.remove('cs_human_secret');
+      await prefs.remove('cs_human_last_id');
+      await prefs.remove('cs_agent_no');
+      await prefs.remove('cs_agent_role');
+    }
   }
 
   void _toBottom() {
@@ -285,6 +284,7 @@ class _State extends State<CustomerServicePage> {
     } catch (_) {}
   }
 
+  // ignore: unused_element
   Future<void> _human() async {
     if (_humanMode) return;
     _msgs.add(_Msg('正在为您接通官方人工客服，请您耐心等待喔~', _Kind.bot));
@@ -313,9 +313,9 @@ class _State extends State<CustomerServicePage> {
         _msgs.add(_Msg('真人通道暂时没接上，留言会先保存；急事进官方 QQ 群 $aimelyOfficialGroup 哦',
             _Kind.system));
       } else if (d['serviceHours'] == false) {
-        // 非客服时段: 不进人工, 小me接待+正式版提醒, 可留言/工单
+        // 非客服时段: 不进人工, 小me接待+正式版提醒, 可留言
         _humanMode = false;
-        _msgs.add(_Msg('${d['message'] ?? '您好，人工客服工作时间为每日 9:00–18:00，非工作时间由智能客服小me接待。您的留言与工单将在工作时间优先处理，感谢理解。'}', _Kind.system));
+        _msgs.add(_Msg('${d['message'] ?? '您好，人工客服工作时间为每日 9:00–18:00，非工作时间由智能客服小me接待。您的留言将在工作时间优先处理，感谢理解。'}', _Kind.system));
       } else {
         _agentNo = (d['agentNo'] == null || '${d['agentNo']}' == 'null') ? null : '${d['agentNo']}';
         _agentName = (d['agentName'] == null || '${d['agentName']}' == 'null') ? null : '${d['agentName']}';
@@ -337,7 +337,8 @@ class _State extends State<CustomerServicePage> {
   }
 
 
-  /// 提交工单: 投诉/退款/故障/账号/支付/其他, 后台与飞书同步处理
+  // ignore: unused_element
+  /// 提交工单(入口已关闭, 代码保留): 投诉/退款/故障/账号/支付/其他, 后台与飞书同步处理
   Future<void> _submitTicket() async {
     var type = 'complaint';
     var contactType = 'wechat';
@@ -435,7 +436,7 @@ class _State extends State<CustomerServicePage> {
       _msgs.add(_Msg(
           d != null && d['ok'] == true
               ? '工单已提交 · ${d['ticketNo']}，点下方「查工单进度」可看处理进度'
-              : '工单提交失败，请稍后再试或转人工',
+              : '工单提交失败，请稍后再试，或点上方「微信客服」找真人',
           _Kind.system));
     });
     _startPoll();
@@ -443,7 +444,8 @@ class _State extends State<CustomerServicePage> {
     _toBottom();
   }
 
-  /// 我的工单: 查自己提交工单的去向/状态/处理说明
+  // ignore: unused_element
+  /// 我的工单(入口已关闭, 代码保留): 查自己提交工单的去向/状态/处理说明
   Future<void> _myTickets() async {
     await _ensureSession();
     final prefs = await SharedPreferences.getInstance();
@@ -517,6 +519,7 @@ class _State extends State<CustomerServicePage> {
     _stars = 5;
   }
 
+  // ignore: unused_element
   Future<void> _endHuman() async {
     final yes = await showDialog<bool>(
       context: context,
@@ -633,17 +636,24 @@ class _State extends State<CustomerServicePage> {
       return;
     }
     if (_ratingMode) return;
-    if (q == '查工单进度' || q == '我的工单') {
+    if (q == '查工单进度' || q == '我的工单' || q == '提交工单') {
+      // 工单入口已关闭: 统一引导到上方微信客服
       _input.clear();
-      await _myTickets();
+      setState(() {
+        _msgs.add(_Msg(q, _Kind.mine));
+        _msgs.add(_Msg(_humanFallback, _Kind.bot));
+      });
+      _toBottom();
       return;
     }
     if (_isHuman(q)) {
+      // 软件内转人工已关闭: 统一引导到上方微信客服
       _input.clear();
-      setState(() => _msgs.add(_Msg(q, _Kind.mine)));
+      setState(() {
+        _msgs.add(_Msg(q, _Kind.mine));
+        _msgs.add(_Msg(_humanFallback, _Kind.bot));
+      });
       _toBottom();
-      await Future<void>.delayed(const Duration(milliseconds: 350));
-      if (mounted) _human();
       return;
     }
     _input.clear();
@@ -665,10 +675,9 @@ class _State extends State<CustomerServicePage> {
           .timeout(const Duration(seconds: 20));
       final d = jsonDecode(r.body) as Map<String, dynamic>;
       if (d['ok'] == true && d['needHuman'] == true) {
-        // 转人工提示由 _human 统一发
+        // 服务端判定需人工: 软件内不再接人工, 统一兜底引导微信客服
+        setState(() => _msgs.add(_Msg(_humanFallback, _Kind.bot)));
         _toBottom();
-        await Future<void>.delayed(const Duration(milliseconds: 350));
-        if (mounted) _human();
         return;
       }
       if (d['ok'] == true) {
@@ -676,22 +685,23 @@ class _State extends State<CustomerServicePage> {
         setState(() {
           _msgs.add(_Msg('${d['answer']}', _Kind.bot));
           if (opts.isNotEmpty) {
-          // 快捷栏固定六个: 服务端给的在前, 缺的用默认补齐, 转人工放最后
-          final merged = <String>[...opts];
+          // 快捷栏: 服务端给的在前, 缺的用默认补齐; 软件内转人工已关闭,
+          // 服务端若仍下发「转人工」/工单快捷项直接过滤掉
+          final merged = <String>[...opts.where((o) => o != '转人工' && o != '查工单进度' && o != '我的工单' && o != '提交工单')];
           for (final o in _defaultOptions) {
             if (merged.length >= 6) break;
-            if (!merged.contains(o)) merged.insert(merged.length - (merged.contains('转人工') ? 1 : 0), o);
+            if (!merged.contains(o)) merged.add(o);
           }
           _options = merged.take(6).toList();
         }
         });
       } else {
         setState(() => _msgs.add(_Msg(
-            '小me暂时没接上，点右上角转人工，或者进官方 QQ 群 $aimelyOfficialGroup 找真人哦',
+            '小me暂时没接上。$_humanFallback',
             _Kind.bot)));
       }
     } catch (_) {
-      setState(() => _msgs.add(_Msg('网络好像卡住啦，稍后再试，或者点转人工找真人小伙伴哦', _Kind.bot)));
+      setState(() => _msgs.add(_Msg('网络好像卡住啦，稍后再试。$_humanFallback', _Kind.bot)));
     } finally {
       if (mounted) setState(() => _sending = false);
       _toBottom();
@@ -866,41 +876,6 @@ class _State extends State<CustomerServicePage> {
                 Text('联系客服',
                     style: TextStyle(
                         fontFamily: 'ZCOOLKuaiLe', fontSize: 22, color: cuteInk)),
-                const Spacer(),
-                GestureDetector(
-                  onTap: _submitTicket,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 13, vertical: 8),
-                    decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(24),
-                        border: Border.all(color: cuteInk, width: 2.2)),
-                    child: Text('提交工单', maxLines: 1, softWrap: false,
-                        style: TextStyle(
-                            fontFamily: 'ZCOOLKuaiLe',
-                            fontSize: 15,
-                            color: cutePink)),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                if (!_ratingMode)
-                  GestureDetector(
-                    onTap: human ? _endHuman : _human,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 13, vertical: 8),
-                      decoration: BoxDecoration(
-                          color: human ? Colors.white : cutePink,
-                          borderRadius: BorderRadius.circular(24),
-                          border: Border.all(color: cuteInk, width: 2.2)),
-                      child: Text(human ? '结束对话' : '转人工', maxLines: 1, softWrap: false,
-                          style: TextStyle(
-                              fontFamily: 'ZCOOLKuaiLe',
-                              fontSize: 15,
-                              color: human ? cutePink : Colors.white)),
-                    ),
-                  ),
               ]),
             ),
             Container(

@@ -102,6 +102,7 @@ class _WatchPageState extends State<WatchPage> {
   bool _loading = false;
   String? _loadError;
   bool _dragging = false;
+  bool _fullscreen = false; // 全屏观看: 同页切换, 同一控制器, 同步/弹幕不断
   double _dragValue = 0;
   int _lastSecond = -1;
   bool _lastPlaying = false;
@@ -143,6 +144,12 @@ class _WatchPageState extends State<WatchPage> {
 
   @override
   void dispose() {
+    if (_fullscreen) {
+      // 退出页面时恢复竖屏与系统栏, 不把横屏带到其他页面
+      SystemChrome.setPreferredOrientations(
+          const [DeviceOrientation.portraitUp]);
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    }
     _heartbeat?.cancel();
     _reconnect?.cancel();
     if (identical(SyncService.watchHandler, _onRemote)) {
@@ -388,6 +395,27 @@ class _WatchPageState extends State<WatchPage> {
     _publishControl('seek');
   }
 
+  // ----- 全屏观看 -----
+  // 同页全屏: 不换控制器、不重载视频, 播放进度与同步心跳保持不变;
+  // 进入横屏+沉浸式隐藏系统栏, 退出恢复竖屏。返回键先退全屏。
+  Future<void> _enterFullscreen() async {
+    if (_fullscreen) return;
+    setState(() => _fullscreen = true);
+    await SystemChrome.setPreferredOrientations(const [
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]);
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+  }
+
+  Future<void> _exitFullscreen() async {
+    if (!_fullscreen) return;
+    setState(() => _fullscreen = false);
+    await SystemChrome.setPreferredOrientations(
+        const [DeviceOrientation.portraitUp]);
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  }
+
   // ----- 聊天 / 弹幕 -----
 
   void _sysChat(String text) => _addChat(_Chat('系统', text, false));
@@ -607,6 +635,182 @@ class _WatchPageState extends State<WatchPage> {
         : (dur.inMilliseconds == 0
             ? 0.0
             : pos.inMilliseconds / dur.inMilliseconds);
+    if (_fullscreen) {
+      return PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _exitFullscreen();
+        },
+        child: Scaffold(
+          backgroundColor: Colors.black,
+          body: Stack(
+            fit: StackFit.expand,
+            children: [
+              Center(
+                child: AspectRatio(
+                  aspectRatio: ready && vc!.value.aspectRatio > 0
+                      ? vc!.value.aspectRatio
+                      : 16 / 9,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Container(color: Colors.black),
+                      if (ready) VideoPlayer(vc),
+                      if (_loading)
+                        Center(
+                            child:
+                                CircularProgressIndicator(color: _pink)),
+                      if (_loadError != null)
+                        Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(20),
+                            child: Text(_loadError!,
+                                textAlign: TextAlign.center,
+                                style:
+                                    const TextStyle(color: Colors.white)),
+                          ),
+                        ),
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: LayoutBuilder(
+                            builder: (_, box) => Stack(
+                              children: [
+                                for (final dm in _danmaku)
+                                  _danmakuBubble(dm, box.maxWidth),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (ready && !vc!.value.isPlaying && !_loading)
+                        Center(
+                          child: GestureDetector(
+                            onTap: _togglePlay,
+                            child: const StickerIcon('play', size: 86),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              // 顶部: 片名 + 对方状态 + 退出全屏
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 8, 18),
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Color(0x99000000), Colors.transparent],
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _partnerOnline
+                              ? '$_curTitle · ${widget.ta} 也在看'
+                              : _curTitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: '退出全屏',
+                        onPressed: _exitFullscreen,
+                        icon: const Icon(Icons.fullscreen_exit,
+                            color: Colors.white, size: 28),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              // 底部控制条: 与竖屏同一套操作, 全部同步给对方
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(12, 18, 12, 6),
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.bottomCenter,
+                      end: Alignment.topCenter,
+                      colors: [Color(0x99000000), Colors.transparent],
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      GestureDetector(
+                        onTap: ready ? () => _seekBy(-10) : null,
+                        child: const StickerIcon('back', size: 44),
+                      ),
+                      const SizedBox(width: 6),
+                      GestureDetector(
+                        onTap: ready ? _togglePlay : null,
+                        child: StickerIcon(
+                            ready && vc!.value.isPlaying
+                                ? 'pause'
+                                : 'play',
+                            size: 58),
+                      ),
+                      const SizedBox(width: 6),
+                      GestureDetector(
+                        onTap: ready ? () => _seekBy(10) : null,
+                        child: const StickerIcon('fwd', size: 44),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(_fmt(pos),
+                          style: const TextStyle(
+                              color: Colors.white, fontSize: 12)),
+                      Expanded(
+                        child: Slider(
+                          value: sliderVal.clamp(0, 1),
+                          activeColor: _pink,
+                          inactiveColor: Colors.white38,
+                          thumbColor: Colors.white,
+                          onChanged: ready
+                              ? (v) => setState(() {
+                                    _dragging = true;
+                                    _dragValue = v;
+                                  })
+                              : null,
+                          onChangeEnd: ready
+                              ? (v) async {
+                                  setState(() => _dragging = false);
+                                  await vc!.seekTo(Duration(
+                                      milliseconds:
+                                          (v * dur.inMilliseconds)
+                                              .round()));
+                                  _publishControl('seek');
+                                }
+                              : null,
+                        ),
+                      ),
+                      Text(_fmt(dur),
+                          style: const TextStyle(
+                              color: Colors.white, fontSize: 12)),
+                      IconButton(
+                        tooltip: '退出全屏',
+                        onPressed: _exitFullscreen,
+                        icon: const Icon(Icons.fullscreen_exit,
+                            color: Colors.white, size: 26),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     return Scaffold(
       backgroundColor: _cream,
       appBar: AppBar(
@@ -753,6 +957,21 @@ class _WatchPageState extends State<WatchPage> {
                             child: const StickerIcon('play', size: 86),
                           ),
                         ),
+                      // 全屏按钮: 横屏全屏观看, 同步进度不变
+                      Positioned(
+                        right: 6,
+                        bottom: 6,
+                        child: Material(
+                          color: const Color(0x66000000),
+                          shape: const CircleBorder(),
+                          child: IconButton(
+                            tooltip: '全屏观看',
+                            onPressed: ready ? _enterFullscreen : null,
+                            icon: const Icon(Icons.fullscreen,
+                                color: Colors.white, size: 26),
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -815,7 +1034,12 @@ class _WatchPageState extends State<WatchPage> {
                         onTap: ready ? () => _seekBy(10) : null,
                         child: const StickerIcon('fwd', size: 52),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 4),
+                      IconButton(
+                        tooltip: '全屏观看',
+                        onPressed: ready ? _enterFullscreen : null,
+                        icon: Icon(Icons.fullscreen, color: _pink, size: 28),
+                      ),
                       Text('任一方操作都会同步给对方',
                           style: TextStyle(color: _subInk, fontSize: 11)),
                     ],
