@@ -1727,13 +1727,12 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       _achievementsSeeded = true;
       save();
     }
-    if (coupleCode.isEmpty && timeline.isNotEmpty) {
-      // 存量迁移: 已解绑但旧聊天/报备还留在消息页 (对方解绑旧版不清),
-      // 未绑定状态下清掉旧时间线与对方数据; 日记/相册等在再绑定换对象时清
-      timeline.clear(); timelineKeys.clear(); unreadChat = 0;
-      partnerCheckins.clear(); partnerTrack.clear();
-      partnerUsage = {}; partnerCalls = [];
-      partnerAvatarB64 = ''; ta = '';
+    if (coupleCode.isEmpty &&
+        (timeline.isNotEmpty || _lastCoupleCode.isNotEmpty)) {
+      // 存量迁移: 旧版解绑不清数据, 在一起日期/相册/小事/已领任务等
+      // 残留会让未绑定也能领纪念日等情侣任务积分。曾绑定过且现未绑定,
+      // 情侣空间数据全清 (首次登记未绑定、从未绑过的用户不受影响)。
+      _clearCoupleSpaceData();
       save();
     }
     refreshReminders();
@@ -2273,6 +2272,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     if (m.contains('POINTS_NOT_ENOUGH')) return '积分不够';
     if (m.contains('ACCOUNT_BANNED')) return '账号已被封禁，可在封禁页提交申诉';
     if (m.contains('NOT_LOGGED_IN')) return '先登录再操作';
+    if (m.contains('NOT_BOUND')) return '绑定另一半后才能领取情侣任务';
     if (m.contains('REFUND_PENDING')) return '你有未处理完的退款，处理完才能注销账号';
     if (m.contains('MEMBER_REQUIRED')) return '这是 Aimely Plus 专属，开通后两个人一起生效';
     if (m.contains('CONSENT_REQUIRED')) return '双方都同意这个权限后才能用';
@@ -2785,6 +2785,15 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<String> claimTaskServer(String id, int reward) async {
+    // 情侣任务未绑定不可领取 (服务端 claim_task 同步校验, 防改包刷分);
+    // 周五抽奖日与官方任务是个人任务, 不受绑定限制
+    const coupleTaskPrefixes = [
+      'daily-checkin-', 'daily-vote-', 'weekly-album-', 'weekly-todo-',
+      'weekly-streak-', 'weekend-watch-', 'anniversary-',
+    ];
+    if (!bound && coupleTaskPrefixes.any(id.startsWith)) {
+      return '绑定另一半后才能领取情侣任务';
+    }
     if (claimedTasks.contains(id)) return '已经领取啦';
     final sb = _sb;
     if (sb == null || sb.auth.currentUser == null) return '先登录再领取';
@@ -6229,26 +6238,28 @@ class DiscoverPage extends StatelessWidget {
         final now = DateTime.now();
         final weekKey =
             '${now.year}-w${(now.difference(DateTime(now.year)).inDays / 7).floor()}';
-        // (id, 标题, 说明, 奖励积分, 是否达成, 去完成)
-        final tasks = <(String, String, String, int, bool, VoidCallback)>[
+        // (id, 标题, 说明, 奖励积分, 是否达成, 去完成, 是否情侣任务)
+        // 情侣任务未绑定不可领取, 显示去绑定; 达成判定一律带 bound,
+        // 防解绑后本地残留 (在一起日期/相册/小事) 误判达成
+        final tasks = <(String, String, String, int, bool, VoidCallback, bool)>[
           ('daily-checkin-${s.todayKey}', '今日双人打卡', '今天签到后领取', 10,
-              s.checkedToday, () => push(context, const CheckinPage())),
+              s.bound && s.checkedToday, () => push(context, const CheckinPage()), true),
           ('daily-vote-${s.todayKey}', '今天吃什么投票', '投出今天想吃的菜', 5,
-              s.myVoteToday.isNotEmpty, () => push(context, const FoodPage())),
+              s.bound && s.myVoteToday.isNotEmpty, () => push(context, const FoodPage()), true),
           ('weekly-album-$weekKey', '本周传一张合照', '情侣相册有照片即可领取', 20,
-              s.album.isNotEmpty, () => push(context, const AlbumPage())),
+              s.bound && s.album.isNotEmpty, () => push(context, const AlbumPage()), true),
           ('weekly-todo-$weekKey', '完成一件小事', '100件小事完成任意一件', 20,
-              s.todoDoneCount > 0, () => push(context, const TodoPage())),
+              s.bound && s.todoDoneCount > 0, () => push(context, const TodoPage()), true),
           ('weekly-streak-$weekKey', '连续打卡满3天', '当前连续 ${s.coupleStreak} 天', 30,
-              s.coupleStreak >= 3, () => push(context, const CheckinPage())),
+              s.bound && s.coupleStreak >= 3, () => push(context, const CheckinPage()), true),
           ('weekend-watch-$weekKey', '周末一起看片', '周六周日打开一起看片后领取', 30,
-              now.weekday >= 6,
+              s.bound && now.weekday >= 6,
               () => push(context, WatchPage(me: s.displayMe, ta: s.displayTa,
-                  defaultRoom: s.bound ? s.coupleCode : ''))),
+                  defaultRoom: s.bound ? s.coupleCode : '')), true),
           ('anniversary-$weekKey', '纪念日活动', '设置在一起的日子', 20,
-              s.hasStartDay, () => push(context, const AnniversaryPage())),
+              s.bound && s.hasStartDay, () => push(context, const AnniversaryPage()), true),
           ('lottery-day-$weekKey', '周五抽奖日', '每周五领取50积分，在本页下方转盘抽一次', 50,
-              now.weekday == 5, () {}),
+              now.weekday == 5, () {}, false),
         ];
         return ListView(
           padding: const EdgeInsets.only(bottom: 24),
@@ -6402,7 +6413,14 @@ class DiscoverPage extends StatelessWidget {
                                   style: TextStyle(color: subInk, fontSize: 12)),
                             ],
                           )),
-                          if (s.claimedTasks.contains(t.$1))
+                          if (t.$7 && !s.bound)
+                            CuteButton(
+                              secondary: true,
+                              onPressed: () =>
+                                  push(context, const BindPage()),
+                              child: const Text('去绑定'),
+                            )
+                          else if (s.claimedTasks.contains(t.$1))
                             const CuteTag(Text('已领取'))
                           else if (t.$5)
                             CuteButton(
